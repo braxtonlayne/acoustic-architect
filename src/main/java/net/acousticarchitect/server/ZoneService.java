@@ -107,7 +107,7 @@ public final class ZoneService {
      */
     public static Result createFloodRoom(ServerPlayer player, BlockPos origin, AcousticZone template) {
         ServerLevel level = player.serverLevel();
-        if (level.isOutsideBuildHeight(origin) || !level.hasChunkAt(origin)) {
+        if (level.isOutsideBuildHeight(origin) || !level.isLoaded(origin)) {
             return Result.fail("error.acoustic_architect.invalid_target");
         }
         Denial denial = ZoneRules.checkReach(player.distanceToSqr(origin.getX() + 0.5, origin.getY() + 0.5,
@@ -237,7 +237,7 @@ public final class ZoneService {
         if (target instanceof BindingTarget.Block block) {
             blockTarget = true;
             claimPos = BlockPos.of(block.pos());
-            if (level.isOutsideBuildHeight(claimPos) || !level.hasChunkAt(claimPos)) {
+            if (level.isOutsideBuildHeight(claimPos) || !level.isLoaded(claimPos)) {
                 return Result.fail("error.acoustic_architect.invalid_target");
             }
             denial = ZoneRules.checkReach(player.distanceToSqr(claimPos.getX() + 0.5, claimPos.getY() + 0.5,
@@ -568,7 +568,7 @@ public final class ZoneService {
         if (!level.mayInteract(player, pos)) {
             return false;
         }
-        BlockState state = level.hasChunkAt(pos) ? level.getBlockState(pos) : Blocks.AIR.defaultBlockState();
+        BlockState state = level.isLoaded(pos) ? level.getBlockState(pos) : Blocks.AIR.defaultBlockState();
         return !MinecraftForge.EVENT_BUS.post(new BlockEvent.BreakEvent(level, pos, state, player));
     }
 

@@ -142,13 +142,18 @@ public final class AudioService implements UploadService.Host {
 
     private void requestAudio(ServerPlayer player, String sha) {
         UUID id = player.getUUID();
-        Set<String> reading = readsInFlight.computeIfAbsent(id, k -> new HashSet<>());
-        if (reading.contains(sha)) {
+        Set<String> reading = readsInFlight.get(id);
+        if (reading != null && reading.contains(sha)) {
             return;
         }
-        if (!store.exists(sha) || reading.size() + pacer.queuedCount(id) >= DownloadPacer.MAX_QUEUED_PER_PLAYER) {
+        int inFlight = reading == null ? 0 : reading.size();
+        if (!store.exists(sha) || inFlight + pacer.queuedCount(id) >= DownloadPacer.MAX_QUEUED_PER_PLAYER) {
             AANetwork.sendTo(player, new AudioUnavailable(sha));
             return;
+        }
+        if (reading == null) {
+            reading = new HashSet<>();
+            readsInFlight.put(id, reading);
         }
         reading.add(sha);
         Util.ioPool().execute(() -> {

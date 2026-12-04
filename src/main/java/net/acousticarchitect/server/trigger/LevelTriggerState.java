@@ -48,7 +48,7 @@ public final class LevelTriggerState implements BlockTriggerDetector.PowerProbe,
         int x = mutable.getX();
         int y = mutable.getY();
         int z = mutable.getZ();
-        if (level.isOutsideBuildHeight(y) || !level.hasChunksAt(x - 1, y, z - 1, x + 1, y, z + 1)) {
+        if (level.isOutsideBuildHeight(y) || !columnsLoaded(x - 1, z - 1, x + 1, z + 1)) {
             return 0;
         }
         int power = level.getBestNeighborSignal(mutable);
@@ -80,5 +80,17 @@ public final class LevelTriggerState implements BlockTriggerDetector.PowerProbe,
                 seed(block.pos());
             }
         });
+    }
+
+    /** True when every chunk column covering the block rectangle is loaded (never loads chunks, allocation-free). */
+    private boolean columnsLoaded(int x0, int z0, int x1, int z1) {
+        for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
+            for (int cz = z0 >> 4; cz <= z1 >> 4; cz++) {
+                if (!level.getChunkSource().hasChunk(cx, cz)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 }

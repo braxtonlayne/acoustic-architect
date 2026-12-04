@@ -13,7 +13,7 @@ import net.acousticarchitect.server.ZoneService;
 import net.acousticarchitect.item.TuningBatonItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -336,7 +336,7 @@ public final class TriggerEvents {
 
     @Nullable
     private static ResourceLocation typeId(LivingEntity entity) {
-        return BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+        return ForgeRegistries.ENTITY_TYPES.getKey(entity.getType());
     }
 
     @Nullable
