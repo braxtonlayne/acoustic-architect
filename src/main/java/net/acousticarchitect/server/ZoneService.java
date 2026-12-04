@@ -212,7 +212,7 @@ public final class ZoneService {
         return new AcousticZone(z.id(), owner, ownerName, z.label(), z.shape(), z.channel(), z.priority(),
                 z.fadeInMs(), z.fadeOutMs(), z.suppressVanillaMusic(), z.muteVanillaSound(), z.silenceZone(),
                 z.silencedCategoriesMask(), z.spatialMode(), z.attenuationDistance(), z.occlusion(),
-                z.triggersMask(), z.cue(), z.conditions());
+                z.triggersMask(), z.cue(), z.conditions(), z.acoustics());
     }
 
     // =====================================================================================================

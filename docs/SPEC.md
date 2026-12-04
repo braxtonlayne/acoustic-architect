@@ -63,6 +63,21 @@
 - `PlaybackMode`: LOOP, ONE_SHOT, ONCE_PER_PLAYER_SESSION, SHUFFLE_PLAYLIST (list of clips, gap `minGapTicks`–`maxGapTicks`).
 - `volume` 0–2 (still limited), `basePitch` 0.5–2, `pitchVariance` 0–0.25, `volumeVariance` 0–0.25, `cooldownTicks` (server-side, counted separately for each trigger of a binding).
 
+### 3.4 Zone Reverb (`ZoneAcoustics`, added 2026-12-04)
+- Every zone carries `ZoneAcoustics(ReverbPreset reverb, float reverbMix)`: `reverb` is NONE, AUTO, SMALL_ROOM,
+  STONE_ROOM, HALL, CAVE, CHAPEL or UNDERWATER (standard EFX values from OpenAL Soft's `efx-presets.h`: ROOM,
+  STONEROOM, CONCERTHALL, CAVE, CHAPEL, UNDERWATER); `reverbMix` is the send level 0–1 (clamped by `sanitized()`).
+- AUTO picks from the zone's volume (a flood room's filled-block count, i.e. its bitset cardinality; other shapes
+  their block volume): ≤128 SMALL_ROOM, ≤1024 STONE_ROOM, ≤4096 HALL, larger CHAPEL.
+- Saved under the zone's `acoustics` NBT tag and appended to the zone's ByteBuf form. Saves from before reverb have no
+  tag and load as NONE/0; an unknown preset name also loads as NONE.
+- Client: one EFX auxiliary effect slot per preset in use (EAX reverb, or the standard reverb if the device lacks it),
+  made lazily on the sound thread. A sound's source is routed on auxiliary send 0 with send gain = mix, choosing its
+  own zone's reverb, else the reverb zone it is emitted from (3D), else the reverb zone the listener is in (so 2D
+  sounds get the room the player stands in). Routing is re-checked every 4 ticks without allocating and only reaches
+  the sound thread when it changes. Without `ALC_EXT_EFX` sounds stay dry. Slot ids are dropped when the sound engine
+  reloads (the old OpenAL context frees them).
+
 ## 4. Audio Engine, Clipping & Custom Upload Pipeline
 ### 4.1 `AudioSourceRef`
 1. `VANILLA_REGISTRY(ResourceLocation)` — works with uploads off; resolves the `.ogg` from the ResourceManager so

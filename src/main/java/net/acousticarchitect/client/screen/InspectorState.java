@@ -18,8 +18,10 @@ import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.ReverbPreset;
 import net.acousticarchitect.core.zone.ShapeType;
 import net.acousticarchitect.core.zone.SpatialMode;
+import net.acousticarchitect.core.zone.ZoneAcoustics;
 import net.acousticarchitect.core.zone.ZoneShape;
 import net.acousticarchitect.core.zone.ZoneTrigger;
 import net.minecraft.core.BlockPos;
@@ -80,6 +82,10 @@ public final class InspectorState {
     public boolean silenceZone;
     public int silencedCategoriesMask;
     public boolean occlusion;
+    /** Reverb of the zone ({@link ReverbPreset#AUTO} picks one from the room size); bind a dropdown here. */
+    public ReverbPreset reverbPreset = ReverbPreset.NONE;
+    /** Reverb send level {@code 0..1}; bind a slider here. */
+    public float reverbMix;
 
     // ---- binding only -------------------------------------------------------------------------------------------
     @Nullable
@@ -134,6 +140,8 @@ public final class InspectorState {
         spatialMode = zone.spatialMode();
         attenuationDistance = zone.attenuationDistance();
         occlusion = zone.occlusion();
+        reverbPreset = zone.acoustics().reverb();
+        reverbMix = zone.acoustics().reverbMix();
         triggersMask = zone.triggersMask();
         target = null;
         loadCue(zone.cue());
@@ -143,7 +151,19 @@ public final class InspectorState {
     public AcousticZone toZone() {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape(), channel, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
-                attenuationDistance, occlusion, triggersMask, toCue(), toConditions());
+                attenuationDistance, occlusion, triggersMask, toCue(), toConditions(),
+                new ZoneAcoustics(reverbPreset, reverbMix));
+    }
+
+    /**
+     * Chooses a reverb preset for the zone; picking a reverb while the send is 0 starts it at
+     * {@link ZoneAcoustics#DEFAULT_MIX}, so the choice is audible at once.
+     */
+    public void setReverbPreset(ReverbPreset preset) {
+        reverbPreset = preset;
+        if (preset != ReverbPreset.NONE && reverbMix <= 0f) {
+            reverbMix = ZoneAcoustics.DEFAULT_MIX;
+        }
     }
 
     private void loadShape(ZoneShape shape) {
