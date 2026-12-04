@@ -88,6 +88,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
@@ -98,6 +99,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.RedStoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -293,7 +295,7 @@ public final class E2eScenario {
     /** Counts cues the client receives from the server, then passes them to the real mixer. */
     private static final class CountingSink implements CueSink {
         /** One cue as the client received it. */
-        record Ev(UUID binding, BindingTrigger trigger, int entityId, int analog, double x, double y, double z) {
+        record Ev(UUID binding, BindingTrigger trigger, int entityId, int analog, double x, double y, double z, long nanos) {
         }
 
         final CueSink delegate;
@@ -313,7 +315,7 @@ public final class E2eScenario {
             byTrigger[trigger.ordinal()]++;
             total++;
             lastBinding = binding.id();
-            events.add(new Ev(binding.id(), trigger, entityId, analogPower, x, y, z));
+            events.add(new Ev(binding.id(), trigger, entityId, analogPower, x, y, z, System.nanoTime()));
             delegate.fire(binding, trigger, x, y, z, entityId, analogPower);
         }
 
@@ -403,6 +405,9 @@ public final class E2eScenario {
                 step("6d entity rule by custom name", this::stepEntityCustomName);
                 step("6e entity proximity: enter, leave, re-enter", this::stepEntityProximity);
                 step("6f redstone analog: comparator power to pitch/volume", this::stepAnalog);
+                step("6g entity proximity by rule: type and custom name", this::stepProximityRules);
+                step("6h redstone analog from a lever through dust (strength 15-N)", this::stepAnalogDust);
+                step("6i entity aggro timing: zombie with real AI", this::stepAggroTiming);
                 step("7  custom upload, library, editor, normalize, bake", this::stepUpload);
                 step("8  Studio screen: zone, block binding, library", this::stepStudio);
                 step("8b Studio entity mode: Baton on a mob, Create", this::stepStudioEntity);
@@ -1529,6 +1534,291 @@ public final class E2eScenario {
                 });
             }
             checkLogClean("the analog bindings");
+        }
+
+        // ---- step 6g: proximity through ENTITY_RULE bindings (type, name) ---------------------------------------------------
+
+        private void stepProximityRules() throws Exception {
+            double qx = homeX + 10;
+            double qz = homeZ + 12;
+            String bossName = "E2E ProxBoss";
+            teleport(qx + 15, homeY, qz - 25, 0f, 0f);
+            AcousticBinding byType = binding("E2E ProxType", new BindingTarget.EntityRule(CoreCodec.parseId("minecraft:pig"), null),
+                    BindingTrigger.ENTITY_PROXIMITY.bit(), PlaybackMode.LOOP, MUSIC, ClipRange.FULL, 0, AnalogMapping.NONE)
+                    .withProximityRadius(6f);
+            AcousticBinding byName = binding("E2E ProxName", new BindingTarget.EntityRule(null, bossName),
+                    BindingTrigger.ENTITY_PROXIMITY.bit(), PlaybackMode.LOOP, MUSIC, ClipRange.FULL, 0, AnalogMapping.NONE)
+                    .withProximityRadius(6f);
+            upsert(byType);
+            upsert(byName);
+            Spawned pig = null;
+            Spawned cow = null;
+            Spawned plainCow = null;
+            try {
+                waitClient("both rules in the client cache", 5_000,
+                        () -> ClientZoneCache.get().bindings().entityRules().size() >= 2);
+                pig = spawn(EntityType.PIG, qx, homeY, qz, null, true);
+                cow = spawn(EntityType.COW, qx + 30, homeY, qz, bossName, true);
+                // An unnamed cow near where the player will stand next to the pig: the name rule must ignore it.
+                plainCow = spawn(EntityType.COW, qx + 1, homeY, qz - 5, null, true);
+                final int pigId = pig.id();
+                final int cowId = cow.id();
+                Thread.sleep(1_500);
+                check(liveFor(byType.id()).isEmpty() && liveFor(byName.id()).isEmpty(),
+                        "a proximity sound is playing with every matching mob about 29 blocks away");
+                info("far from every mob: no proximity sound");
+                // 5.5 blocks from the pig (and about 4 blocks from the unnamed cow): only the type rule
+                teleport(qx, homeY, qz - 5.5, 0f, 0f);
+                long typeMs = waitClient("the type rule's sound", 4_000, () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E ProxType"));
+                check(liveFor(byType.id()).get(0).distanceTo(onClient(() -> clientEntityPos(pigId))) < 1.5, "the type rule's sound is not at the pig");
+                Thread.sleep(1_500);
+                check(liveFor(byName.id()).isEmpty(),
+                        "the name rule fired for an unnamed cow or a pig");
+                check(liveFor(byType.id()).size() == 1,
+                        "type rule: " + liveFor(byType.id()).size() + " sounds");
+                info("5.5 blocks from a pig: type rule plays " + typeMs + " ms after arrival; name rule silent (unnamed cow nearby)");
+                // outside the radius from the pig: the type rule ends
+                teleport(qx, homeY, qz - 7.5, 0f, 0f);
+                waitClient("the type rule's sound to end", 4_000, () -> !playing(AcousticMixer.get().nowPlaying(), "E2E ProxType"));
+                info("7.5 blocks from the pig: type rule's sound gone");
+                // next to the named cow, far from the pig: only the name rule
+                teleport(qx + 30, homeY, qz - 5.5, 0f, 0f);
+                long nameMs = waitClient("the name rule's sound", 4_000, () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E ProxName"));
+                check(liveFor(byName.id()).get(0).distanceTo(onClient(() -> clientEntityPos(cowId))) < 1.5, "the name rule's sound is not at the named cow");
+                Thread.sleep(1_000);
+                check(liveFor(byType.id()).isEmpty(),
+                        "the type rule fired for a cow");
+                check(liveFor(byName.id()).size() == 1, "name rule: " + liveFor(byName.id()).size() + " sounds");
+                info("5.5 blocks from the named cow: name rule plays " + nameMs + " ms after arrival; type rule silent");
+                teleport(qx + 15, homeY, qz - 25, 0f, 0f);
+                waitClient("every proximity sound to end", 4_000, () -> liveEmpty(byType.id(), byName.id()));
+                info("back far away: both sounds gone");
+            } finally {
+                for (Spawned s : new Spawned[]{pig, cow, plainCow}) {
+                    if (s != null) {
+                        discardMob(s.uuid());
+                    }
+                }
+                deleteBinding(byType.id());
+                deleteBinding(byName.id());
+            }
+            teleport(homeX + 10, homeY, homeZ, -90f, 12f);
+            checkLogClean("the proximity rules");
+        }
+
+        /** Client thread only. */
+        private boolean liveEmpty(UUID a, UUID b) {
+            return snapshotLive(a).isEmpty() && snapshotLive(b).isEmpty();
+        }
+
+        // ---- step 6h: analog power from a lever through redstone dust ---------------------------------------------------
+
+        private void stepAnalogDust() throws Exception {
+            teleport(homeX + 10, homeY, homeZ, -90f, 12f);
+            BlockPos x0 = home.offset(-8, 0, -6);
+            int dust = 5;
+            BlockPos stone = x0.east(dust + 1);
+            AcousticBinding pitchB = binding("E2E DustPitch", new BindingTarget.Block(stone.asLong()),
+                    BindingTrigger.REDSTONE_ANALOG.bit(), PlaybackMode.LOOP, MUSIC, ClipRange.FULL, 0, AnalogMapping.PITCH)
+                    .withSpatial(SpatialMode.UI_2D, 16f);
+            BlockState floorLever = Blocks.LEVER.defaultBlockState().setValue(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR)
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
+            try {
+                onServer(sv -> {
+                    ServerLevel level = sv.overworld();
+                    level.setBlock(x0, floorLever, 3);
+                    for (int i = 1; i <= dust; i++) {
+                        level.setBlock(x0.east(i), Blocks.REDSTONE_WIRE.defaultBlockState(), 3);
+                    }
+                    level.setBlock(stone, Blocks.STONE.defaultBlockState(), 3);
+                    return null;
+                });
+                upsert(pitchB);
+                waitClient("the binding in the client cache", 5_000, () -> ClientZoneCache.get().bindings().at(stone.asLong()) != null);
+                Thread.sleep(500);
+                check(cues(pitchB.id(), BindingTrigger.REDSTONE_ANALOG) == 0, "analog cue before the lever was pulled");
+                // Lever beside dust #1 (power 15): dust #k has 16-k, so the stone beside dust #5 reads 11.
+                int want1 = 16 - dust;
+                pullAt(x0);
+                waitCueFor(pitchB.id(), BindingTrigger.REDSTONE_ANALOG, 1, "lever " + dust + " dust blocks away", 4_000);
+                Thread.sleep(500);
+                List<CountingSink.Ev> ev = sink.eventsOf(pitchB.id(), BindingTrigger.REDSTONE_ANALOG);
+                int dustReading = onServer(sv -> sv.overworld().getBlockState(x0.east(dust)).getValue(RedStoneWireBlock.POWER));
+                check(dustReading == want1, "the last dust block reads " + dustReading + ", expected " + want1);
+                check(ev.size() == 1, "expected exactly one analog cue for the lever, got " + ev.size());
+                check(ev.get(0).analog() == want1, "reported analog power " + ev.get(0).analog() + ", expected " + want1);
+                List<Inst> live = liveFor(pitchB.id());
+                check(live.size() == 1, "expected one sound, got " + live.size());
+                check(Math.abs(live.get(0).pitch() - AnalogMap.pitch(want1)) < 0.01f,
+                        "pitch " + live.get(0).pitch() + " for power " + want1 + ", expected " + AnalogMap.pitch(want1));
+                info("lever " + dust + " blocks of dust away: reported analog power " + ev.get(0).analog() + " (dust reads " + dustReading
+                        + ", expected " + want1 + "), pitch " + live.get(0).pitch());
+                // lever off: the dust decays step by step (vanilla), so the cues step down 10, 9, ... and end at 0
+                pullAt(x0);
+                waitClient("the analog sequence to end at power 0", 4_000, () -> {
+                    List<CountingSink.Ev> l = sink.eventsOf(pitchB.id(), BindingTrigger.REDSTONE_ANALOG);
+                    return l.size() >= 2 && l.get(l.size() - 1).analog() == 0;
+                });
+                Thread.sleep(300);
+                List<CountingSink.Ev> off = sink.eventsOf(pitchB.id(), BindingTrigger.REDSTONE_ANALOG);
+                StringBuilder seq = new StringBuilder();
+                for (int i = 1; i < off.size(); i++) {
+                    seq.append(off.get(i).analog()).append(' ');
+                    check(off.get(i).analog() < (i == 1 ? want1 : off.get(i - 1).analog()), "power did not step down on switching off: " + seq);
+                }
+                check(off.get(off.size() - 1).analog() == 0, "lever off did not end at power 0: " + seq);
+                info("lever off: the cues stepped down as the dust decayed: " + seq + "(" + (off.size() - 1) + " cues)");
+                waitClient("the analog sound to stop", 4_000, () -> snapshotLive(pitchB.id()).isEmpty());
+                // Move the lever to dust #3's place: dust #4 gets 15, dust #5 gets 14.
+                onServer(sv -> {
+                    ServerLevel level = sv.overworld();
+                    level.setBlock(x0, Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(x0.east(3), floorLever, 3);
+                    return null;
+                });
+                Thread.sleep(500);
+                final int before = cues(pitchB.id(), BindingTrigger.REDSTONE_ANALOG);
+                check(before == off.size(), "an analog cue fired while the unpowered lever was moved");
+                int want2 = 14;
+                pullAt(x0.east(3));
+                waitCueFor(pitchB.id(), BindingTrigger.REDSTONE_ANALOG, before + 1, "lever 2 dust blocks away", 4_000);
+                Thread.sleep(500);
+                List<CountingSink.Ev> ev2 = sink.eventsOf(pitchB.id(), BindingTrigger.REDSTONE_ANALOG);
+                check(ev2.size() == before + 1, "expected one analog cue for the lever, got " + (ev2.size() - before));
+                check(ev2.get(before).analog() == want2, "reported analog power " + ev2.get(before).analog() + ", expected " + want2);
+                List<Inst> live2 = liveFor(pitchB.id());
+                check(live2.size() == 1 && Math.abs(live2.get(0).pitch() - AnalogMap.pitch(want2)) < 0.01f,
+                        "pitch " + (live2.isEmpty() ? "none" : String.valueOf(live2.get(0).pitch())) + " for power " + want2);
+                info("lever beside dust #4, stone beside dust #5: reported analog power " + ev2.get(before).analog() + " (expected " + want2 + ")");
+            } finally {
+                deleteBinding(pitchB.id());
+                onServer(sv -> {
+                    ServerLevel level = sv.overworld();
+                    for (int i = 0; i <= dust + 1; i++) {
+                        level.setBlock(x0.east(i), Blocks.AIR.defaultBlockState(), 3);
+                    }
+                    return null;
+                });
+            }
+            checkLogClean("the dust analog binding");
+        }
+
+        private void pullAt(BlockPos pos) throws Exception {
+            onServer(sv -> {
+                ServerLevel level = sv.overworld();
+                BlockState state = level.getBlockState(pos);
+                check(state.getBlock() instanceof LeverBlock, "no lever at " + pos);
+                ((LeverBlock) state.getBlock()).pull(state, level, pos);
+                return null;
+            });
+        }
+
+        // ---- step 6i: aggro timing --------------------------------------------------------------------------------------
+
+        /** Server-thread observer: the first end-of-tick a mob targets the player / the aggro tracker holds it. */
+        private static final class AggroWatch {
+            final UUID mob;
+            volatile long targetTick = -1;
+            volatile long trackedTick = -1;
+            volatile long targetNanos;
+            volatile boolean trackedWithoutTarget;
+
+            AggroWatch(UUID mob) {
+                this.mob = mob;
+            }
+
+            void onTick(TickEvent.ServerTickEvent event) {
+                if (event.phase != TickEvent.Phase.END) {
+                    return;
+                }
+                ServerLevel level = event.getServer().overworld();
+                if (!(level.getEntity(mob) instanceof Mob m)) {
+                    return;
+                }
+                boolean targeting = m.getTarget() instanceof ServerPlayer;
+                boolean tracked = TriggerRegistry.aggro().contains(mob);
+                long now = level.getGameTime();
+                if (tracked && !targeting && targetTick < 0) {
+                    trackedWithoutTarget = true;
+                }
+                if (targeting && targetTick < 0) {
+                    targetTick = now;
+                    targetNanos = System.nanoTime();
+                }
+                if (tracked && trackedTick < 0) {
+                    trackedTick = now;
+                }
+            }
+        }
+
+        private void stepAggroTiming() throws Exception {
+            teleport(homeX + 10, homeY, homeZ, -90f, 12f);
+            AcousticBinding aggroB = binding("E2E AggroTiming", new BindingTarget.EntityRule(CoreCodec.parseId("minecraft:zombie"), null),
+                    BindingTrigger.ENTITY_AGGRO.bit(), PlaybackMode.ONE_SHOT, BELL, ClipRange.FULL, 0, AnalogMapping.NONE);
+            upsert(aggroB);
+            UUID id = aggroB.id();
+            Spawned zombie = null;
+            java.util.function.Consumer<TickEvent.ServerTickEvent> listener = null;
+            try {
+                waitClient("the rule in the client cache", 5_000, () -> ClientZoneCache.get().bindings().entityRules().size() >= 1);
+                onServer(sv -> {
+                    sv.setDifficulty(Difficulty.NORMAL, true);
+                    ServerPlayer p = player(sv);
+                    p.setGameMode(GameType.SURVIVAL);
+                    p.setHealth(20f);
+                    return null;
+                });
+                // Normal AI (follow range 35), an iron helmet against the noon sun, 45 blocks away: out of range.
+                zombie = spawn(EntityType.ZOMBIE, homeX - 35, homeY, homeZ, null, false);
+                final UUID zombieUuid = zombie.uuid();
+                onServer(sv -> {
+                    ((Mob) sv.overworld().getEntity(zombieUuid)).setItemSlot(EquipmentSlot.HEAD, new net.minecraft.world.item.ItemStack(Items.IRON_HELMET));
+                    return null;
+                });
+                final AggroWatch w = new AggroWatch(zombieUuid);
+                listener = w::onTick;
+                MinecraftForge.EVENT_BUS.addListener(listener);
+                Thread.sleep(2_500);
+                check(w.targetTick < 0, "the zombie targeted the player from 45 blocks away");
+                check(!aggroTracked(zombieUuid) && cues(id, BindingTrigger.ENTITY_AGGRO) == 0,
+                        "an aggro episode or cue exists before the zombie had a target");
+                info("zombie 45 blocks away with AI on: no target, no tracker entry, no cue after 2.5 s");
+                // Into range of the player: its own target goal has to find them.
+                long moveNanos = System.nanoTime();
+                moveMob(zombieUuid, homeX - 3, homeY, homeZ - 5);
+                waitServer("the zombie to target the player", 15_000, sv -> w.targetTick >= 0);
+                Thread.sleep(150);
+                long gap = w.trackedTick - w.targetTick;
+                info("the zombie targeted the player " + (w.targetNanos - moveNanos) / 1_000_000L + " ms after it came into range (server tick " + w.targetTick + ")");
+                check(!w.trackedWithoutTarget, "the aggro tracker held the zombie on a tick before it had the player as target");
+                check(w.trackedTick >= 0, "the aggro tracker never took the zombie although it targets the player");
+                check(gap >= 0 && gap <= 1, "the aggro episode began " + gap + " ticks after the target was set (allowed 0 or 1)");
+                waitCueFor(id, BindingTrigger.ENTITY_AGGRO, 1, "zombie targets the player", 3_000);
+                CountingSink.Ev cue = sink.eventsOf(id, BindingTrigger.ENTITY_AGGRO).get(0);
+                long cueDelayMs = (cue.nanos() - w.targetNanos) / 1_000_000L;
+                info("AGGRO cue reached the client " + cueDelayMs + " ms after the end of the tick the player was targeted (tracker gap " + gap + " ticks)");
+                check(cueDelayMs <= 250, "the AGGRO cue arrived " + cueDelayMs + " ms after the zombie targeted the player (limit 250 ms, 5 ticks)");
+                check(cue.nanos() >= moveNanos, "the AGGRO cue arrived before the zombie was in range");
+                check(cue.entityId() == zombie.id(), "the AGGRO cue has the wrong entity id");
+                Thread.sleep(1_000);
+                check(cues(id, BindingTrigger.ENTITY_AGGRO) == 1, "AGGRO fired " + cues(id, BindingTrigger.ENTITY_AGGRO) + " times for one episode");
+            } finally {
+                if (listener != null) {
+                    MinecraftForge.EVENT_BUS.unregister(listener);
+                }
+                if (zombie != null) {
+                    discardMob(zombie.uuid());
+                }
+                onServer(sv -> {
+                    sv.setDifficulty(Difficulty.PEACEFUL, true);
+                    ServerPlayer p = player(sv);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.setHealth(20f);
+                    return null;
+                });
+                deleteBinding(id);
+            }
+            checkLogClean("the aggro timing binding");
         }
 
         // ---- step 8b: Studio entity mode ---------------------------------------------------------------------------------
