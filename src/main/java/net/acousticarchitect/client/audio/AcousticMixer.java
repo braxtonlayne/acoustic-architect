@@ -58,6 +58,9 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     private static final int KNOWN_CACHED_RESET_TICKS = 1200;
     private static final int SOURCE_CACHE_LIMIT = 1024;
     private static final int MUTE_FADE_TICKS = 4;
+    /** Most streaming (non-static) sounds the mixer keeps; the rest of the ~8 streaming channels stays for vanilla music and records. */
+    public static final int STREAM_CAP = 4;
+    private static final int STREAM_PREEMPT_FADE_TICKS = 3;
     private static final int OCCLUSION_MAX_CELLS = 3;
     /** Blocks around the player scanned for entity-bound bindings (a binding's proximity radius is at most 64). */
     private static final double PROXIMITY_SCAN_SQ = 64.0 * 64.0;
@@ -113,6 +116,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
             return;
         }
         tick++;
+        StaticPcmCache.get().tick(tick);
         if (tick % CONFIG_INTERVAL == 1) {
             refreshConfig();
         }
@@ -123,6 +127,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
             if (lastLevel != null) {
                 lastLevel = null;
                 stopEverything();
+                StaticPcmCache.get().clearSoon();
                 planner.resetSession(); // logout: ONCE_PER_PLAYER_SESSION cues may play again
             }
             return;
@@ -223,7 +228,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     @Override
     public MixerPlanner.StartResult start(MixerPlanner.Playback p) {
         AcousticSoundInstance inst = begin(p.src(), p.clipIndex(), p.soundId(), p.loop(), p.fadeInTicks(),
-                p.pitchOverride(), p.volumeOverride(), p.x(), p.y(), p.z(), p.entityId(), p.trigger());
+                p.pitchOverride(), p.volumeOverride(), p.x(), p.y(), p.z(), p.entityId(), p.trigger(), true);
         return inst == null ? lastFailure : MixerPlanner.StartResult.STARTED;
     }
 
@@ -249,7 +254,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     @Nullable
     private AcousticSoundInstance begin(CueSource src, int clipIndex, int soundId, boolean loop, int fadeInTicks,
                                         float pitchOverride, float volumeOverride, double bx, double by, double bz,
-                                        int entityId, @Nullable BindingTrigger trigger) {
+                                        int entityId, @Nullable BindingTrigger trigger, boolean allowStatic) {
         Minecraft mc = Minecraft.getInstance();
         SoundCueProfile cue = src.cue();
         CueClip clip = cue.clips().get(Math.min(Math.max(clipIndex, 0), cue.clips().size() - 1));
@@ -287,7 +292,11 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         }
         SoundSource category = SoundCategories.forCue(src.channel(), trigger);
         AcousticSoundInstance inst = new AcousticSoundInstance(src, soundId, clip, located, category, x, y, z,
-                entityId, loop, requested, maxVolume, pitch, fadeInTicks);
+                entityId, loop, requested, maxVolume, pitch, fadeInTicks, allowStatic);
+        if (!inst.isStatic() && !reserveStream(src.priority())) {
+            lastFailure = MixerPlanner.StartResult.PENDING; // every streaming slot is taken; ask again shortly
+            return null;
+        }
         SoundManager sounds = mc.getSoundManager();
         sounds.play(inst);
         if (!sounds.isActive(inst)) {
@@ -297,6 +306,33 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         }
         live.add(inst);
         return inst;
+    }
+
+    /**
+     * True when a streaming sound of priority {@code priority} may start: fewer than {@link #STREAM_CAP} streaming
+     * sounds are live (fading-out ones do not count). Otherwise the lowest-priority streaming sound, if it ranks below
+     * the newcomer, is faded out to make room for the retry, and false is returned.
+     */
+    private boolean reserveStream(int priority) {
+        int streaming = 0;
+        AcousticSoundInstance victim = null;
+        for (int i = 0; i < live.size(); i++) {
+            AcousticSoundInstance inst = live.get(i);
+            if (inst.isStatic() || inst.isFadingOut() || inst.isStopped()) {
+                continue;
+            }
+            streaming++;
+            if (victim == null || inst.source().priority() < victim.source().priority()) {
+                victim = inst;
+            }
+        }
+        if (streaming < STREAM_CAP) {
+            return true;
+        }
+        if (victim != null && victim.source().priority() < priority) {
+            victim.beginStop(STREAM_PREEMPT_FADE_TICKS);
+        }
+        return false;
     }
 
     /** Reports sounds that ended to the planner and drops them. */
@@ -588,6 +624,12 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     @Nullable
     public AcousticSoundInstance playPreview(CueSource src, int clipIndex, boolean loop, double x, double y, double z) {
         return begin(src, clipIndex, nextPreviewId--, loop, FadeEnvelope.msToTicks(src.fadeInMs()), Float.NaN, Float.NaN,
-                x, y, z, -1, null);
+                x, y, z, -1, null, false);
+    }
+
+    /** Dev smoke test: plays one clip once, as a static sound when it is short enough. */
+    @Nullable
+    AcousticSoundInstance playOneShot(CueSource src, int clipIndex, double x, double y, double z) {
+        return begin(src, clipIndex, nextPreviewId--, false, 0, Float.NaN, Float.NaN, x, y, z, -1, null, true);
     }
 }

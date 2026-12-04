@@ -60,6 +60,8 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     private final boolean mono;
     private final float pcmGain;
     private final Sound streamSound;
+    @Nullable
+    private final StaticPcmCache.Entry staticEntry;
     private final FadeEnvelope envelope = new FadeEnvelope();
     private final int followEntity;
     private final boolean occlusionEnabled;
@@ -82,6 +84,18 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     public AcousticSoundInstance(CueSource src, int soundId, CueClip clip, AudioResolver.Located located,
                                  SoundSource category, double x, double y, double z, int entityId, boolean loop,
                                  float requestedVolume, float maxVolume, float pitch, int fadeInTicks) {
+        this(src, soundId, clip, located, category, x, y, z, entityId, loop, requestedVolume, maxVolume, pitch,
+                fadeInTicks, false);
+    }
+
+    /**
+     * As above; with {@code allowStatic} a short non-looping clip whose header is known plays as a static sound (see
+     * {@link StaticPcmCache}) instead of taking a streaming channel. Previews that read {@link #pcmStream} pass false.
+     */
+    public AcousticSoundInstance(CueSource src, int soundId, CueClip clip, AudioResolver.Located located,
+                                 SoundSource category, double x, double y, double z, int entityId, boolean loop,
+                                 float requestedVolume, float maxVolume, float pitch, int fadeInTicks,
+                                 boolean allowStatic) {
         super(EVENT, category, RandomSource.create());
         this.src = src;
         this.soundId = soundId;
@@ -89,7 +103,11 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         this.located = located;
         this.loop = loop;
         this.mono = src.spatialMode() == SpatialMode.POSITIONAL_3D;
-        this.pcmGain = VolumeSplit.pcmGain(maxVolume);
+        AudioHeader header = allowStatic && !loop ? StaticPcmCache.get().header(located) : null;
+        boolean asStatic = allowStatic
+                && StaticPcmPolicy.isStatic(loop, clip.range().startSample(), clip.range().endSample(), header);
+        float rawGain = VolumeSplit.pcmGain(maxVolume);
+        this.pcmGain = asStatic ? StaticPcmPolicy.quantizeGain(rawGain) : rawGain;
         this.followEntity = entityId;
         this.occlusionEnabled = src.occlusion() && mono;
         this.pitch = pitch;
@@ -108,8 +126,19 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
             this.relative = true;
         }
         int distance = Math.max(1, Math.round(src.attenuationDistance()));
-        this.streamSound = new Sound(LOCATION.toString(), ConstantFloat.of(1f), ConstantFloat.of(1f), 1, Sound.Type.FILE, true,
-                false, distance);
+        if (asStatic) {
+            StaticClipKey key = new StaticClipKey(located.identity(), clip.range().startSample(), clip.range().endSample(),
+                    clip.range().normalizeGainDb(), clip.range().edgeFadeMs(), mono, pcmGain);
+            long frames = StaticPcmPolicy.clippedFrames(clip.range().startSample(), clip.range().endSample(), header);
+            this.staticEntry = StaticPcmCache.get().acquire(key, located, clip.range(),
+                    StaticPcmPolicy.pcmBytes(frames, header.channels(), mono));
+            this.streamSound = new Sound(StaticPcmCache.locationOf(key).toString(), ConstantFloat.of(1f),
+                    ConstantFloat.of(1f), 1, Sound.Type.FILE, false, false, distance);
+        } else {
+            this.staticEntry = null;
+            this.streamSound = new Sound(LOCATION.toString(), ConstantFloat.of(1f), ConstantFloat.of(1f), 1,
+                    Sound.Type.FILE, true, false, distance);
+        }
         this.sound = streamSound;
         this.sourceGain = Math.min(1f, Math.max(0f, requestedVolume) / pcmGain);
         this.envelope.start(fadeInTicks);
@@ -175,7 +204,7 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
             updateOcclusion();
         }
         refreshVolume();
-        if (envelope.isFinished() || failed) {
+        if (envelope.isFinished() || hasFailed()) {
             stop();
         }
     }
@@ -271,13 +300,18 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
 
     /** True once the audio could not be opened. */
     public boolean hasFailed() {
-        return failed;
+        return failed || (staticEntry != null && staticEntry.failed());
     }
 
     /** The PCM stream once the worker has opened it, else null. */
     @Nullable
     public PcmAudioStream pcmStream() {
         return stream;
+    }
+
+    /** True when this plays as a static sound (no streaming channel, no {@link #pcmStream}). */
+    public boolean isStatic() {
+        return staticEntry != null;
     }
 
     /** True while a fade-out has been requested (or finished). */

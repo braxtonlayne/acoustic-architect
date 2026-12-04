@@ -41,14 +41,21 @@ public final class AudioSmoke {
     private static final int RELEASE_TICKS = 140;
     private static final int POSITIONAL_TICKS = 60;
     private static final long RATE = 44100L;
+    private static final int BURST_COUNT = 30;
+    private static final int BURST_PER_TICK = 5;
 
-    private enum Step { SETTLE, WAIT_MUSIC, DUCKING, RELEASE, POSITIONAL, OCCLUDED, DONE }
+    private enum Step { SETTLE, WAIT_MUSIC, DUCKING, RELEASE, POSITIONAL, OCCLUDED, WARM, BURST, DONE }
 
     private final List<String> failures = new ArrayList<>();
     private Step step = Step.SETTLE;
     private int ticks;
     private AcousticSoundInstance zoneMusic;
     private AcousticSoundInstance positional;
+    private AcousticSoundInstance burstMusic;
+    private long burstBytesBefore;
+    private long servedBefore;
+    private long preparedBefore;
+    private final List<AcousticSoundInstance> burst = new ArrayList<>();
 
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
@@ -79,6 +86,8 @@ public final class AudioSmoke {
             case RELEASE -> tickRelease(mc);
             case POSITIONAL -> tickPositional();
             case OCCLUDED -> tickOccluded();
+            case WARM -> tickWarm(mc);
+            case BURST -> tickBurst(mc);
             default -> {
             }
         }
@@ -175,11 +184,100 @@ public final class AudioSmoke {
         if (positional != null && ticks == 80) {
             log("occlusion released, EFX: " + AcousticSoundInstance.occlusionFilterStatus());
             positional.stopNow();
-            finish(Minecraft.getInstance());
+            startWarm(Minecraft.getInstance());
         }
         if (positional == null) {
-            finish(Minecraft.getInstance());
+            startWarm(Minecraft.getInstance());
         }
+    }
+
+    private void startWarm(Minecraft mc) {
+        CueSource music = source(Channel.MUSIC, SpatialMode.UI_2D, false);
+        burstMusic = AcousticMixer.get().playPreview(music, 0, true, 0, 0, 0);
+        if (burstMusic == null) {
+            fail("streamed music for the one-shot burst did not start");
+            finish(mc);
+            return;
+        }
+        // the first play of a file streams (its header is probed off-thread); later plays are static
+        AcousticMixer.get().playOneShot(shortSource(), 0, 0, 0, 0);
+        log("burst test: looping streamed music started, probing the short cue header (the first play streams)");
+        advance(Step.WARM);
+    }
+
+    private void tickWarm(Minecraft mc) {
+        if (ticks < 40) {
+            return;
+        }
+        PcmAudioStream stream = burstMusic.pcmStream();
+        if (stream == null) {
+            fail("streamed music has no stream after 40 ticks");
+            finish(mc);
+            return;
+        }
+        StaticPcmCache cache = StaticPcmCache.get();
+        burstBytesBefore = stream.bytesStreamed();
+        servedBefore = cache.servedCount();
+        preparedBefore = cache.preparedCount();
+        log("burst test: music streamed " + burstBytesBefore + " bytes so far; firing " + BURST_COUNT
+                + " short one-shots, " + BURST_PER_TICK + " per tick");
+        advance(Step.BURST);
+    }
+
+    private void tickBurst(Minecraft mc) {
+        if (ticks <= BURST_COUNT / BURST_PER_TICK) {
+            CueSource src = shortSource();
+            for (int i = 0; i < BURST_PER_TICK; i++) {
+                AcousticSoundInstance inst = AcousticMixer.get().playOneShot(src, 0, 0, 0, 0);
+                if (inst == null) {
+                    fail("one-shot " + burst.size() + " did not start");
+                } else {
+                    burst.add(inst);
+                }
+            }
+            return;
+        }
+        if (ticks < BURST_COUNT / BURST_PER_TICK + 40) {
+            return;
+        }
+        StaticPcmCache cache = StaticPcmCache.get();
+        int statics = 0;
+        int failed = 0;
+        for (AcousticSoundInstance inst : burst) {
+            if (inst.isStatic()) {
+                statics++;
+            }
+            if (inst.hasFailed()) {
+                failed++;
+            }
+        }
+        long served = cache.servedCount() - servedBefore;
+        long prepared = cache.preparedCount() - preparedBefore;
+        PcmAudioStream stream = burstMusic.pcmStream();
+        long bytesNow = stream == null ? -1 : stream.bytesStreamed();
+        log("burst test: " + burst.size() + " one-shots started, " + statics + " static, " + failed + " failed; engine asked the static cache "
+                + served + " times, " + prepared + " clip(s) decoded, cache " + cache.cachedClips() + " clip(s) "
+                + cache.cachedBytes() + " bytes; music streamed " + burstBytesBefore + " -> " + bytesNow + " bytes, eof="
+                + (stream != null && stream.isEof()) + ", failed=" + burstMusic.hasFailed());
+        check(burst.size() == BURST_COUNT, "only " + burst.size() + " of " + BURST_COUNT + " one-shots started");
+        check(statics == burst.size(), (burst.size() - statics) + " one-shots were not static");
+        check(failed == 0, failed + " one-shots failed");
+        check(served >= burst.size(), "static cache served " + served + " requests for " + burst.size() + " one-shots");
+        check(prepared <= 1, "the same clip was decoded " + prepared + " times");
+        check(!burstMusic.hasFailed() && stream != null && !stream.isEof(), "streamed music stopped during the burst");
+        check(bytesNow > burstBytesBefore, "streamed music did not keep streaming: " + burstBytesBefore + " -> " + bytesNow);
+        burstMusic.stopNow();
+        finish(mc);
+    }
+
+    private static CueSource shortSource() {
+        ClipRange range = new ClipRange(0, 6000, 0, 0f, 5);
+        CueClip clip = new CueClip(new AudioSourceRef.Vanilla(CoreCodec.parseId("minecraft:block.note_block.hat")), range);
+        SoundCueProfile cue = new SoundCueProfile("Audio smoke one-shot", List.of(clip), PlaybackMode.ONE_SHOT, 1.0f,
+                1f, 0f, 0f, 0, 0, 0, net.acousticarchitect.core.cue.AnalogMapping.NONE);
+        UUID id = UUID.randomUUID();
+        return new CueSource(cue, id, id, "smoke", "Audio smoke one-shot", false, Channel.SFX, 50, 0, 0, false,
+                SpatialMode.UI_2D, 32f, false, cue, Conditions.ALWAYS, false, false, false, 0, 0, 0);
     }
 
     private static CueSource source(Channel channel, SpatialMode mode, boolean suppress) {
