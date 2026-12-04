@@ -30,13 +30,11 @@ final class PreviewClipEditors implements ClipEditors.Provider {
 
     /** Installs the stand-in unless a provider is already there. Returns true if it installed itself. */
     static boolean installIfMissing() {
-        try {
-            ClipEditors.importer();
+        if (ClipEditors.isInstalled()) {
             return false;
-        } catch (IllegalStateException e) {
-            ClipEditors.install(new PreviewClipEditors());
-            return true;
         }
+        ClipEditors.install(new PreviewClipEditors());
+        return true;
     }
 
     @Override

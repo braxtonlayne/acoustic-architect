@@ -572,11 +572,7 @@ public final class AcousticStudioScreen extends AAScreen {
 
     @Nullable
     private static AudioImporter resolveImporter() {
-        try {
-            return ClipEditors.importer();
-        } catch (IllegalStateException e) {
-            return null;
-        }
+        return ClipEditors.isInstalled() ? ClipEditors.importer() : null;
     }
 
     private static String sourceName(AudioSourceRef source) {
@@ -1098,14 +1094,13 @@ public final class AcousticStudioScreen extends AAScreen {
             return;
         }
         CueClip clip = state.clip();
-        try {
-            editor = ClipEditors.open(clip.source(), clip.range());
-            audioMissing = false;
-        } catch (IllegalStateException e) {
+        if (!ClipEditors.isInstalled()) {
             // No audio implementation is installed in this build: the clipper says so instead of failing.
             audioMissing = true;
             return;
         }
+        editor = ClipEditors.open(clip.source(), clip.range());
+        audioMissing = false;
         model.target = editor;
         storedGain = editor.normalizeGainDb();
         if (waveform != null) {

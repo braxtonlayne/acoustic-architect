@@ -13,6 +13,7 @@ import net.acousticarchitect.core.spatial.BindingIndex;
 import net.acousticarchitect.core.spatial.ChunkSpatialIndex;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.minecraft.core.BlockPos;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 
 /**
@@ -27,6 +28,9 @@ public final class ClientZoneCache {
     /** Vanilla sounds within this distance of a muted block position are cancelled (doors, chests, ...). */
     public static final double MUTE_RADIUS = 1.25;
     private static final double MUTE_RADIUS_SQ = MUTE_RADIUS * MUTE_RADIUS;
+    /** Categories a zone with {@code muteVanillaSound} silences: all but MASTER and MUSIC. */
+    static final int MUTE_ZONE_MASK = AcousticZone.ALL_CATEGORIES_MASK
+            & ~(1 << SoundSource.MASTER.ordinal()) & ~(1 << SoundSource.MUSIC.ordinal());
 
     private final ChunkSpatialIndex<AcousticZone> zones =
             new ChunkSpatialIndex<>(AcousticZone::id, AcousticZone::shape, AcousticZone.PRIORITY_ORDER);
@@ -40,6 +44,7 @@ public final class ClientZoneCache {
     /** chunk key -> positions (BlockPos.asLong) of bindings with muteVanillaSound. */
     private final Long2ObjectOpenHashMap<LongOpenHashSet> mutedByChunk = new Long2ObjectOpenHashMap<>();
     private final ObjectArrayList<AcousticZone> scratch = new ObjectArrayList<>();
+    /** Zones that mute vanilla sound: silence zones, and zones with muteVanillaSound. */
     private int silenceZoneCount;
     private long revision;
 
@@ -164,7 +169,9 @@ public final class ClientZoneCache {
 
     /**
      * True when a vanilla sound at (x, y, z) should be cancelled: it is within {@link #MUTE_RADIUS} of a block whose
-     * binding mutes vanilla sound, or inside a silence zone that silences the sound's category. Allocation-free.
+     * binding mutes vanilla sound, inside a silence zone that silences the sound's category, or inside a zone with
+     * {@code muteVanillaSound} (which mutes every category except music and master: vanilla music is handled by
+     * the music ducking instead). Allocation-free.
      *
      * @param soundSourceOrdinal {@code SoundSource#ordinal()} of the sound
      */
@@ -200,7 +207,11 @@ public final class ClientZoneCache {
             int bit = 1 << soundSourceOrdinal;
             for (int i = 0; i < n; i++) {
                 AcousticZone zone = scratch.get(i);
-                if (zone.silenceZone() && (zone.silencedCategoriesMask() & bit) != 0) {
+                int mask = zone.silenceZone() ? zone.silencedCategoriesMask() : 0;
+                if (zone.muteVanillaSound()) {
+                    mask |= MUTE_ZONE_MASK;
+                }
+                if ((mask & bit) != 0) {
                     scratch.clear();
                     return true;
                 }
@@ -217,11 +228,11 @@ public final class ClientZoneCache {
 
     private void addZoneForChunk(AcousticZone zone, long chunkKey) {
         AcousticZone old = zones.get(zone.id());
-        if (old != null && old.silenceZone()) {
+        if (old != null && mutes(old)) {
             silenceZoneCount--;
         }
         zones.put(zone);
-        if (zone.silenceZone()) {
+        if (mutes(zone)) {
             silenceZoneCount++;
         }
         if (zoneChunks.computeIfAbsent(zone.id(), k -> new LongOpenHashSet(4)).add(chunkKey)) {
@@ -231,9 +242,13 @@ public final class ClientZoneCache {
 
     private void dropZone(UUID id) {
         AcousticZone old = zones.remove(id);
-        if (old != null && old.silenceZone()) {
+        if (old != null && mutes(old)) {
             silenceZoneCount--;
         }
+    }
+
+    private static boolean mutes(AcousticZone zone) {
+        return zone.silenceZone() || zone.muteVanillaSound();
     }
 
     private void rebuildMuted(long chunkKey) {

@@ -24,6 +24,11 @@ public final class ClipEditors {
         provider = p;
     }
 
+    /** True once the audio implementation is installed (client setup has run). */
+    public static boolean isInstalled() {
+        return provider != null;
+    }
+
     private static Provider provider() {
         Provider p = provider;
         if (p == null) {
