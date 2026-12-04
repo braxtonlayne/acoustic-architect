@@ -6,7 +6,12 @@
   "compatibilityLevel": "JAVA_17",
   "mixins": [],
   "client": [
-    "client.MusicManagerAccessor"
+    "client.ChannelAccessor",
+    "client.MusicManagerAccessor",
+    "client.MusicManagerMixin",
+    "client.SoundEngineAccessor",
+    "client.SoundEngineMixin",
+    "client.SoundManagerAccessor"
   ],
   "injectors": {
     "defaultRequire": 1
