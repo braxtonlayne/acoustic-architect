@@ -1,0 +1,96 @@
+{
+  "id": "server_admin",
+  "icon": "minecraft:lectern",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:smooth_stone",
+    "camera": {"yaw": 24, "pitch": 34, "zoom": 0.9},
+    "fill": [
+      {"from": [0, 1, 0], "to": [8, 1, 0], "block": "minecraft:stone_bricks"}
+    ],
+    "blocks": [
+      {"pos": [1, 2, 0], "block": "minecraft:jukebox"},
+      {"pos": [6, 2, 0], "block": "minecraft:note_block"}
+    ]
+  },
+  "steps": [
+    {
+      "text": "who",
+      "duration": 120,
+      "actions": [
+        {"type": "entity", "at": 0, "point": [1.5, 1, 5.0], "entity": "player", "yaw": 0},
+        {"type": "highlight_box", "at": 5, "from": [0, 1, 0], "to": [2, 3, 3], "color": "music"},
+        {"type": "callout", "at": 15, "point": [1.0, 3.0, 1.5], "text": "yours", "color": "music"},
+        {"type": "highlight_box", "at": 35, "from": [5, 1, 0], "to": [8, 3, 3], "color": "event"},
+        {"type": "callout", "at": 45, "point": [6.5, 3.0, 1.5], "text": "theirs", "color": "event"}
+      ]
+    },
+    {
+      "text": "claims",
+      "duration": 120,
+      "actions": [
+        {"type": "highlight_box", "at": 5, "from": [5, 1, 0], "to": [8, 3, 3], "color": "silence"},
+        {"type": "callout", "at": 20, "point": [6.5, 3.0, 1.5], "text": "claimed", "color": "silence"},
+        {"type": "entity", "at": 20, "point": [3.0, 1, 6.0], "entity": "player", "to": [5.5, 1, 4.5], "walk": 50}
+      ]
+    },
+    {
+      "text": "limits",
+      "duration": 130,
+      "actions": [
+        {"type": "highlight_box", "at": 5, "from": [0, 1, 0], "to": [8, 6, 8], "color": "silence"},
+        {"type": "callout", "at": 20, "point": [4.0, 6.5, 4.0], "text": "too_big", "color": "silence"},
+        {"type": "highlight_box", "at": 50, "from": [0, 1, 6], "to": [2, 3, 8], "color": "music"},
+        {"type": "callout", "at": 65, "point": [1.0, 3.0, 7.0], "text": "small_ok", "color": "music"}
+      ]
+    },
+    {
+      "text": "uploads",
+      "duration": 130,
+      "actions": [
+        {"type": "studio", "at": 5, "title": "screen.acoustic_architect.browser.tabs", "rows": [{"kind": "tab", "label": "screen.acoustic_architect.browser.import"}], "pointer": 0}
+      ]
+    },
+    {
+      "text": "quota",
+      "duration": 140,
+      "actions": [
+        {"type": "place", "at": 10, "pos": [3, 1, 5], "block": "minecraft:barrel"},
+        {"type": "place", "at": 25, "pos": [3, 2, 5], "block": "minecraft:barrel"},
+        {"type": "place", "at": 40, "pos": [3, 3, 5], "block": "minecraft:barrel"},
+        {"type": "callout", "at": 55, "point": [3.5, 4.2, 5.5], "text": "fifty_mib"},
+        {"type": "callout", "at": 80, "point": [3.5, 1.5, 5.5], "text": "quota_cmd", "color": "accent"}
+      ]
+    },
+    {
+      "text": "purge",
+      "duration": 120,
+      "actions": [
+        {"type": "highlight_box", "at": 5, "from": [0, 1, 0], "to": [2, 3, 2], "color": "silence"},
+        {"type": "highlight_box", "at": 15, "from": [3, 1, 4], "to": [4, 3, 5], "color": "silence"},
+        {"type": "highlight_box", "at": 25, "from": [6, 1, 6], "to": [8, 3, 8], "color": "silence"},
+        {"type": "callout", "at": 35, "point": [1.0, 3.0, 1.0], "text": "all_of", "color": "silence"}
+      ]
+    },
+    {
+      "text": "audio_list",
+      "duration": 130,
+      "actions": [
+        {"type": "item", "at": 5, "point": [1.5, 2.6, 4.0], "item": "minecraft:note_block"},
+        {"type": "callout", "at": 20, "point": [1.5, 3.2, 4.0], "text": "entry_used", "color": "music"},
+        {"type": "item", "at": 50, "point": [6.5, 2.6, 4.0], "item": "minecraft:note_block"},
+        {"type": "callout", "at": 65, "point": [6.5, 3.2, 4.0], "text": "entry_unused", "color": "silence"}
+      ]
+    },
+    {
+      "text": "audio_gc",
+      "duration": 150,
+      "actions": [
+        {"type": "item", "at": 5, "point": [1.5, 2.6, 4.0], "item": "acoustic_architect:acoustic_reel"},
+        {"type": "callout", "at": 20, "point": [1.5, 3.3, 4.0], "text": "reel_only", "color": "silence"},
+        {"type": "item", "at": 60, "point": [6.5, 2.6, 4.0], "item": "minecraft:note_block"},
+        {"type": "callout", "at": 75, "point": [6.5, 3.3, 4.0], "text": "unused", "color": "silence"}
+      ]
+    }
+  ]
+}

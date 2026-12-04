@@ -1,0 +1,89 @@
+{
+  "id": "zone_packs",
+  "icon": "minecraft:barrel",
+  "scene": {
+    "size": 11,
+    "floor": "minecraft:grass_block",
+    "camera": {"yaw": 12, "pitch": 38, "zoom": 0.85},
+    "fill": [
+      {"from": [0, 1, 0], "to": [4, 3, 0], "block": "minecraft:stone_bricks"},
+      {"from": [6, 1, 0], "to": [10, 3, 0], "block": "minecraft:stone_bricks"}
+    ],
+    "blocks": [
+      {"pos": [2, 1, 1], "block": "minecraft:jukebox"},
+      {"pos": [8, 1, 1], "block": "minecraft:jukebox"},
+      {"pos": [4, 1, 6], "block": "minecraft:barrel"},
+      {"pos": [10, 1, 6], "block": "minecraft:barrel"}
+    ]
+  },
+  "steps": [
+    {
+      "text": "idea",
+      "duration": 110,
+      "actions": [
+        {"type": "highlight_box", "at": 5, "from": [0, 1, 0], "to": [4, 3, 4], "color": "music"},
+        {"type": "highlight_box", "at": 15, "from": [2, 1, 4], "to": [2, 2, 4], "color": "event"},
+        {"type": "callout", "at": 25, "point": [2.5, 3.0, 2.0], "text": "your_build", "color": "music"}
+      ]
+    },
+    {
+      "text": "export",
+      "duration": 130,
+      "actions": [
+        {"type": "entity", "at": 0, "point": [2.5, 1, 6.0], "entity": "player", "yaw": 180},
+        {"type": "highlight_sphere", "at": 10, "center": [2.5, 1.0, 6.0], "radius": 5, "color": "accent"},
+        {"type": "callout", "at": 30, "point": [2.5, 2.8, 6.0], "text": "export_cmd"}
+      ]
+    },
+    {
+      "text": "contents",
+      "duration": 140,
+      "actions": [
+        {"type": "item", "at": 5, "point": [3.8, 2.6, 4.2], "item": "minecraft:writable_book"},
+        {"type": "callout", "at": 20, "point": [3.8, 3.2, 4.2], "text": "pack_json"},
+        {"type": "item", "at": 45, "point": [0.8, 2.6, 4.2], "item": "minecraft:note_block"},
+        {"type": "callout", "at": 60, "point": [0.8, 3.2, 4.2], "text": "audio_dir", "color": "music"}
+      ]
+    },
+    {
+      "text": "file",
+      "duration": 130,
+      "actions": [
+        {"type": "item", "at": 5, "for": 55, "point": [4.5, 2.6, 6.5], "item": "minecraft:writable_book"},
+        {"type": "callout", "at": 10, "point": [4.5, 2.3, 6.5], "text": "world_a", "color": "accent"},
+        {"type": "item", "at": 65, "point": [10.5, 2.6, 6.5], "item": "minecraft:writable_book"},
+        {"type": "callout", "at": 70, "point": [10.5, 2.3, 6.5], "text": "world_b", "color": "accent"}
+      ]
+    },
+    {
+      "text": "import",
+      "duration": 140,
+      "actions": [
+        {"type": "entity", "at": 0, "point": [8.5, 1, 8.5], "entity": "player", "to": [8.5, 1, 6.0], "walk": 40},
+        {"type": "callout", "at": 40, "point": [8.5, 2.8, 6.0], "text": "import_cmd"},
+        {"type": "highlight_box", "at": 70, "from": [6, 1, 0], "to": [10, 3, 4], "color": "music"},
+        {"type": "highlight_box", "at": 80, "from": [8, 1, 4], "to": [8, 2, 4], "color": "event"},
+        {"type": "callout", "at": 90, "point": [8.5, 3.0, 2.0], "text": "pasted", "color": "music"}
+      ]
+    },
+    {
+      "text": "fresh_ids",
+      "duration": 120,
+      "actions": [
+        {"type": "highlight_box", "at": 5, "from": [6, 1, 0], "to": [10, 3, 4], "color": "music"},
+        {"type": "callout", "at": 20, "point": [8.5, 3.0, 2.0], "text": "new_ids", "color": "music"},
+        {"type": "callout", "at": 45, "point": [6.5, 1.8, 3.5], "text": "you_own", "color": "accent"}
+      ]
+    },
+    {
+      "text": "limits",
+      "duration": 130,
+      "actions": [
+        {"type": "highlight_box", "at": 5, "from": [6, 1, 0], "to": [10, 3, 4], "color": "silence"},
+        {"type": "callout", "at": 20, "point": [8.5, 3.0, 2.0], "text": "skipped", "color": "silence"},
+        {"type": "item", "at": 45, "point": [10.5, 2.6, 6.5], "item": "minecraft:note_block"},
+        {"type": "callout", "at": 60, "point": [10.5, 3.2, 6.5], "text": "no_quota", "color": "music"}
+      ]
+    }
+  ]
+}

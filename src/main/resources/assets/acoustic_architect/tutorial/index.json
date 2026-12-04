@@ -5,6 +5,6 @@
     { "id": "sound", "chapters": [] },
     { "id": "bindings", "chapters": ["door_binding"] },
     { "id": "studio", "chapters": [] },
-    { "id": "servers", "chapters": [] }
+    { "id": "servers", "chapters": ["listener_settings", "debug_hud", "mapmaker_commands", "zone_packs", "datapack_zones", "server_admin"] }
   ]
 }
