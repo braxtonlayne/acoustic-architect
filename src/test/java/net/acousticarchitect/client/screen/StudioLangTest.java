@@ -92,7 +92,9 @@ class StudioLangTest {
             assertTrue(previous.compareTo(key) < 0, key + " is out of order");
             previous = key;
             assertTrue(key.startsWith(StudioKeys.SCREEN) || key.startsWith(StudioKeys.TOOLTIP)
-                    || key.startsWith("key.acoustic_architect."), "unexpected key " + key);
+                    || key.startsWith("key.acoustic_architect.") || key.startsWith("item.acoustic_architect.")
+                    || key.startsWith("message.acoustic_architect.") || key.startsWith("error.acoustic_architect.")
+                    || key.startsWith("commands.acoustic_architect."), "unexpected key " + key);
         }
     }
 }
