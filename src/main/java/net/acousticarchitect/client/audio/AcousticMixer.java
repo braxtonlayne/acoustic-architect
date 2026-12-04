@@ -566,6 +566,26 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         return live.size();
     }
 
+    /** Zone sources the camera was inside of at the last presence update (read-only, for the debug HUD). */
+    public int insideCount() {
+        return insideScratch.size();
+    }
+
+    /** The {@code i}-th zone source from {@link #insideCount()}; valid until the next presence update. */
+    public CueSource insideAt(int i) {
+        return insideScratch.get(i);
+    }
+
+    /** Sounds the sound engine currently holds for this mod (read-only, for the debug HUD). */
+    public int playingCount() {
+        return live.size();
+    }
+
+    /** The {@code i}-th playing sound from {@link #playingCount()}; read its state, do not keep it. */
+    public AcousticSoundInstance playingAt(int i) {
+        return live.get(i);
+    }
+
     /** A snapshot of what is playing, for the Studio's "Now Playing" drawer. Allocates; call it at UI time only. */
     public List<NowPlaying> nowPlaying() {
         List<NowPlaying> out = new ArrayList<>(live.size());

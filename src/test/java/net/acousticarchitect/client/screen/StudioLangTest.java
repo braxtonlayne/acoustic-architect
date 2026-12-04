@@ -94,7 +94,8 @@ class StudioLangTest {
             assertTrue(key.startsWith(StudioKeys.SCREEN) || key.startsWith(StudioKeys.TOOLTIP)
                     || key.startsWith("key.acoustic_architect.") || key.startsWith("item.acoustic_architect.")
                     || key.startsWith("message.acoustic_architect.") || key.startsWith("error.acoustic_architect.")
-                    || key.startsWith("commands.acoustic_architect."), "unexpected key " + key);
+                    || key.startsWith("commands.acoustic_architect.") || key.startsWith("hud.acoustic_architect."),
+                    "unexpected key " + key);
         }
     }
 }
