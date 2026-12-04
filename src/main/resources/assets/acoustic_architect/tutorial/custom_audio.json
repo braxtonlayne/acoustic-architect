@@ -1,0 +1,133 @@
+{
+  "id": "custom_audio",
+  "icon": "minecraft:music_disc_13",
+  "scene": {
+    "size": 7,
+    "floor": "minecraft:smooth_stone",
+    "camera": { "yaw": 30, "pitch": 28, "zoom": 1.1 },
+    "blocks": [
+      { "pos": [3, 1, 3], "block": "minecraft:jukebox" },
+      { "pos": [5, 1, 2], "block": "minecraft:ender_chest", "state": { "facing": "south" } }
+    ]
+  },
+  "steps": [
+    {
+      "text": "why",
+      "duration": 100,
+      "actions": [
+        { "type": "item", "at": 5, "point": [3.5, 2.8, 3.5], "item": "minecraft:music_disc_13" },
+        { "type": "callout", "at": 25, "point": [3.5, 1.6, 3.5], "text": "your_file", "color": "music" },
+        { "type": "callout", "at": 40, "point": [5.5, 1.5, 2.5], "text": "on_server", "color": "accent" }
+      ]
+    },
+    {
+      "text": "setting",
+      "duration": 100,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "server_file",
+          "rows": [
+            { "kind": "field", "label": "allow_uploads", "value": "value_true" }
+          ],
+          "pointer": 0
+        },
+        { "type": "highlight_box", "at": 20, "from": [5, 1, 2], "to": [5, 1, 2], "color": "accent", "for": 70 }
+      ]
+    },
+    {
+      "text": "who",
+      "duration": 100,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "server_file",
+          "rows": [
+            { "kind": "field", "label": "allow_uploads", "value": "value_true" },
+            { "kind": "field", "label": "permission_level", "value": "level_zero" }
+          ],
+          "pointer": 1
+        }
+      ]
+    },
+    {
+      "text": "import",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.browser.tabs",
+          "rows": [
+            { "kind": "tab", "label": "screen.acoustic_architect.browser.import" },
+            { "kind": "list_row", "label": "screen.acoustic_architect.import.drop" },
+            { "kind": "button", "label": "screen.acoustic_architect.import.choose" }
+          ],
+          "pointer": 2
+        },
+        { "type": "item", "at": 20, "point": [3.5, 2.8, 3.5], "item": "minecraft:music_disc_13" }
+      ]
+    },
+    {
+      "text": "progress",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.import.list",
+          "rows": [
+            { "kind": "list_row", "label": "screen.acoustic_architect.enum.stage.reading" },
+            { "kind": "list_row", "label": "screen.acoustic_architect.enum.stage.validating" },
+            { "kind": "list_row", "label": "screen.acoustic_architect.enum.stage.uploading" },
+            { "kind": "list_row", "label": "screen.acoustic_architect.enum.stage.done" }
+          ],
+          "pointer": 3
+        },
+        { "type": "callout", "at": 55, "point": [3.5, 1.6, 3.5], "text": "ready", "color": "music" },
+        { "type": "sound", "at": 60, "for": 40, "point": [3.5, 2.0, 3.5], "channel": "sfx", "play": "minecraft:entity.experience_orb.pickup" }
+      ]
+    },
+    {
+      "text": "limits",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.browser.import",
+          "rows": [
+            { "kind": "list_row", "label": "limit_row" },
+            { "kind": "list_row", "label": "quota_row" }
+          ],
+          "pointer": 1
+        },
+        { "type": "callout", "at": 30, "point": [5.5, 1.5, 2.5], "text": "stored_once", "color": "accent" }
+      ]
+    },
+    {
+      "text": "library",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.browser.tabs",
+          "rows": [
+            { "kind": "tab", "label": "screen.acoustic_architect.browser.library" },
+            { "kind": "dropdown", "label": "screen.acoustic_architect.browser.show", "value": "screen.acoustic_architect.enum.library_filter.mine" },
+            { "kind": "list_row", "label": "library_row" }
+          ],
+          "pointer": 1
+        }
+      ]
+    },
+    {
+      "text": "use",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.subject.new_zone",
+          "rows": [
+            { "kind": "list_row", "label": "library_row" },
+            { "kind": "button", "label": "screen.acoustic_architect.inspector.create" }
+          ],
+          "pointer": 1
+        },
+        { "type": "entity", "at": 45, "walk": 50, "entity": "player", "point": [0.6, 1.0, 5.8], "to": [2.4, 1.0, 4.4] },
+        { "type": "sound", "at": 70, "for": 45, "point": [3.5, 2.0, 3.5], "channel": "music", "play": "minecraft:block.note_block.harp" },
+        { "type": "callout", "at": 85, "point": [3.5, 3.4, 3.5], "text": "everyone_hears", "color": "music" }
+      ]
+    }
+  ]
+}

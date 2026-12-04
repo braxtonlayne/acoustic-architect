@@ -1,0 +1,149 @@
+{
+  "id": "clip_editor",
+  "icon": "minecraft:shears",
+  "scene": {
+    "size": 7,
+    "floor": "minecraft:smooth_stone",
+    "camera": { "yaw": 30, "pitch": 28, "zoom": 1.1 },
+    "blocks": [
+      { "pos": [3, 1, 3], "block": "minecraft:jukebox" }
+    ]
+  },
+  "steps": [
+    {
+      "text": "open",
+      "duration": 100,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "tab", "label": "screen.acoustic_architect.browser.vanilla" },
+            { "kind": "list_row", "label": "sound_row" }
+          ],
+          "pointer": 1
+        },
+        { "type": "callout", "at": 30, "point": [3.5, 1.6, 3.5], "text": "whole_sound", "color": "music" }
+      ]
+    },
+    {
+      "text": "handles",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "slider", "label": "screen.acoustic_architect.wave.start" },
+            { "kind": "slider", "label": "screen.acoustic_architect.wave.loop" },
+            { "kind": "slider", "label": "screen.acoustic_architect.wave.end" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "zoom",
+      "duration": 100,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "button", "label": "screen.acoustic_architect.clipper.selection" },
+            { "kind": "button", "label": "screen.acoustic_architect.clipper.fit" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "playhead",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "list_row", "label": "key_s" },
+            { "kind": "list_row", "label": "key_l" },
+            { "kind": "list_row", "label": "key_e" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "play",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "button", "label": "screen.acoustic_architect.transport.play" },
+            { "kind": "button", "label": "screen.acoustic_architect.transport.stop" }
+          ],
+          "pointer": 0
+        },
+        { "type": "sound", "at": 25, "for": 70, "point": [3.5, 2.0, 3.5], "channel": "music", "play": "minecraft:block.note_block.harp" }
+      ]
+    },
+    {
+      "text": "loop",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "slider", "label": "screen.acoustic_architect.wave.loop" },
+            { "kind": "button", "label": "screen.acoustic_architect.transport.test_loop" }
+          ],
+          "pointer": 1
+        },
+        { "type": "sound", "at": 20, "for": 35, "point": [3.5, 2.0, 3.5], "channel": "music", "play": "minecraft:block.note_block.harp" },
+        { "type": "sound", "at": 70, "for": 35, "point": [3.5, 2.0, 3.5], "channel": "music", "play": "minecraft:block.note_block.harp" },
+        { "type": "callout", "at": 55, "point": [3.5, 3.4, 3.5], "text": "seam", "color": "music" }
+      ]
+    },
+    {
+      "text": "normalize",
+      "duration": 100,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "button", "label": "screen.acoustic_architect.transport.normalize" }
+          ],
+          "pointer": 0
+        },
+        { "type": "callout", "at": 35, "point": [3.5, 1.6, 3.5], "text": "peak", "color": "music" }
+      ]
+    },
+    {
+      "text": "bake",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "button", "label": "screen.acoustic_architect.transport.bake" }
+          ],
+          "pointer": 0
+        },
+        { "type": "item", "at": 25, "point": [3.5, 2.9, 3.5], "item": "minecraft:shears" },
+        { "type": "callout", "at": 45, "point": [3.5, 1.6, 3.5], "text": "slice", "color": "accent" }
+      ]
+    },
+    {
+      "text": "after",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.browser.library",
+          "rows": [
+            { "kind": "list_row", "label": "baked_row" },
+            { "kind": "button", "label": "screen.acoustic_architect.inspector.apply" }
+          ],
+          "pointer": 1
+        },
+        { "type": "sound", "at": 50, "for": 55, "point": [3.5, 2.0, 3.5], "channel": "music", "play": "minecraft:block.note_block.harp" }
+      ]
+    }
+  ]
+}

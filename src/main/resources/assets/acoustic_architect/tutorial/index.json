@@ -2,9 +2,9 @@
   "categories": [
     { "id": "basics", "chapters": ["getting_started"] },
     { "id": "zones", "chapters": ["box_zone"] },
-    { "id": "sound", "chapters": [] },
+    { "id": "sound", "chapters": ["playback_modes", "layered_music", "reverb_space"] },
     { "id": "bindings", "chapters": ["door_binding"] },
-    { "id": "studio", "chapters": [] },
+    { "id": "studio", "chapters": ["custom_audio", "clip_editor", "studio_tour"] },
     { "id": "servers", "chapters": [] }
   ]
 }
