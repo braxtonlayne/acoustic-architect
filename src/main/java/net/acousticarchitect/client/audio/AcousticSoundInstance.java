@@ -73,6 +73,8 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     @Nullable
     private final StaticPcmCache.Entry staticEntry;
     private final FadeEnvelope envelope = new FadeEnvelope();
+    /** Stem gain of a LAYERED cue (stays at 1 for every other sound). */
+    private final LayerFader layerFader = new LayerFader();
     private final int followEntity;
     private boolean entityGone;
     private final boolean occlusionEnabled;
@@ -263,6 +265,7 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     @Override
     public void tick() {
         envelope.tick();
+        layerFader.tick();
         if (followEntity >= 0 && !entityGone) {
             followEntity();
         }
@@ -308,7 +311,8 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     }
 
     private void refreshVolume() {
-        float v = envelope.gain() * sourceGain * masterVolume * OcclusionRay.gainFactor(occlusionCurrent);
+        float v = envelope.gain() * layerFader.gain() * sourceGain * masterVolume
+                * OcclusionRay.gainFactor(occlusionCurrent);
         this.volume = Mth.clamp(v, 0f, 1f);
     }
 
@@ -336,6 +340,17 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
             this.sourceGain = Math.min(1f, Math.max(0f, requestedVolume) / pcmGain);
         }
         refreshVolume();
+    }
+
+    /** LAYERED stem: starts audible ({@code on}) or silent, at once. */
+    public void snapLayer(boolean on) {
+        layerFader.snap(on);
+        refreshVolume();
+    }
+
+    /** LAYERED stem: fades in or out over {@link LayerState#FADE_TICKS} (the stem keeps playing either way). */
+    public void setLayerTarget(boolean on) {
+        layerFader.setTarget(on);
     }
 
     /** Target occlusion amount in {@code [0, 1]} (set every 4 ticks by the mixer); smoothed over the next ticks. */

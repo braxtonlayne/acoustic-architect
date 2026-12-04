@@ -134,7 +134,7 @@ public final class ZoneRules {
      * otherwise never end, is stopped.
      */
     public static boolean stopsCueWhenEntityDies(PlaybackMode mode) {
-        return mode == PlaybackMode.LOOP;
+        return mode.loops();
     }
 
     /** Most block bindings one chunk column may hold. */

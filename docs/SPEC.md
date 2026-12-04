@@ -60,7 +60,7 @@
    CLEAR, RAIN, THUNDER); max sky/block light at player (0–15); dimension / Y-level.
 
 ### 3.3 Playback Modifiers (`SoundCueProfile`)
-- `PlaybackMode`: LOOP, ONE_SHOT, ONCE_PER_PLAYER_SESSION, SHUFFLE_PLAYLIST (list of clips, gap `minGapTicks`–`maxGapTicks`).
+- `PlaybackMode`: LOOP, ONE_SHOT, ONCE_PER_PLAYER_SESSION, SHUFFLE_PLAYLIST (list of clips, gap `minGapTicks`–`maxGapTicks`), LAYERED (see 3.5).
 - `volume` 0–2 (still limited), `basePitch` 0.5–2, `pitchVariance` 0–0.25, `volumeVariance` 0–0.25, `cooldownTicks` (server-side, counted separately for each trigger of a binding).
 
 ### 3.4 Zone Reverb (`ZoneAcoustics`, added 2026-12-04)
@@ -77,6 +77,23 @@
   sounds get the room the player stands in). Routing is re-checked every 4 ticks without allocating and only reaches
   the sound thread when it changes. Without `ALC_EXT_EFX` sounds stay dry. Slot ids are dropped when the sound engine
   reloads (the old OpenAL context frees them).
+
+### 3.5 Layered Music (`PlaybackMode.LAYERED`, added 2026-12-04)
+- A LAYERED cue plays all its clips ("stems", at most `SoundCueProfile.MAX_LAYERS` = 4; extra clips are dropped by
+  `sanitized()` because every stem streams and the client has ~8 streaming channels) at the same moment, all looping.
+  LAYERED is appended after SHUFFLE_PLAYLIST (ordinals are on the wire).
+- Every `CueClip` has a `LayerRule layer` (default ALWAYS; other modes ignore it): ALWAYS; COMBAT / NOT_COMBAT (a
+  hostile `Enemy` mob within 16 blocks that the client sees attacking, i.e. its synced aggressive flag or a swelling
+  creeper, or the player was hurt in the last 10 s); NIGHT / DAY (NIGHT band [13000, 22000); dawn and dusk count as
+  day); RAIN / CLEAR (raining or thundering); UNDERWATER (player under water). Saved as the clip's `layer` NBT string
+  (omitted for ALWAYS; missing or unknown names load as ALWAYS) and appended to the clip's ByteBuf form as an ordinal.
+- Client: the planner treats LAYERED like LOOP (one playback and one sound id: same priority, crossfade and
+  enter/leave fades), and the mixer starts one sound per stem under that id, all in one tick with one volume and
+  pitch. Stems whose rule is false play silently so they stay in step; every 10 ticks the rules are re-evaluated
+  (allocation-free; the entity scan for combat runs only while a stem has a combat rule) and each stem fades toward
+  on/off over 1.5 s, multiplied with the zone fade. Stems with equal clip ranges stay aligned across loops; stems of
+  different lengths each loop on their own. Nothing starts until every stem's audio is available; a missing stem is
+  left out. All stems need free streaming slots at once (the mixer keeps 4), evicting lower-priority streams if needed.
 
 ## 4. Audio Engine, Clipping & Custom Upload Pipeline
 ### 4.1 `AudioSourceRef`
