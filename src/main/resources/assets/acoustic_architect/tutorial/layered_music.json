@@ -80,7 +80,7 @@
       "text": "calm",
       "duration": 120,
       "actions": [
-        { "type": "entity", "at": 5, "walk": 60, "entity": "player", "point": [0.6, 1.0, 7.8], "to": [3.5, 1.0, 5.3] },
+        { "type": "entity", "at": 5, "walk": 60, "entity": "player", "point": [0.6, 1.0, 7.8], "to": [5.5, 1.0, 5.6] },
         { "type": "sound", "at": 45, "point": [4.5, 2.0, 4.5], "channel": "music", "fade": "in", "play": "minecraft:block.note_block.flute" },
         { "type": "callout", "at": 70, "point": [4.5, 3.6, 4.5], "text": "calm_stems", "color": "music" }
       ]
@@ -89,8 +89,8 @@
       "text": "combat",
       "duration": 130,
       "actions": [
-        { "type": "entity", "at": 0, "entity": "player", "point": [3.5, 1.0, 5.3] },
-        { "type": "entity", "at": 5, "walk": 70, "entity": "minecraft:zombie", "point": [0.5, 1.0, 1.5], "to": [2.5, 1.0, 4.6] },
+        { "type": "entity", "at": 0, "entity": "player", "point": [5.5, 1.0, 5.6] },
+        { "type": "entity", "at": 5, "walk": 70, "entity": "minecraft:zombie", "point": [0.5, 1.0, 1.5], "to": [3.0, 1.0, 3.4] },
         { "type": "highlight_box", "at": 40, "from": [2, 1, 4], "to": [2, 2, 4], "color": "event", "for": 80 },
         { "type": "sound", "at": 60, "point": [4.5, 2.0, 4.5], "channel": "music", "fade": "in", "play": "minecraft:block.note_block.bass" },
         { "type": "callout", "at": 80, "point": [4.5, 3.6, 4.5], "text": "combat_stem", "color": "event" }

@@ -18,10 +18,10 @@
         {
           "type": "studio", "at": 30, "title": "screen.acoustic_architect.title",
           "rows": [
-            { "kind": "section", "label": "part_browser" },
-            { "kind": "section", "label": "part_clipper" },
-            { "kind": "section", "label": "part_inspector" },
-            { "kind": "section", "label": "part_drawer" }
+            { "kind": "list_row", "label": "part_browser" },
+            { "kind": "list_row", "label": "part_clipper" },
+            { "kind": "list_row", "label": "part_inspector" },
+            { "kind": "list_row", "label": "part_drawer" }
           ]
         }
       ]
