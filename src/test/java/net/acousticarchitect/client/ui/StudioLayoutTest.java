@@ -72,6 +72,9 @@ class StudioLayoutTest {
             assertTrue(l.header.contains(l.close.x, l.close.y) && l.header.contains(l.masterVolume.x, l.masterVolume.y));
             assertTrue(l.masterVolume.w >= 96, "volume slider too narrow to read at " + s[0]);
             assertTrue(l.title.w >= 120, "no room for the title at " + s[0]);
+            assertFalse(l.tutorial.intersects(l.title) || l.tutorial.intersects(l.masterVolume),
+                    "the tutorial button sits between the title and the volume at " + s[0]);
+            assertTrue(l.header.contains(l.tutorial.x, l.tutorial.y) && l.tutorial.right() < l.masterVolume.x);
         }
     }
 
