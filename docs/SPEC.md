@@ -136,6 +136,26 @@
   name, uploader, size, zones/bindings using it). `/acoustic audio gc` previews, `gc confirm` deletes stored clips that no
   zone/binding in any dimension references and no upload is writing; claims are refunded, files deleted off-thread.
 
+### 7.1 Zone packs and datapack zones (added 2026-12-04)
+- One JSON format (`pack.ZonePack`, version 1): `origin` `[x,y,z]`, optional `dimension`, `zones[]` and `bindings[]` as
+  SNBT strings of each entry's `save()` tag (exact tag types, new fields carry through), `audio[]` sha256 list. Positions
+  inside every shape (box corners, sphere/cylinder centre and Y range, flood-room origin and bounds) and block bindings are
+  relative to `origin`. Bindings to one entity uuid are never exported (entity-rule bindings are). Placing a pack gives
+  every entry a fresh UUID, so importing twice never collides.
+- `/acoustic export <name> <radius>` (op): zones within radius plus block bindings within radius and all entity-rule
+  bindings of the dimension, origin = the player's block, written off-thread to `<world>/acoustic_architect/packs/<name>.zip`
+  (`pack.json` + `audio/<sha>.<ogg|wav>`). Names are `[a-z0-9_-]{1,32}`.
+- `/acoustic import <name> [pos]` (op): reads the zip off-thread, accepting only the entry names `pack.json` and
+  `audio/<sha>.<ogg|wav>` (so zip-slip paths are refused, nothing is extracted by name), at most 64 MiB expanded, every
+  audio file checked by `AudioValidator` and its sha256, none unlisted. New audio is stored through `AudioService`
+  (charged to the importer's quota unless an op); then zones and bindings are placed on the server thread via
+  `ZoneService.placeZone/placeBinding` (sanitize, chunk-column and per-chunk limits, custom-audio check, client sync).
+  Reach and claim checks are skipped: the command is op-only.
+- Datapacks: `data/<ns>/acoustic_zones/<name>.json` in the same format (`origin` is where relative positions land, default
+  0,0,0; `dimension` default overworld; custom audio must already be stored). Applied after server start and every `/reload`
+  with ids `UUID.nameUUIDFromBytes("<ns>:<path>#<index>")` (bindings `#b<index>`) and the nil "datapack" owner: reloads update
+  in place, entries dropped from the datapack are removed, and no player or op can edit or delete them (`DATAPACK_OWNED`).
+
 ## 8. Phases (compile + test after each)
 1. Core data & spatial indexing (+ JUnit: containment for all shapes, priority sorting, NBT and ByteBuf round-trips).
 2. Network sync & security/quotas (+ JUnit: chunked assembly, hash mismatch rejection, quota enforcement).

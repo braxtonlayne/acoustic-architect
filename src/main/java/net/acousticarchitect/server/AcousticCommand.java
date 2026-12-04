@@ -3,6 +3,9 @@ package net.acousticarchitect.server;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import net.acousticarchitect.server.pack.PackService;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
@@ -116,7 +119,26 @@ public final class AcousticCommand {
                         .then(Commands.literal("gc")
                                 .executes(ctx -> audioGc(ctx.getSource(), false))
                                 .then(Commands.literal("confirm")
-                                        .executes(ctx -> audioGc(ctx.getSource(), true))))));
+                                        .executes(ctx -> audioGc(ctx.getSource(), true)))))
+                .then(Commands.literal("export")
+                        .requires(source -> source.hasPermission(Perms.OP_LEVEL))
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .then(Commands.argument("radius", IntegerArgumentType.integer(1, MAX_RADIUS))
+                                        .executes(ctx -> PackService.export(ctx.getSource(),
+                                                ctx.getSource().getPlayerOrException(),
+                                                StringArgumentType.getString(ctx, "name"),
+                                                IntegerArgumentType.getInteger(ctx, "radius"))))))
+                .then(Commands.literal("import")
+                        .requires(source -> source.hasPermission(Perms.OP_LEVEL))
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> PackService.importPack(ctx.getSource(),
+                                        ctx.getSource().getPlayerOrException(),
+                                        StringArgumentType.getString(ctx, "name"), null))
+                                .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                                        .executes(ctx -> PackService.importPack(ctx.getSource(),
+                                                ctx.getSource().getPlayerOrException(),
+                                                StringArgumentType.getString(ctx, "name"),
+                                                BlockPosArgument.getBlockPos(ctx, "pos")))))));
     }
 
     // ---- play / stop ----

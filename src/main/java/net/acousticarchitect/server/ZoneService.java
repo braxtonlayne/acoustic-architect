@@ -417,6 +417,103 @@ public final class ZoneService {
     }
 
     // =====================================================================================================
+    // Trusted placement (zone pack import and datapack zones)
+    // =====================================================================================================
+
+    /**
+     * Stores a zone from a pack without a player's reach, claim and volume checks (the callers are an operator
+     * command and datapack loading). It is still sanitized, must fit the chunk-column limit, may only reference
+     * vanilla or already stored audio, and is synced to clients like any edit. The zone keeps the owner it carries.
+     *
+     * @param enforceChunkLimit apply {@code maxZonesPerChunk} (imports do, datapacks do not)
+     */
+    public static Result placeZone(ServerLevel level, AcousticZone incoming, boolean enforceChunkLimit) {
+        AcousticSavedData data = AcousticSavedData.get(level);
+        AcousticZone zone = incoming.sanitized();
+        AcousticZone existing = data.getZone(zone.id());
+        ZoneShape shape = zone.shape();
+        long columns = ((long) (shape.maxX() >> 4) - (shape.minX() >> 4) + 1)
+                * ((long) (shape.maxZ() >> 4) - (shape.minZ() >> 4) + 1);
+        if (columns > ChunkSpatialIndex.MAX_COLUMNS_PER_ENTRY) {
+            return Result.fail("error.acoustic_architect.zone_too_large");
+        }
+        if (enforceChunkLimit) {
+            Denial denial = ZoneRules.checkPerChunk(mostOtherZonesInAnyColumn(data, zone),
+                    AAConfig.SERVER.maxZonesPerChunk.get());
+            if (denial != null) {
+                return Result.denied(denial);
+            }
+        }
+        CueCheck cue = checkCue(zone.cue());
+        if (cue.denial() != null) {
+            return Result.denied(cue.denial());
+        }
+        AcousticZone saved = zone.withCue(cue.profile());
+        data.putZone(saved);
+        ZoneSync.zoneUpserted(level, existing == null ? null : existing.shape(), saved);
+        return Result.ok("message.acoustic_architect.zone_saved", saved.label());
+    }
+
+    /** Stores a block or entity-rule binding from a pack; see {@link #placeZone}. */
+    public static Result placeBinding(ServerLevel level, AcousticBinding incoming, boolean enforceChunkLimit) {
+        AcousticSavedData data = AcousticSavedData.get(level);
+        AcousticBinding binding = incoming.sanitized();
+        AcousticBinding existing = data.getBinding(binding.id());
+        boolean blockTarget = binding.target() instanceof BindingTarget.Block;
+        if (binding.target() instanceof BindingTarget.Entity) {
+            return Result.fail("error.acoustic_architect.invalid_target");
+        }
+        if (binding.target() instanceof BindingTarget.Block block) {
+            if (level.isOutsideBuildHeight(BlockPos.of(block.pos()))) {
+                return Result.fail("error.acoustic_architect.invalid_target");
+            }
+            if (enforceChunkLimit) {
+                UUID id = binding.id();
+                int[] others = new int[1];
+                data.bindings().forEachInChunk(block.chunkKey(), b -> {
+                    if (!b.id().equals(id)) {
+                        others[0]++;
+                    }
+                });
+                Denial denial = ZoneRules.checkPerChunk(others[0],
+                        ZoneRules.maxBindingsPerChunk(AAConfig.SERVER.maxZonesPerChunk.get()));
+                if (denial != null) {
+                    return Result.denied(denial);
+                }
+            }
+        }
+        int triggers = ZoneRules.allowedTriggers(binding.triggersMask(), blockTarget);
+        if (triggers == 0) {
+            return Result.denied(Denial.NO_VALID_TRIGGERS);
+        }
+        CueCheck cue = checkCue(binding.cue());
+        if (cue.denial() != null) {
+            return Result.denied(cue.denial());
+        }
+        AcousticBinding saved = binding.withTriggersMask(triggers).withCue(cue.profile());
+        storeBinding(level, data, existing, saved);
+        return Result.ok("message.acoustic_architect.binding_saved", saved.label());
+    }
+
+    /** Removes a zone by id without ownership checks (datapack reloads). */
+    public static void removeZoneById(ServerLevel level, UUID id) {
+        AcousticSavedData data = AcousticSavedData.get(level);
+        AcousticZone existing = data.getZone(id);
+        if (existing != null) {
+            removeZone(level, data, existing);
+        }
+    }
+
+    /** Removes a binding by id without ownership checks (datapack reloads). */
+    public static void removeBindingById(ServerLevel level, UUID id) {
+        AcousticSavedData data = AcousticSavedData.get(level);
+        AcousticBinding existing = data.getBinding(id);
+        if (existing != null) {
+            removeBinding(level, data, existing);
+        }
+    }
+
+    // =====================================================================================================
     // Acoustic Reel
     // =====================================================================================================
 
