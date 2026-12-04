@@ -64,6 +64,7 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     private final StaticPcmCache.Entry staticEntry;
     private final FadeEnvelope envelope = new FadeEnvelope();
     private final int followEntity;
+    private boolean entityGone;
     private final boolean occlusionEnabled;
     private float sourceGain;
     private float occlusionTarget;
@@ -197,7 +198,7 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     @Override
     public void tick() {
         envelope.tick();
-        if (followEntity >= 0) {
+        if (followEntity >= 0 && !entityGone) {
             followEntity();
         }
         if (occlusionEnabled) {
@@ -213,7 +214,12 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         ClientLevel level = Minecraft.getInstance().level;
         Entity e = level == null ? null : level.getEntity(followEntity);
         if (e == null || e.isRemoved()) {
-            envelope.beginFadeOut(10);
+            // The mob is gone (a dying mob is removed about a second after its death cue starts): a one-shot keeps
+            // playing where it was and ends by itself; only a loop, which would never end, fades out.
+            entityGone = true;
+            if (loop) {
+                envelope.beginFadeOut(10);
+            }
             return;
         }
         this.x = e.getX();

@@ -363,13 +363,20 @@ public final class ZoneService {
     }
 
     private static void removeBinding(ServerLevel level, AcousticSavedData data, AcousticBinding binding) {
+        removeBinding(level, data, binding, true);
+    }
+
+    private static void removeBinding(ServerLevel level, AcousticSavedData data, AcousticBinding binding,
+                                      boolean stopCue) {
         data.removeBinding(binding.id());
         TriggerRegistry.cooldowns().forget(binding.id());
         if (binding.target() instanceof BindingTarget.Block block) {
             forgetPosIfUnbound(level, data, block.pos());
         }
         ZoneSync.bindingRemoved(level, binding);
-        CueSender.stop(level, binding.id());
+        if (stopCue) {
+            CueSender.stop(level, binding.id());
+        }
     }
 
     private static void forgetPosIfUnbound(ServerLevel level, AcousticSavedData data, long pos) {
@@ -378,7 +385,10 @@ public final class ZoneService {
         }
     }
 
-    /** An entity died: its UUID bindings can never fire again, so they are removed. */
+    /**
+     * An entity died: its UUID bindings can never fire again, so they are removed. The cue that was just sent (the
+     * death sound itself) is left to finish unless it loops; see {@link ZoneRules#stopsCueWhenEntityDies}.
+     */
     public static void dropEntityBindings(ServerLevel level, UUID entityUuid) {
         AcousticSavedData data = AcousticSavedData.get(level);
         AcousticBinding[] bound = data.bindings().forEntity(entityUuid);
@@ -386,7 +396,7 @@ public final class ZoneService {
             return;
         }
         for (AcousticBinding binding : bound.clone()) {
-            removeBinding(level, data, binding);
+            removeBinding(level, data, binding, ZoneRules.stopsCueWhenEntityDies(binding.cue().mode()));
         }
     }
 

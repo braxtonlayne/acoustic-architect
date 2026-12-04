@@ -1,5 +1,6 @@
 package net.acousticarchitect.server.trigger;
 
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import java.util.UUID;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
@@ -95,21 +96,59 @@ public final class TriggerDispatch {
         }
     }
 
+    /** What the dispatcher may ask about the entity; only read when a rule with the trigger exists. */
+    public interface EntityView {
+        @Nullable
+        ResourceLocation typeId();
+
+        @Nullable
+        String customName();
+    }
+
+    /** Receives each binding that matched an entity trigger and is off cooldown. */
+    public interface EntitySink {
+        void fire(AcousticBinding binding, BindingTrigger trigger);
+    }
+
     /**
-     * Fires the bindings matching an entity for {@code trigger}, honouring cooldowns.
+     * Fires the bindings matching an entity for {@code trigger} (by UUID first, then by rule), honouring cooldowns.
+     * This runs for every hurt and death of every mob once the dimension has any entity binding, so it allocates
+     * nothing: no lambdas, and the entity's type and name are read at most once and only if a rule has the trigger.
      *
      * @return the number fired
      */
-    public static int fireEntity(BindingIndex index, UUID entityUuid, @Nullable ResourceLocation typeId,
-                                 @Nullable String customName, BindingTrigger trigger, long gameTime,
-                                 CooldownTracker cooldowns, TriggerSink sink) {
-        int[] fired = new int[1];
-        forEachMatch(index, entityUuid, typeId, customName, trigger, b -> {
-            if (cooldowns.tryFire(b.id(), gameTime, b.cue().cooldownTicks())) {
-                sink.fire(b, trigger, 0L, -1);
-                fired[0]++;
+    public static int fireEntity(BindingIndex index, UUID entityUuid, EntityView entity, BindingTrigger trigger,
+                                 long gameTime, CooldownTracker cooldowns, EntitySink sink) {
+        int fired = 0;
+        AcousticBinding[] direct = index.forEntity(entityUuid);
+        if (direct != null) {
+            for (AcousticBinding b : direct) {
+                if (b.hasTrigger(trigger) && cooldowns.tryFire(b.id(), gameTime, b.cue().cooldownTicks())) {
+                    sink.fire(b, trigger);
+                    fired++;
+                }
             }
-        });
-        return fired[0];
+        }
+        ObjectArrayList<AcousticBinding> rules = index.entityRules();
+        boolean read = false;
+        ResourceLocation typeId = null;
+        String customName = null;
+        for (int i = 0; i < rules.size(); i++) {
+            AcousticBinding b = rules.get(i);
+            if (!b.hasTrigger(trigger) || !(b.target() instanceof BindingTarget.EntityRule rule)) {
+                continue;
+            }
+            if (!read) {
+                typeId = entity.typeId();
+                customName = entity.customName();
+                read = true;
+            }
+            if (ruleMatches(rule, typeId, customName)
+                    && cooldowns.tryFire(b.id(), gameTime, b.cue().cooldownTicks())) {
+                sink.fire(b, trigger);
+                fired++;
+            }
+        }
+        return fired;
     }
 }

@@ -3,6 +3,7 @@ package net.acousticarchitect.server;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.acousticarchitect.core.binding.BindingTrigger;
+import net.acousticarchitect.core.cue.PlaybackMode;
 
 /**
  * The pure validation rules of zone and binding edits: every method takes primitives, so the rules are unit-tested
@@ -125,6 +126,15 @@ public final class ZoneRules {
     public static Denial checkEntityBindingCount(int ownedByActor, int permissionLevel) {
         return ownedByActor >= MAX_ENTITY_BINDINGS_PER_OWNER && !isOp(permissionLevel)
                 ? Denial.TOO_MANY_ENTITY_BINDINGS : null;
+    }
+
+    /**
+     * Whether removing a dead entity's binding also tells clients to stop its cue. The cue that just fired for the
+     * death (or the killing hurt) is a one-shot that must be heard to the end, so only a looping cue, which would
+     * otherwise never end, is stopped.
+     */
+    public static boolean stopsCueWhenEntityDies(PlaybackMode mode) {
+        return mode == PlaybackMode.LOOP;
     }
 
     /** Most block bindings one chunk column may hold. */

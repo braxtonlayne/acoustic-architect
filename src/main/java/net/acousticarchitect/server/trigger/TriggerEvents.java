@@ -5,6 +5,7 @@ import java.util.EnumSet;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.acousticarchitect.AcousticArchitect;
+import net.acousticarchitect.core.EntityTypeIds;
 import net.acousticarchitect.core.binding.AcousticBinding;
 import net.acousticarchitect.core.binding.BindingTrigger;
 import net.acousticarchitect.core.spatial.BindingIndex;
@@ -13,7 +14,6 @@ import net.acousticarchitect.server.ZoneService;
 import net.acousticarchitect.item.TuningBatonItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -317,16 +317,44 @@ public final class TriggerEvents {
         }
     }
 
+    /** The entity being dispatched, reused for every event (server thread only) so the hooks allocate nothing. */
+    private static final class EntityCue implements TriggerDispatch.EntityView, TriggerDispatch.EntitySink {
+        @Nullable
+        LivingEntity entity;
+        @Nullable
+        ServerLevel level;
+
+        @Nullable
+        @Override
+        public ResourceLocation typeId() {
+            return TriggerEvents.typeId(entity);
+        }
+
+        @Nullable
+        @Override
+        public String customName() {
+            return TriggerEvents.customName(entity);
+        }
+
+        @Override
+        public void fire(AcousticBinding binding, BindingTrigger trigger) {
+            CueSender.play(level, binding, trigger, entity.getX(), entity.getY(0.5), entity.getZ(), entity.getId(), -1);
+        }
+    }
+
+    private static final EntityCue ENTITY_CUE = new EntityCue();
+
     private static void fireEntity(LevelTriggerState state, LivingEntity entity, BindingTrigger trigger) {
-        ServerLevel level = state.level();
-        TriggerDispatch.forEachMatch(state.data().bindings(), entity.getUUID(), typeId(entity), customName(entity),
-                trigger, binding -> {
-                    if (TriggerRegistry.cooldowns().tryFire(binding.id(), level.getGameTime(),
-                            binding.cue().cooldownTicks())) {
-                        CueSender.play(level, binding, trigger, entity.getX(), entity.getY(0.5), entity.getZ(),
-                                entity.getId(), -1);
-                    }
-                });
+        EntityCue cue = ENTITY_CUE;
+        cue.entity = entity;
+        cue.level = state.level();
+        try {
+            TriggerDispatch.fireEntity(state.data().bindings(), entity.getUUID(), cue, trigger,
+                    cue.level.getGameTime(), TriggerRegistry.cooldowns(), cue);
+        } finally {
+            cue.entity = null;
+            cue.level = null;
+        }
     }
 
     private static void stopAggroCues(LevelTriggerState state, LivingEntity entity) {
@@ -336,7 +364,7 @@ public final class TriggerEvents {
 
     @Nullable
     private static ResourceLocation typeId(LivingEntity entity) {
-        return ForgeRegistries.ENTITY_TYPES.getKey(entity.getType());
+        return EntityTypeIds.of(entity.getType());
     }
 
     @Nullable

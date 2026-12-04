@@ -12,6 +12,7 @@ import net.acousticarchitect.AcousticArchitect;
 import net.acousticarchitect.client.AudioFetcher;
 import net.acousticarchitect.client.ClientZoneCache;
 import net.acousticarchitect.client.CueSink;
+import net.acousticarchitect.core.EntityTypeIds;
 import net.acousticarchitect.core.binding.AcousticBinding;
 import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.BindingTrigger;
@@ -28,7 +29,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.core.BlockPos;
-import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
@@ -474,7 +474,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     }
 
     private static boolean ruleMatches(BindingTarget.EntityRule rule, Entity entity) {
-        if (rule.entityType() != null && !rule.entityType().equals(ForgeRegistries.ENTITY_TYPES.getKey(entity.getType()))) {
+        if (rule.entityType() != null && !rule.entityType().equals(EntityTypeIds.of(entity.getType()))) {
             return false;
         }
         return rule.customName() == null

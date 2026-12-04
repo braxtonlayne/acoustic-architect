@@ -15,12 +15,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import javax.annotation.Nullable;
 import net.acousticarchitect.AAConfig;
 import net.acousticarchitect.client.ClientSelection;
 import net.acousticarchitect.client.ClientZoneCache;
 import net.acousticarchitect.client.CueSink;
 import net.acousticarchitect.client.audio.AcousticMixer;
+import net.acousticarchitect.client.audio.AcousticSoundInstance;
+import net.acousticarchitect.client.audio.AnalogMap;
 import net.acousticarchitect.client.audio.MusicDucker;
 import net.acousticarchitect.client.audio.NowPlaying;
 import net.acousticarchitect.client.screen.AcousticStudioScreen;
@@ -44,10 +47,12 @@ import net.acousticarchitect.core.cue.PlaybackMode;
 import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.SpatialMode;
 import net.acousticarchitect.core.zone.ZoneShape;
 import net.acousticarchitect.item.AAItems;
 import net.acousticarchitect.mixin.client.MusicManagerAccessor;
 import net.acousticarchitect.network.AANetwork;
+import net.acousticarchitect.network.c2s.DeleteBinding;
 import net.acousticarchitect.network.c2s.UpsertBinding;
 import net.acousticarchitect.network.c2s.UpsertZone;
 import net.acousticarchitect.network.client.ClientNetState;
@@ -55,6 +60,8 @@ import net.acousticarchitect.network.s2c.EditResult;
 import net.acousticarchitect.network.s2c.LibraryList;
 import net.acousticarchitect.server.AcousticSavedData;
 import net.acousticarchitect.server.audio.AudioService;
+import net.acousticarchitect.server.trigger.TriggerEvents;
+import net.acousticarchitect.server.trigger.TriggerRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -74,13 +81,21 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.Musics;
+import net.minecraft.world.Container;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -96,6 +111,8 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import org.slf4j.Logger;
@@ -275,10 +292,16 @@ public final class E2eScenario {
 
     /** Counts cues the client receives from the server, then passes them to the real mixer. */
     private static final class CountingSink implements CueSink {
+        /** One cue as the client received it. */
+        record Ev(UUID binding, BindingTrigger trigger, int entityId, int analog, double x, double y, double z) {
+        }
+
         final CueSink delegate;
         volatile int total;
         final int[] byTrigger = new int[BindingTrigger.values().length];
         volatile UUID lastBinding;
+        final List<Ev> events = java.util.Collections.synchronizedList(new ArrayList<>());
+        final List<UUID> stops = java.util.Collections.synchronizedList(new ArrayList<>());
 
         CountingSink(CueSink delegate) {
             this.delegate = delegate;
@@ -290,16 +313,43 @@ public final class E2eScenario {
             byTrigger[trigger.ordinal()]++;
             total++;
             lastBinding = binding.id();
+            events.add(new Ev(binding.id(), trigger, entityId, analogPower, x, y, z));
             delegate.fire(binding, trigger, x, y, z, entityId, analogPower);
         }
 
         @Override
         public void stop(UUID bindingId) {
+            stops.add(bindingId);
             delegate.stop(bindingId);
         }
 
         int count(BindingTrigger trigger) {
             return byTrigger[trigger.ordinal()];
+        }
+
+        /** Cues received for one binding (and trigger), oldest first. */
+        List<Ev> eventsOf(UUID binding, BindingTrigger trigger) {
+            List<Ev> out = new ArrayList<>();
+            synchronized (events) {
+                for (Ev e : events) {
+                    if (e.binding().equals(binding) && e.trigger() == trigger) {
+                        out.add(e);
+                    }
+                }
+            }
+            return out;
+        }
+
+        int stopsOf(UUID binding) {
+            int n = 0;
+            synchronized (stops) {
+                for (UUID id : stops) {
+                    if (id.equals(binding)) {
+                        n++;
+                    }
+                }
+            }
+            return n;
         }
     }
 
@@ -348,8 +398,14 @@ public final class E2eScenario {
                 step("4  zone presence: enter, duck vanilla music, leave", this::stepPresence);
                 step("5  door binding: cue + vanilla sound muted", this::stepDoor);
                 step("6  redstone binding: rising/falling + cooldown", this::stepRedstone);
+                step("6b entity binding by UUID: hurt, death, cooldown, follow", this::stepEntityHurtDeath);
+                step("6c entity aggro by rule: once per episode", this::stepEntityAggro);
+                step("6d entity rule by custom name", this::stepEntityCustomName);
+                step("6e entity proximity: enter, leave, re-enter", this::stepEntityProximity);
+                step("6f redstone analog: comparator power to pitch/volume", this::stepAnalog);
                 step("7  custom upload, library, editor, normalize, bake", this::stepUpload);
                 step("8  Studio screen: zone, block binding, library", this::stepStudio);
+                step("8b Studio entity mode: Baton on a mob, Create", this::stepStudioEntity);
                 step("9  /acoustic list and quota", this::stepCommands);
                 step("10 persistence: save, quit to title, reload", this::stepPersistence);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
@@ -372,6 +428,12 @@ public final class E2eScenario {
                 res.pass(name, (System.nanoTime() - t0) / 1_000_000L);
             } catch (Throwable t) {
                 LOG.error("E2E: step failed: {}", name, t);
+                try {
+                    Thread.sleep(500); // let the log flush, then skip this failure's own stack trace for the next step
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                logLinesSeen = readLog().size();
                 res.fail(name, String.valueOf(t.getMessage() != null ? t.getMessage() : t), (System.nanoTime() - t0) / 1_000_000L);
             }
         }
@@ -892,6 +954,625 @@ public final class E2eScenario {
             info(what + ": cue after " + (System.nanoTime() - t0) / 1_000_000L + " ms");
         }
 
+        // ---- steps 6b-6f, 8b: entity bindings, analog redstone, Studio entity mode ---------------------------------------
+
+        private static final ClipRange MUSIC_4S = new ClipRange(0L, 4 * 44_100L, 0L, 0f, 0);
+        private static final String MUSIC = "minecraft:music.creative";
+        private static final String BELL = "minecraft:block.note_block.bell";
+
+        private record Spawned(UUID uuid, int id) {
+        }
+
+        /** What one playing sound of a binding looks like on the client right now. */
+        private record Inst(int identity, float pitch, float volume, double x, double y, double z, boolean relative,
+                            boolean fading) {
+            double distanceTo(Vec3 p) {
+                double dx = x - p.x, dy = y - p.y, dz = z - p.z;
+                return Math.sqrt(dx * dx + dy * dy + dz * dz);
+            }
+        }
+
+        private java.lang.reflect.Field liveField;
+
+        private AcousticBinding binding(String label, BindingTarget target, int mask, PlaybackMode mode, String sound,
+                                        ClipRange range, int cooldownTicks, AnalogMapping analog) throws Exception {
+            UUID owner = onClient(() -> mc.player.getUUID());
+            String name = onClient(() -> mc.player.getGameProfile().getName());
+            SoundCueProfile cue = new SoundCueProfile(label, List.of(new CueClip(
+                    new AudioSourceRef.Vanilla(CoreCodec.parseId(sound)), range)),
+                    mode, 1f, 1f, 0f, 0f, cooldownTicks, 0, 0, analog);
+            return AcousticBinding.create(owner, name, target, mask).withLabel(label).withCue(cue);
+        }
+
+        private void upsert(AcousticBinding b) throws Exception {
+            EditResult result = sendEdit(id -> new UpsertBinding(id, b));
+            check(result.success(), "server refused binding '" + b.label() + "': " + result.translationKey() + " " + result.args());
+        }
+
+        private void deleteBinding(UUID id) throws Exception {
+            EditResult result = sendEdit(req -> new DeleteBinding(req, id));
+            check(result.success(), "server refused to delete binding " + id + ": " + result.translationKey());
+        }
+
+        private Spawned spawn(EntityType<?> type, double x, double y, double z, @Nullable String name, boolean noAi)
+                throws Exception {
+            Spawned s = onServer(sv -> {
+                ServerLevel level = sv.overworld();
+                Mob mob = (Mob) type.create(level);
+                mob.moveTo(x, y, z, 0f, 0f);
+                mob.setNoAi(noAi);
+                mob.setSilent(true);
+                mob.setPersistenceRequired();
+                if (name != null) {
+                    mob.setCustomName(Component.literal(name));
+                }
+                level.addFreshEntity(mob);
+                return new Spawned(mob.getUUID(), mob.getId());
+            });
+            waitClient("the " + type.getDescriptionId() + " on the client", 8_000,
+                    () -> mc.level != null && mc.level.getEntity(s.id()) != null);
+            return s;
+        }
+
+        private boolean hurtMob(UUID uuid, float amount) throws Exception {
+            return onServer(sv -> {
+                Entity e = sv.overworld().getEntity(uuid);
+                return e != null && e.hurt(e.damageSources().playerAttack(player(sv)), amount);
+            });
+        }
+
+        private void moveMob(UUID uuid, double x, double y, double z) throws Exception {
+            onServer(sv -> {
+                Entity e = sv.overworld().getEntity(uuid);
+                check(e != null, "mob to move is gone");
+                e.moveTo(x, y, z, 0f, 0f);
+                return null;
+            });
+        }
+
+        private void discardMob(UUID uuid) throws Exception {
+            onServer(sv -> {
+                Entity e = sv.overworld().getEntity(uuid);
+                if (e != null) {
+                    e.discard();
+                }
+                return null;
+            });
+        }
+
+        @Nullable
+        private Vec3 clientEntityPos(int entityId) {
+            Entity e = mc.level == null ? null : mc.level.getEntity(entityId);
+            return e == null ? null : new Vec3(e.getX(), e.getY(0.5), e.getZ());
+        }
+
+        /** Client thread only. */
+        @SuppressWarnings("unchecked")
+        private List<Inst> snapshotLive(UUID sourceId) {
+            try {
+                if (liveField == null) {
+                    liveField = AcousticMixer.class.getDeclaredField("live");
+                    liveField.setAccessible(true);
+                }
+                ObjectArrayList<AcousticSoundInstance> live = (ObjectArrayList<AcousticSoundInstance>) liveField.get(AcousticMixer.get());
+                List<Inst> out = new ArrayList<>();
+                for (int i = 0; i < live.size(); i++) {
+                    AcousticSoundInstance inst = live.get(i);
+                    if (inst.source().id().equals(sourceId)) {
+                        out.add(new Inst(System.identityHashCode(inst), inst.getPitch(), inst.getVolume(), inst.getX(),
+                                inst.getY(), inst.getZ(), inst.isRelative(), inst.isFadingOut()));
+                    }
+                }
+                return out;
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        private List<Inst> liveFor(UUID sourceId) throws Exception {
+            return onClient(() -> snapshotLive(sourceId));
+        }
+
+        /** Waits until the client has received at least {@code atLeast} cues of the trigger for this binding. */
+        private long waitCueFor(UUID binding, BindingTrigger trigger, int atLeast, String what, long timeoutMs)
+                throws Exception {
+            long t0 = System.nanoTime();
+            while (sink.eventsOf(binding, trigger).size() < atLeast) {
+                if ((System.nanoTime() - t0) / 1_000_000L > timeoutMs) {
+                    throw new AssertionError("no " + trigger + " cue (" + what + ") after " + timeoutMs + " ms; have "
+                            + sink.eventsOf(binding, trigger).size() + ", want " + atLeast);
+                }
+                Thread.sleep(10);
+            }
+            long ms = (System.nanoTime() - t0) / 1_000_000L;
+            info(what + ": " + trigger + " cue #" + sink.eventsOf(binding, trigger).size() + " after " + ms + " ms");
+            return ms;
+        }
+
+        private int cues(UUID binding, BindingTrigger trigger) {
+            return sink.eventsOf(binding, trigger).size();
+        }
+
+        // ---- step 6b: UUID-bound entity -----------------------------------------------------------------------------------
+
+        private void stepEntityHurtDeath() throws Exception {
+            teleport(homeX + 10, homeY, homeZ, -90f, 12f);
+            Spawned pig = spawn(EntityType.PIG, homeX + 13, homeY, homeZ + 3, null, true);
+            Spawned bystander = spawn(EntityType.PIG, homeX + 13, homeY, homeZ + 6, null, true);
+            AcousticBinding hurtB = binding("E2E Hurt", new BindingTarget.Entity(pig.uuid()),
+                    BindingTrigger.ENTITY_HURT.bit(), PlaybackMode.ONE_SHOT, MUSIC, MUSIC_4S, 60, AnalogMapping.NONE);
+            AcousticBinding deathB = binding("E2E Death", new BindingTarget.Entity(pig.uuid()),
+                    BindingTrigger.ENTITY_DEATH.bit(), PlaybackMode.ONE_SHOT, MUSIC, MUSIC_4S, 0, AnalogMapping.NONE);
+            upsert(hurtB);
+            upsert(deathB);
+            waitClient("both entity bindings in the client cache", 5_000, () -> {
+                AcousticBinding[] on = ClientZoneCache.get().bindings().forEntity(pig.uuid());
+                return on != null && on.length == 2;
+            });
+            check(onServer(sv -> AcousticSavedData.get(sv.overworld()).bindings().forEntity(pig.uuid()).length == 2),
+                    "server does not hold both entity bindings");
+            try {
+                // A different mob is hurt: nothing may fire.
+                int total0 = sink.total;
+                check(hurtMob(bystander.uuid(), 1f), "the bystander pig could not be hurt");
+                Thread.sleep(600);
+                check(sink.total == total0, "hurting an unbound pig fired " + (sink.total - total0) + " cue(s)");
+                info("an unbound pig was hurt: no cue");
+
+                // 1) hurt: exactly one cue, with the entity id, playing positionally on the pig.
+                long t0 = System.nanoTime();
+                check(hurtMob(pig.uuid(), 1f), "the pig could not be hurt");
+                waitCueFor(hurtB.id(), BindingTrigger.ENTITY_HURT, 1, "hurt", 3_000);
+                Thread.sleep(400);
+                check(cues(hurtB.id(), BindingTrigger.ENTITY_HURT) == 1,
+                        "expected exactly one HURT cue, got " + cues(hurtB.id(), BindingTrigger.ENTITY_HURT));
+                check(cues(deathB.id(), BindingTrigger.ENTITY_DEATH) == 0, "a death cue fired on a hurt");
+                CountingSink.Ev ev = sink.eventsOf(hurtB.id(), BindingTrigger.ENTITY_HURT).get(0);
+                check(ev.entityId() == pig.id(), "HURT cue carries entity id " + ev.entityId() + ", the pig is " + pig.id());
+                waitClient("the hurt sound in nowPlaying", 3_000,
+                        () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Hurt"));
+                List<Inst> insts = liveFor(hurtB.id());
+                check(insts.size() == 1, "expected one hurt sound instance, got " + insts.size());
+                check(!insts.get(0).relative(), "the hurt sound is not positional");
+                Vec3 at = onClient(() -> clientEntityPos(pig.id()));
+                info(String.format("hurt sound is at (%.1f, %.1f, %.1f), the pig at (%.1f, %.1f, %.1f)", insts.get(0).x(),
+                        insts.get(0).y(), insts.get(0).z(), at.x, at.y, at.z));
+                check(insts.get(0).distanceTo(at) < 1.5, "the hurt sound did not start at the pig");
+                // The sound follows the pig when it moves.
+                moveMob(pig.uuid(), homeX + 17, homeY, homeZ + 3);
+                long followMs = waitClient("the hurt sound to follow the pig", 3_000, () -> {
+                    Vec3 p = clientEntityPos(pig.id());
+                    List<Inst> l = snapshotLive(hurtB.id());
+                    return p != null && p.x > homeX + 16 && l.size() == 1 && l.get(0).distanceTo(p) < 1.5;
+                });
+                info("the sound followed the pig 4 blocks east after " + followMs + " ms");
+
+                // 2) a second hit inside the 60-tick cooldown is suppressed on the server.
+                check(hurtMob(pig.uuid(), 1f), "second hit was not applied (damage immunity), so the cooldown test would be vacuous");
+                Thread.sleep(700);
+                check(cues(hurtB.id(), BindingTrigger.ENTITY_HURT) == 1,
+                        "HURT fired inside the cooldown: " + cues(hurtB.id(), BindingTrigger.ENTITY_HURT));
+                info("second hit inside the 60-tick cooldown: no cue, as designed");
+                // 3) after the cooldown it fires again.
+                long left = 3_400L - (System.nanoTime() - t0) / 1_000_000L;
+                if (left > 0) {
+                    Thread.sleep(left);
+                }
+                check(hurtMob(pig.uuid(), 1f), "third hit was not applied");
+                waitCueFor(hurtB.id(), BindingTrigger.ENTITY_HURT, 2, "hurt after the cooldown", 3_000);
+
+                // 4) death: exactly one cue; it must be allowed to finish.
+                int hurtBeforeKill = cues(hurtB.id(), BindingTrigger.ENTITY_HURT);
+                check(hurtMob(pig.uuid(), 1000f), "the pig could not be killed");
+                waitCueFor(deathB.id(), BindingTrigger.ENTITY_DEATH, 1, "death", 3_000);
+                long arrived = System.nanoTime();
+                Thread.sleep(500);
+                check(cues(deathB.id(), BindingTrigger.ENTITY_DEATH) == 1,
+                        "expected exactly one DEATH cue, got " + cues(deathB.id(), BindingTrigger.ENTITY_DEATH));
+                CountingSink.Ev dev = sink.eventsOf(deathB.id(), BindingTrigger.ENTITY_DEATH).get(0);
+                check(dev.entityId() == pig.id(), "DEATH cue carries entity id " + dev.entityId());
+                info("the killing blow also hurt: HURT cues went from " + hurtBeforeKill + " to "
+                        + cues(hurtB.id(), BindingTrigger.ENTITY_HURT) + " (still inside the cooldown)");
+                // The 4 s clip must still be audible about 2 s after the cue arrived.
+                long audibleFor = 0;
+                long deadline = arrived + 2_500_000_000L;
+                while (System.nanoTime() < deadline) {
+                    if (!playingAndAudible(nowPlaying(), "E2E Death")) {
+                        break;
+                    }
+                    audibleFor = (System.nanoTime() - arrived) / 1_000_000L;
+                    Thread.sleep(50);
+                }
+                info("the death sound was audible for at least " + audibleFor + " ms after its cue arrived (clip is 4000 ms)");
+                check(audibleFor >= 2_000, "the death sound was cut off after " + audibleFor + " ms (clip is 4000 ms)");
+                // The dead mob's bindings are dropped on the server and the client.
+                waitServer("the dead mob's bindings to be dropped", 3_000,
+                        sv -> AcousticSavedData.get(sv.overworld()).bindings().forEntity(pig.uuid()) == null);
+                waitClient("the dead mob's bindings to leave the client cache", 3_000,
+                        () -> ClientZoneCache.get().bindings().forEntity(pig.uuid()) == null);
+                info("bindings of the dead mob removed on server and client");
+            } finally {
+                discardMob(bystander.uuid());
+                discardMob(pig.uuid());
+                if (onServer(sv -> AcousticSavedData.get(sv.overworld()).getBinding(hurtB.id()) != null)) {
+                    deleteBinding(hurtB.id());
+                }
+                if (onServer(sv -> AcousticSavedData.get(sv.overworld()).getBinding(deathB.id()) != null)) {
+                    deleteBinding(deathB.id());
+                }
+            }
+            checkLogClean("the UUID entity binding");
+        }
+
+        // ---- step 6c: aggro ----------------------------------------------------------------------------------------------
+
+        private void setTarget(UUID mobUuid, boolean toPlayer, @Nullable Boolean noAi) throws Exception {
+            onServer(sv -> {
+                Mob mob = (Mob) sv.overworld().getEntity(mobUuid);
+                check(mob != null, "mob is gone");
+                if (noAi != null) {
+                    mob.setNoAi(noAi);
+                }
+                mob.setTarget(toPlayer ? player(sv) : null);
+                return null;
+            });
+        }
+
+        private boolean aggroTracked(UUID mobUuid) throws Exception {
+            return onServer(sv -> TriggerRegistry.aggro().contains(mobUuid));
+        }
+
+        private void stepEntityAggro() throws Exception {
+            teleport(homeX + 10, homeY, homeZ, -90f, 12f);
+            AcousticBinding aggroB = binding("E2E Aggro", new BindingTarget.EntityRule(CoreCodec.parseId("minecraft:husk"), null),
+                    BindingTrigger.ENTITY_AGGRO.bit(), PlaybackMode.LOOP, MUSIC, ClipRange.FULL, 0, AnalogMapping.NONE);
+            upsert(aggroB);
+            UUID id = aggroB.id();
+            waitClient("the rule in the client cache", 5_000,
+                    () -> ClientZoneCache.get().bindings().entityRules().size() >= 1);
+            Spawned husk = null;
+            Spawned husk2 = null;
+            try {
+                // Hostile mobs need a difficulty above peaceful and a player they are allowed to target.
+                onServer(sv -> {
+                    sv.setDifficulty(Difficulty.NORMAL, true);
+                    ServerPlayer p = player(sv);
+                    p.setGameMode(GameType.SURVIVAL);
+                    p.setHealth(20f);
+                    return null;
+                });
+                husk = spawn(EntityType.HUSK, homeX - 3, homeY, homeZ - 5, null, false);
+                UUID huskUuid = husk.uuid();
+                // A) the mob's own AI acquires the player.
+                waitCueFor(id, BindingTrigger.ENTITY_AGGRO, 1, "husk acquires the player", 12_000);
+                check(sink.eventsOf(id, BindingTrigger.ENTITY_AGGRO).get(0).entityId() == husk.id(), "AGGRO cue has the wrong entity id");
+                check(aggroTracked(huskUuid), "the aggro tracker does not know the husk");
+                waitClient("the aggro loop in nowPlaying", 3_000, () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Aggro"));
+                // Keep re-targeting the same player for a while: the episode must not restart.
+                for (int i = 0; i < 20; i++) {
+                    setTarget(huskUuid, true, null);
+                    Thread.sleep(50);
+                }
+                Thread.sleep(1_500);
+                check(cues(id, BindingTrigger.ENTITY_AGGRO) == 1,
+                        "AGGRO fired " + cues(id, BindingTrigger.ENTITY_AGGRO) + " times while the husk kept its target");
+                check(liveFor(id).size() == 1, "the aggro loop restarted: " + liveFor(id).size() + " instances");
+                info("20 repeated setTarget calls + 1.5 s: still exactly one AGGRO cue and one loop");
+                // B) the target is lost: the episode ends and the loop is stopped.
+                int stops0 = sink.stopsOf(id);
+                setTarget(huskUuid, false, true);
+                waitClient("the StopBindingCue", 3_000, () -> sink.stopsOf(id) > stops0);
+                waitClient("the aggro loop to end", 3_000, () -> !playing(AcousticMixer.get().nowPlaying(), "E2E Aggro"));
+                check(!aggroTracked(huskUuid), "the aggro tracker still holds the husk after it lost its target");
+                check(cues(id, BindingTrigger.ENTITY_AGGRO) == 1, "an AGGRO cue fired when the target was lost");
+                info("target lost: stop cue received, loop gone, tracker empty");
+                // C) it acquires the player again: a new episode, one more cue.
+                setTarget(huskUuid, true, null);
+                waitCueFor(id, BindingTrigger.ENTITY_AGGRO, 2, "re-aggro after losing the target", 3_000);
+                for (int i = 0; i < 3; i++) {
+                    setTarget(huskUuid, true, null);
+                }
+                Thread.sleep(500);
+                check(cues(id, BindingTrigger.ENTITY_AGGRO) == 2, "re-aggro fired " + cues(id, BindingTrigger.ENTITY_AGGRO) + " times");
+                waitClient("the aggro loop to play again", 3_000, () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Aggro"));
+                // D) the mob leaves the world: the episode ends.
+                int stops1 = sink.stopsOf(id);
+                discardMob(huskUuid);
+                waitClient("the StopBindingCue after the mob left", 3_000, () -> sink.stopsOf(id) > stops1);
+                waitClient("the aggro loop to end", 3_000, () -> !playing(AcousticMixer.get().nowPlaying(), "E2E Aggro"));
+                check(!aggroTracked(huskUuid), "the aggro tracker still holds a discarded mob");
+                info("mob discarded: episode ended, loop gone");
+                // E) a mob that dies while aggroed ends the episode too.
+                husk2 = spawn(EntityType.HUSK, homeX - 3, homeY, homeZ - 5, null, true);
+                UUID husk2Uuid = husk2.uuid();
+                setTarget(husk2Uuid, true, null);
+                waitCueFor(id, BindingTrigger.ENTITY_AGGRO, 3, "second husk acquires the player", 3_000);
+                int stops2 = sink.stopsOf(id);
+                check(hurtMob(husk2Uuid, 1000f), "the second husk could not be killed");
+                waitClient("the StopBindingCue after the mob died", 3_000, () -> sink.stopsOf(id) > stops2);
+                check(!aggroTracked(husk2Uuid), "the aggro tracker still holds a dead mob");
+                info("aggroed mob killed: episode ended; AGGRO cues in total " + cues(id, BindingTrigger.ENTITY_AGGRO));
+            } finally {
+                onServer(sv -> {
+                    sv.setDifficulty(Difficulty.PEACEFUL, true);
+                    ServerPlayer p = player(sv);
+                    p.setGameMode(GameType.CREATIVE);
+                    p.setHealth(20f);
+                    return null;
+                });
+                if (husk != null) {
+                    discardMob(husk.uuid());
+                }
+                if (husk2 != null) {
+                    discardMob(husk2.uuid());
+                }
+                deleteBinding(id);
+            }
+            checkLogClean("the aggro binding");
+        }
+
+        // ---- step 6d: custom-name rules ----------------------------------------------------------------------------------
+
+        private void stepEntityCustomName() throws Exception {
+            teleport(homeX + 10, homeY, homeZ, -90f, 12f);
+            String boss = "E2E Bossy";
+            AcousticBinding byName = binding("E2E NameAny", new BindingTarget.EntityRule(null, boss),
+                    BindingTrigger.ENTITY_HURT.bit(), PlaybackMode.ONE_SHOT, BELL, ClipRange.FULL, 0, AnalogMapping.NONE);
+            AcousticBinding pigByName = binding("E2E NamePig", new BindingTarget.EntityRule(CoreCodec.parseId("minecraft:pig"), boss),
+                    BindingTrigger.ENTITY_HURT.bit(), PlaybackMode.ONE_SHOT, BELL, ClipRange.FULL, 0, AnalogMapping.NONE);
+            upsert(byName);
+            upsert(pigByName);
+            waitClient("both rules in the client cache", 5_000,
+                    () -> ClientZoneCache.get().bindings().entityRules().size() >= 2);
+            Spawned namedPig = spawn(EntityType.PIG, homeX + 13, homeY, homeZ + 3, boss, true);
+            Spawned plainPig = spawn(EntityType.PIG, homeX + 13, homeY, homeZ + 5, null, true);
+            Spawned otherPig = spawn(EntityType.PIG, homeX + 13, homeY, homeZ + 7, "Somebody Else", true);
+            Spawned namedCow = spawn(EntityType.COW, homeX + 13, homeY, homeZ + 9, boss, true);
+            try {
+                // named pig: both rules
+                check(hurtMob(namedPig.uuid(), 1f), "named pig not hurt");
+                waitCueFor(byName.id(), BindingTrigger.ENTITY_HURT, 1, "named pig, name rule", 3_000);
+                waitCueFor(pigByName.id(), BindingTrigger.ENTITY_HURT, 1, "named pig, pig+name rule", 3_000);
+                check(sink.eventsOf(byName.id(), BindingTrigger.ENTITY_HURT).get(0).entityId() == namedPig.id(), "wrong entity id on the name rule cue");
+                // unnamed pig of the same type: nothing
+                int total0 = sink.total;
+                check(hurtMob(plainPig.uuid(), 1f), "plain pig not hurt");
+                Thread.sleep(600);
+                check(sink.total == total0, "an unnamed pig triggered " + (sink.total - total0) + " cue(s)");
+                info("unnamed pig of the same type: no cue");
+                // a pig with another name: nothing
+                check(hurtMob(otherPig.uuid(), 1f), "other pig not hurt");
+                Thread.sleep(600);
+                check(sink.total == total0, "a pig with a different name triggered a cue");
+                info("pig with a different name: no cue");
+                // a cow with the same name: the name-only rule, not the pig+name rule
+                check(hurtMob(namedCow.uuid(), 1f), "named cow not hurt");
+                waitCueFor(byName.id(), BindingTrigger.ENTITY_HURT, 2, "named cow, name rule", 3_000);
+                Thread.sleep(500);
+                check(cues(pigByName.id(), BindingTrigger.ENTITY_HURT) == 1, "the pig+name rule fired for a cow");
+                check(cues(byName.id(), BindingTrigger.ENTITY_HURT) == 2, "name rule count is " + cues(byName.id(), BindingTrigger.ENTITY_HURT));
+                check(sink.eventsOf(byName.id(), BindingTrigger.ENTITY_HURT).get(1).entityId() == namedCow.id(), "wrong entity id for the cow");
+                info("name-only rule: pig + cow fired (2 cues); pig+name rule: only the pig (1 cue)");
+            } finally {
+                discardMob(namedPig.uuid());
+                discardMob(plainPig.uuid());
+                discardMob(otherPig.uuid());
+                discardMob(namedCow.uuid());
+                deleteBinding(byName.id());
+                deleteBinding(pigByName.id());
+            }
+            checkLogClean("the custom-name rules");
+        }
+
+        // ---- step 6e: proximity ------------------------------------------------------------------------------------------
+
+        private void stepEntityProximity() throws Exception {
+            double qx = homeX + 10;
+            double qz = homeZ + 12;
+            teleport(qx, homeY, qz - 20, -90f, 0f);
+            Spawned pig = spawn(EntityType.PIG, qx, homeY, qz, null, true);
+            AcousticBinding prox = binding("E2E Proximity", new BindingTarget.Entity(pig.uuid()),
+                    BindingTrigger.ENTITY_PROXIMITY.bit(), PlaybackMode.LOOP, MUSIC, ClipRange.FULL, 0, AnalogMapping.NONE)
+                    .withProximityRadius(6f);
+            upsert(prox);
+            UUID id = prox.id();
+            waitClient("the binding in the client cache", 5_000, () -> ClientZoneCache.get().bindings().forEntity(pig.uuid()) != null);
+            try {
+                Thread.sleep(1_500);
+                check(liveFor(id).isEmpty(), "proximity sound playing 20 blocks away");
+                // inside the radius (5.5 of 6 blocks)
+                teleport(qx, homeY, qz - 5.5, 0f, 0f);
+                long inMs = waitClient("the proximity sound to start", 4_000, () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Proximity"));
+                info("entered at 5.5 blocks (radius 6): sound started " + inMs + " ms after arrival (scan runs every 10 ticks)");
+                Thread.sleep(2_000);
+                List<Inst> inside = liveFor(id);
+                check(inside.size() == 1, "expected one proximity sound after 2 s inside, got " + inside.size() + " (re-fired by the scan?)");
+                check(inside.get(0).distanceTo(onClient(() -> clientEntityPos(pig.id()))) < 1.5, "proximity sound is not at the pig");
+                int identity = inside.get(0).identity();
+                Thread.sleep(1_000);
+                check(liveFor(id).size() == 1 && liveFor(id).get(0).identity() == identity, "the proximity sound restarted while the player stayed inside");
+                // just outside (6.5)
+                teleport(qx, homeY, qz - 6.5, 0f, 0f);
+                long outMs = waitClient("the proximity sound to stop", 4_000, () -> !playing(AcousticMixer.get().nowPlaying(), "E2E Proximity"));
+                info("left to 6.5 blocks: sound gone " + outMs + " ms after arrival");
+                // back in: it fires again
+                teleport(qx, homeY, qz - 5.5, 0f, 0f);
+                waitClient("the proximity sound to start again", 4_000, () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Proximity"));
+                Thread.sleep(1_500);
+                check(liveFor(id).size() == 1, "re-entry produced " + liveFor(id).size() + " sounds");
+                info("re-entered: plays again, one instance");
+                // the mob goes away while the player is inside: the sound ends
+                discardMob(pig.uuid());
+                long goneMs = waitClient("the proximity sound to end after the mob left", 4_000, () -> !playing(AcousticMixer.get().nowPlaying(), "E2E Proximity"));
+                info("mob discarded while inside: sound gone after " + goneMs + " ms");
+            } finally {
+                discardMob(pig.uuid());
+                deleteBinding(id);
+            }
+            teleport(homeX + 10, homeY, homeZ, -90f, 12f);
+            checkLogClean("the proximity binding");
+        }
+
+        // ---- step 6f: analog redstone ---------------------------------------------------------------------------------------
+
+        private void fillBarrel(BlockPos pos, int fullSlots) throws Exception {
+            onServer(sv -> {
+                Container c = (Container) sv.overworld().getBlockEntity(pos);
+                check(c != null, "no barrel at " + pos);
+                for (int i = 0; i < c.getContainerSize(); i++) {
+                    c.setItem(i, i < fullSlots ? new net.minecraft.world.item.ItemStack(Items.DIRT, 64)
+                            : net.minecraft.world.item.ItemStack.EMPTY);
+                }
+                return null;
+            });
+        }
+
+        private void stepAnalog() throws Exception {
+            teleport(homeX + 10, homeY, homeZ, -90f, 12f);
+            BlockPos barrel = home.offset(-8, 0, -12);
+            BlockPos comparator = barrel.east();
+            BlockPos target = comparator.east();
+            onServer(sv -> {
+                ServerLevel level = sv.overworld();
+                level.setBlock(barrel, Blocks.BARREL.defaultBlockState(), 3);
+                level.setBlock(comparator, Blocks.COMPARATOR.defaultBlockState().setValue(ComparatorBlock.FACING, Direction.WEST), 3);
+                level.setBlock(target, Blocks.STONE.defaultBlockState(), 3);
+                return null;
+            });
+            AcousticBinding pitchB = binding("E2E AnalogPitch", new BindingTarget.Block(target.asLong()),
+                    BindingTrigger.REDSTONE_ANALOG.bit(), PlaybackMode.LOOP, MUSIC, ClipRange.FULL, 0, AnalogMapping.PITCH)
+                    .withSpatial(SpatialMode.UI_2D, 16f);
+            AcousticBinding volumeB = binding("E2E AnalogVolume", new BindingTarget.Block(target.asLong()),
+                    BindingTrigger.REDSTONE_ANALOG.bit(), PlaybackMode.LOOP, MUSIC, ClipRange.FULL, 0, AnalogMapping.VOLUME)
+                    .withSpatial(SpatialMode.UI_2D, 16f);
+            upsert(pitchB);
+            upsert(volumeB);
+            waitClient("both bindings in the client cache", 5_000, () -> {
+                AcousticBinding[] on = ClientZoneCache.get().bindings().at(target.asLong());
+                return on != null && on.length == 2;
+            });
+            float master = onClient(() -> AAConfig.CLIENT.masterVolume.get().floatValue());
+            try {
+                // barrel fill (full stacks of 27 slots) -> comparator signal: floor(k / 27 * 14) + 1
+                int[] slots = {1, 27, 14, 7};
+                int[] power = {1, 15, 8, 4};
+                int firstPitchIdentity = 0;
+                int firstVolumeIdentity = 0;
+                for (int step = 0; step < slots.length; step++) {
+                    int want = power[step];
+                    fillBarrel(barrel, slots[step]);
+                    final int idx = step;
+                    waitCueFor(pitchB.id(), BindingTrigger.REDSTONE_ANALOG, idx + 1, "analog power " + want + " (pitch)", 4_000);
+                    waitCueFor(volumeB.id(), BindingTrigger.REDSTONE_ANALOG, idx + 1, "analog power " + want + " (volume)", 4_000);
+                    Thread.sleep(300);
+                    List<CountingSink.Ev> pe = sink.eventsOf(pitchB.id(), BindingTrigger.REDSTONE_ANALOG);
+                    List<CountingSink.Ev> ve = sink.eventsOf(volumeB.id(), BindingTrigger.REDSTONE_ANALOG);
+                    check(pe.size() == idx + 1 && ve.size() == idx + 1, "extra analog cues: pitch " + pe.size() + ", volume " + ve.size() + " after step " + idx);
+                    check(pe.get(idx).analog() == want, "pitch binding got analog power " + pe.get(idx).analog() + ", expected " + want);
+                    check(ve.get(idx).analog() == want, "volume binding got analog power " + ve.get(idx).analog() + ", expected " + want);
+                    List<Inst> pi = liveFor(pitchB.id());
+                    List<Inst> vi = liveFor(volumeB.id());
+                    check(pi.size() == 1 && vi.size() == 1, "expected one sound per binding, got " + pi.size() + " and " + vi.size());
+                    float expPitch = AnalogMap.pitch(want);
+                    float expVol = AnalogMap.volume(want, 1f) * master;
+                    info(String.format("power %d: pitch binding pitch=%.3f (want %.3f) vol=%.3f; volume binding pitch=%.3f vol=%.3f (want %.3f)",
+                            want, pi.get(0).pitch(), expPitch, pi.get(0).volume(), vi.get(0).pitch(), vi.get(0).volume(), expVol));
+                    check(Math.abs(pi.get(0).pitch() - expPitch) < 0.01f, "pitch " + pi.get(0).pitch() + " for power " + want + ", expected " + expPitch);
+                    check(Math.abs(pi.get(0).volume() - master) < 0.02f, "the PITCH mapping changed the volume: " + pi.get(0).volume());
+                    check(Math.abs(vi.get(0).volume() - expVol) < 0.02f, "volume " + vi.get(0).volume() + " for power " + want + ", expected " + expVol);
+                    check(Math.abs(vi.get(0).pitch() - 1f) < 0.01f, "the VOLUME mapping changed the pitch: " + vi.get(0).pitch());
+                    if (step == 0) {
+                        firstPitchIdentity = pi.get(0).identity();
+                        firstVolumeIdentity = vi.get(0).identity();
+                    }
+                    check(pi.get(0).identity() == firstPitchIdentity && vi.get(0).identity() == firstVolumeIdentity,
+                            "the sound restarted instead of being updated at power " + want);
+                    check(!pi.get(0).fading() && !vi.get(0).fading(), "a sound is fading at power " + want);
+                }
+                // power back to 0: the cue says 0 and the sounds fade out
+                fillBarrel(barrel, 0);
+                waitCueFor(pitchB.id(), BindingTrigger.REDSTONE_ANALOG, 5, "analog power 0 (pitch)", 4_000);
+                waitCueFor(volumeB.id(), BindingTrigger.REDSTONE_ANALOG, 5, "analog power 0 (volume)", 4_000);
+                check(sink.eventsOf(pitchB.id(), BindingTrigger.REDSTONE_ANALOG).get(4).analog() == 0, "last pitch cue is not power 0");
+                waitClient("both analog sounds to stop", 4_000, () -> snapshotLive(pitchB.id()).isEmpty() && snapshotLive(volumeB.id()).isEmpty());
+                info("power 0: both sounds stopped; analog sequence received 1, 15, 8, 4, 0 by both bindings, one sound each, updated in place");
+            } finally {
+                deleteBinding(pitchB.id());
+                deleteBinding(volumeB.id());
+                onServer(sv -> {
+                    ServerLevel level = sv.overworld();
+                    level.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(comparator, Blocks.AIR.defaultBlockState(), 3);
+                    level.removeBlockEntity(barrel);
+                    level.setBlock(barrel, Blocks.AIR.defaultBlockState(), 3);
+                    return null;
+                });
+            }
+            checkLogClean("the analog bindings");
+        }
+
+        // ---- step 8b: Studio entity mode ---------------------------------------------------------------------------------
+
+        private void stepStudioEntity() throws Exception {
+            teleport(homeX + 10, homeY, homeZ, -90f, 12f);
+            Spawned pig = spawn(EntityType.PIG, homeX + 12, homeY, homeZ, null, true);
+            check(onClient(() -> mc.player.getMainHandItem().is(AAItems.TUNING_BATON.get())), "Baton not held");
+            UUID[] created = new UUID[1];
+            try {
+                // The real path: shift + right-click a mob with the Baton (client MultiPlayerGameMode.interact).
+                InteractionResult result = onClient(() -> {
+                    mc.player.setShiftKeyDown(true);
+                    mc.player.input.shiftKeyDown = true; // LocalPlayer reads the key state from its input
+                    try {
+                        return mc.gameMode.interact(mc.player, mc.level.getEntity(pig.id()), InteractionHand.MAIN_HAND);
+                    } finally {
+                        mc.player.input.shiftKeyDown = false;
+                        mc.player.setShiftKeyDown(false);
+                    }
+                });
+                info("Baton interact result: " + result);
+                check(onClient(() -> mc.screen instanceof AcousticStudioScreen), "the Studio did not open on the mob");
+                waitTicks(10);
+                onClientRun(() -> {
+                    AATextField field = find(mc.screen.children(), AATextField.class, f -> f.getX() < mc.screen.width / 3);
+                    check(field != null, "no search box");
+                    field.setValue("music_disc.cat");
+                });
+                waitTicks(12);
+                onClientRun(this::clickFirstBrowserRow);
+                waitTicks(25);
+                shot("studio_entity");
+                onClientRun(() -> {
+                    var button = find(mc.screen.children(), AAButton.class, btn -> btn.getMessage().getContents()
+                            instanceof TranslatableContents c && c.getKey().equals("screen.acoustic_architect.inspector.create"));
+                    check(button != null, "no Create button in entity mode");
+                    click(button.getX() + button.getWidth() / 2.0, button.getY() + button.getHeight() / 2.0);
+                });
+                long ms = waitServer("the Studio-created entity binding on the server", 8_000,
+                        sv -> AcousticSavedData.get(sv.overworld()).bindings().forEntity(pig.uuid()) != null);
+                AcousticBinding saved = onServer(sv -> AcousticSavedData.get(sv.overworld()).bindings().forEntity(pig.uuid())[0]);
+                created[0] = saved.id();
+                info("Studio Create: entity binding on the server after " + ms + " ms: " + saved.label() + ", target "
+                        + saved.target() + ", triggers mask " + saved.triggersMask());
+                check(saved.target() instanceof BindingTarget.Entity e && e.uuid().equals(pig.uuid()), "binding does not target the pig");
+                check(saved.hasTrigger(BindingTrigger.ENTITY_HURT), "a pig binding should default to ENTITY_HURT");
+                check(saved.cue().clips().get(0).source() instanceof AudioSourceRef.Vanilla, "the chosen sound did not reach the server");
+                waitClient("the binding in the client cache", 5_000, () -> ClientZoneCache.get().bindings().forEntity(pig.uuid()) != null);
+                // The saved binding plays when the pig is hurt.
+                onClientRun(() -> mc.setScreen(null));
+                int before = cues(saved.id(), BindingTrigger.ENTITY_HURT);
+                check(hurtMob(pig.uuid(), 1f), "pig not hurt");
+                waitCueFor(saved.id(), BindingTrigger.ENTITY_HURT, before + 1, "the Studio-made binding", 3_000);
+            } finally {
+                onClientRun(() -> mc.setScreen(null));
+                discardMob(pig.uuid());
+                if (created[0] != null && onServer(sv -> AcousticSavedData.get(sv.overworld()).getBinding(created[0]) != null)) {
+                    deleteBinding(created[0]);
+                }
+            }
+            checkLogClean("the Studio entity mode");
+        }
+
         // ---- step 7: custom upload ---------------------------------------------------------------------------------------
 
         private void stepUpload() throws Exception {
@@ -1195,6 +1876,7 @@ public final class E2eScenario {
             info(String.format("RESULT NeighborNotify miss path: %.0f ns/event baseline, %.0f ns/event with load; handler allocation %.1f / %.1f bytes/event",
                     missBase[0], missLoad[0], missBase[1], missLoad[1]));
             info(String.format("RESULT NeighborNotify hit path (chunk with the lever binding): %.0f ns/event, %.1f bytes/event", hit[0], hit[1]));
+            double[][] entityBench = entityHandlerBench(tmx);
             // Allocation on the client thread, idle in the zone, 10 s.
             long before = tmx.getThreadAllocatedBytes(clientThreadId);
             int ticks0 = clientTicks;
@@ -1207,6 +1889,10 @@ public final class E2eScenario {
                     (after - before) / 1048576.0, secs, (after - before) / 1048576.0 / secs, ticks, (after - before) / 1024.0 / Math.max(1, ticks)));
             check(playingAndAudible(nowPlaying(), "E2E Music"), "zone not playing at the end");
             check(missLoad[1] < 1.0, "the NeighborNotify miss path allocates " + missLoad[1] + " bytes/event");
+            for (int i = 0; i < entityBench.length; i++) {
+                check(entityBench[i][1] < 1.0, "entity hurt handler allocates " + entityBench[i][1] + " bytes/event in case " + i);
+                check(entityBench[i][3] < 1.0, "entity death handler allocates " + entityBench[i][3] + " bytes/event in case " + i);
+            }
             check(mixerLoad < 2_000.0, "AcousticMixer.tick costs " + mixerLoad + " us/tick");
             checkLogClean("the load test");
         }
@@ -1253,6 +1939,112 @@ public final class E2eScenario {
             });
             check(burst.ticksDone >= burst.ticks, "burst did not finish: " + burst.ticksDone);
             return burst.msPerTick();
+        }
+
+        /**
+         * Calls the entity hurt/death handlers directly on the server thread for an entity with no binding, in three
+         * situations: no entity bindings at all, entity bindings that do not match, and a matching rule that is cooling
+         * down. Returns one {hurt ns, hurt bytes, death ns, death bytes} row per situation.
+         */
+        private double[][] entityHandlerBench(com.sun.management.ThreadMXBean tmx) throws Exception {
+            Spawned pig = spawn(EntityType.PIG, homeX + 3, homeY, homeZ + 3, null, true);
+            UUID owner = onClient(() -> mc.player.getUUID());
+            List<AcousticBinding> inserted = new ArrayList<>();
+            double[][] rows = new double[3][];
+            try {
+                check(!onServer(sv -> AcousticSavedData.get(sv.overworld()).bindings().hasEntityBindings()),
+                        "entity bindings left over before the entity benchmark");
+                rows[0] = entityEventBench(tmx, pig.uuid(), 200_000);
+                // Entity bindings that do not match the pig: one husk rule and 20 bindings on other mobs.
+                int entityMask = BindingTrigger.ENTITY_HURT.bit() | BindingTrigger.ENTITY_DEATH.bit()
+                        | BindingTrigger.ENTITY_AGGRO.bit();
+                inserted.add(AcousticBinding.create(owner, "e2e", new BindingTarget.EntityRule(CoreCodec.parseId("minecraft:husk"), null), entityMask));
+                for (int i = 0; i < 20; i++) {
+                    inserted.add(AcousticBinding.create(owner, "e2e", new BindingTarget.Entity(UUID.randomUUID()), entityMask));
+                }
+                putBindings(inserted);
+                rows[1] = entityEventBench(tmx, pig.uuid(), 200_000);
+                // A rule that matches every pig but is cooling down for the whole run.
+                SoundCueProfile cooling = new SoundCueProfile("cooling", List.of(new CueClip(
+                        new AudioSourceRef.Vanilla(CoreCodec.parseId(BELL)), ClipRange.FULL)), PlaybackMode.ONE_SHOT, 1f, 1f,
+                        0f, 0f, 72_000, 0, 0, AnalogMapping.NONE);
+                AcousticBinding pigRule = AcousticBinding.create(owner, "e2e", new BindingTarget.EntityRule(CoreCodec.parseId("minecraft:pig"), null),
+                        entityMask).withCue(cooling);
+                inserted.add(pigRule);
+                putBindings(List.of(pigRule));
+                rows[2] = entityEventBench(tmx, pig.uuid(), 200_000);
+            } finally {
+                onServer(sv -> {
+                    AcousticSavedData data = AcousticSavedData.get(sv.overworld());
+                    for (AcousticBinding b : inserted) {
+                        data.removeBinding(b.id());
+                        TriggerRegistry.cooldowns().forget(b.id());
+                    }
+                    return null;
+                });
+                discardMob(pig.uuid());
+            }
+            onServer(sv -> {
+                for (int round = 0; round < 2; round++) {
+                    long a0 = tmx.getCurrentThreadAllocatedBytes();
+                    for (int i = 0; i < 100_000; i++) {
+                        net.minecraftforge.registries.ForgeRegistries.ENTITY_TYPES.getKey(EntityType.PIG);
+                    }
+                    long a1 = tmx.getCurrentThreadAllocatedBytes();
+                    for (int i = 0; i < 100_000; i++) {
+                        net.acousticarchitect.core.EntityTypeIds.of(EntityType.PIG);
+                    }
+                    long a2 = tmx.getCurrentThreadAllocatedBytes();
+                    if (round == 1) {
+                        info(String.format("entity type id lookup: ForgeRegistries %.1f bytes/call, EntityTypeIds cache %.1f bytes/call",
+                                (a1 - a0) / 100_000.0, (a2 - a1) / 100_000.0));
+                    }
+                }
+                return null;
+            });
+            String[] names = {"no entity bindings in the dimension", "21 entity bindings, none match", "a matching rule cooling down"};
+            for (int i = 0; i < rows.length; i++) {
+                info(String.format("RESULT entity hurt handler, %s: %.0f ns/event, %.1f bytes/event; death handler: %.0f ns/event, %.1f bytes/event",
+                        names[i], rows[i][0], rows[i][1], rows[i][2], rows[i][3]));
+            }
+            return rows;
+        }
+
+        private void putBindings(List<AcousticBinding> list) throws Exception {
+            onServer(sv -> {
+                AcousticSavedData data = AcousticSavedData.get(sv.overworld());
+                for (AcousticBinding b : list) {
+                    data.putBinding(b);
+                }
+                return null;
+            });
+        }
+
+        private double[] entityEventBench(com.sun.management.ThreadMXBean tmx, UUID mobUuid, int count) throws Exception {
+            return onServer(sv -> {
+                Mob mob = (Mob) sv.overworld().getEntity(mobUuid);
+                DamageSource source = mob.damageSources().generic();
+                LivingHurtEvent hurt = new LivingHurtEvent(mob, source, 1f);
+                LivingDeathEvent death = new LivingDeathEvent(mob, source);
+                for (int i = 0; i < 20_000; i++) {
+                    TriggerEvents.onHurt(hurt);
+                    TriggerEvents.onDeath(death);
+                }
+                long a0 = tmx.getCurrentThreadAllocatedBytes();
+                long t0 = System.nanoTime();
+                for (int i = 0; i < count; i++) {
+                    TriggerEvents.onHurt(hurt);
+                }
+                long t1 = System.nanoTime();
+                long a1 = tmx.getCurrentThreadAllocatedBytes();
+                for (int i = 0; i < count; i++) {
+                    TriggerEvents.onDeath(death);
+                }
+                long t2 = System.nanoTime();
+                long a2 = tmx.getCurrentThreadAllocatedBytes();
+                return new double[] {(t1 - t0) / (double) count, (a1 - a0) / (double) count, (t2 - t1) / (double) count,
+                        (a2 - a1) / (double) count};
+            });
         }
 
         /** Posts NeighborNotifyEvents on the server thread; returns {ns/event, allocated bytes/event}. */

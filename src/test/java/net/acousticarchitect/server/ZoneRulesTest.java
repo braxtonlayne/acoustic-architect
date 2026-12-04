@@ -7,11 +7,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.UUID;
 import net.acousticarchitect.core.binding.BindingTrigger;
+import net.acousticarchitect.core.cue.PlaybackMode;
 import org.junit.jupiter.api.Test;
 
 class ZoneRulesTest {
     private static final UUID A = new UUID(0, 1);
     private static final UUID B = new UUID(0, 2);
+
+    @Test
+    void deathCueIsOnlyStoppedWhenItLoops() {
+        assertTrue(ZoneRules.stopsCueWhenEntityDies(PlaybackMode.LOOP));
+        assertFalse(ZoneRules.stopsCueWhenEntityDies(PlaybackMode.ONE_SHOT));
+        assertFalse(ZoneRules.stopsCueWhenEntityDies(PlaybackMode.ONCE_PER_PLAYER_SESSION));
+        assertFalse(ZoneRules.stopsCueWhenEntityDies(PlaybackMode.SHUFFLE_PLAYLIST));
+    }
 
     @Test
     void ownershipAndOps() {
