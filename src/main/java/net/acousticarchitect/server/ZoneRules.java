@@ -34,7 +34,8 @@ public final class ZoneRules {
         CUSTOM_AUDIO_MISSING("error.acoustic_architect.custom_audio_missing"),
         ENTITY_RULE_NEEDS_OP("error.acoustic_architect.entity_rule_needs_op"),
         TOO_MANY_ENTITY_BINDINGS("error.acoustic_architect.too_many_entity_bindings"),
-        NO_VALID_TRIGGERS("error.acoustic_architect.no_valid_triggers");
+        NO_VALID_TRIGGERS("error.acoustic_architect.no_valid_triggers"),
+        DATAPACK_OWNED("error.acoustic_architect.datapack_owned");
 
         private final String key;
 
@@ -46,6 +47,11 @@ public final class ZoneRules {
             return key;
         }
     }
+
+    /** Owner of zones and bindings defined by a datapack: nobody can edit or delete them in game. */
+    public static final UUID DATAPACK_OWNER = new UUID(0L, 0L);
+    /** Owner name shown for datapack-defined entries. */
+    public static final String DATAPACK_OWNER_NAME = "datapack";
 
     private ZoneRules() {
     }
@@ -65,14 +71,20 @@ public final class ZoneRules {
         return permissionLevel >= Perms.OP_LEVEL;
     }
 
-    /** The owner, or an op, may modify an existing entry. */
+    /** The owner, or an op, may modify an existing entry; datapack-owned entries can never be modified by players. */
     public static boolean mayModify(UUID owner, UUID actor, int permissionLevel) {
+        if (DATAPACK_OWNER.equals(owner)) {
+            return false;
+        }
         return owner.equals(actor) || isOp(permissionLevel);
     }
 
     /** For an existing entry ({@code existingOwner} non-null): only its owner or an op may edit or delete it. */
     @Nullable
     public static Denial checkOwnership(@Nullable UUID existingOwner, UUID actor, int permissionLevel) {
+        if (existingOwner != null && DATAPACK_OWNER.equals(existingOwner)) {
+            return Denial.DATAPACK_OWNED;
+        }
         if (existingOwner == null || mayModify(existingOwner, actor, permissionLevel)) {
             return null;
         }

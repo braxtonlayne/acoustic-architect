@@ -21,9 +21,12 @@ import net.acousticarchitect.network.s2c.AudioUnavailable;
 import net.acousticarchitect.network.s2c.LibraryList;
 import net.acousticarchitect.network.s2c.ServerSettings;
 import net.acousticarchitect.network.s2c.UploadStatus;
+import net.acousticarchitect.core.cue.AudioFormat;
+import net.acousticarchitect.pack.PackFiles;
 import net.acousticarchitect.server.Perms;
 import net.acousticarchitect.storage.AudioFileStore;
 import net.acousticarchitect.storage.QuotaLedger;
+import net.acousticarchitect.storage.StoredFormat;
 import net.minecraft.Util;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -381,6 +384,108 @@ public final class AudioService implements UploadService.Host {
             GcResult result = new GcResult(deleted, failed, freed);
             server.execute(() -> done.accept(result));
         });
+    }
+
+    // ---- zone packs ----
+
+    /**
+     * Reads a stored clip for export. Blocking disk read: call from the IO pool, never the server thread.
+     *
+     * @return the file, or null when it is not stored
+     */
+    @Nullable
+    public PackFiles.RawAudio readForExport(String sha256) throws IOException {
+        var found = store.find(sha256);
+        if (found.isEmpty()) {
+            return null;
+        }
+        return new PackFiles.RawAudio(sha256, found.get().format(), java.nio.file.Files.readAllBytes(found.get().path()));
+    }
+
+    /** Result of {@link #importFiles}: {@code key} is a translation key when it failed. */
+    public record ImportOutcome(boolean ok, String key, int stored) {
+    }
+
+    /**
+     * Stores the already validated audio of an imported pack. Server thread; the disk writes run on the IO pool and
+     * {@code done} is called back on the server thread. Files already on the server are not rewritten. Unless
+     * {@code exempt} (operators), the files the importer does not already claim are charged to their quota, and
+     * nothing is written when they would not fit.
+     *
+     * @param names display names by hash for new library entries
+     */
+    public void importFiles(UUID importer, String importerName, boolean exempt, List<PackFiles.Audio> files,
+                            Map<String, String> names, java.util.function.Consumer<ImportOutcome> done) {
+        long quota = AAConfig.SERVER.maxStorageQuotaPerPlayerBytes.get();
+        if (!exempt && overQuota(importer, files, quota)) {
+            done.accept(new ImportOutcome(false, "error.acoustic_architect.upload_quota", 0));
+            return;
+        }
+        List<PackFiles.Audio> toWrite = new ArrayList<>();
+        for (PackFiles.Audio file : files) {
+            if (!store.exists(file.sha256())) {
+                toWrite.add(file);
+            }
+        }
+        Util.ioPool().execute(() -> {
+            boolean failed = false;
+            for (PackFiles.Audio file : toWrite) {
+                try {
+                    store.commit(file.sha256(), file.info().format(), file.data());
+                } catch (IOException | RuntimeException e) {
+                    LOG.warn("Could not store imported audio {}", file.sha256(), e);
+                    failed = true;
+                    break;
+                }
+            }
+            boolean ioFailed = failed;
+            server.execute(() -> done.accept(ioFailed ? new ImportOutcome(false, "error.acoustic_architect.upload_io", 0)
+                    : claimImported(importer, importerName, exempt, files, names, quota)));
+        });
+    }
+
+    private boolean overQuota(UUID importer, List<PackFiles.Audio> files, long quota) {
+        long need = 0;
+        for (PackFiles.Audio file : files) {
+            long size = file.data().length;
+            if (ledger.check(importer, file.sha256(), size, Long.MAX_VALUE) == QuotaLedger.CheckResult.OK) {
+                need += size;
+            }
+        }
+        return ledger.usage(importer) + need > quota;
+    }
+
+    private ImportOutcome claimImported(UUID importer, String importerName, boolean exempt,
+                                        List<PackFiles.Audio> files, Map<String, String> names, long quota) {
+        if (!exempt && overQuota(importer, files, quota)) {
+            // Another upload used the space meanwhile: drop what this import wrote and nobody references.
+            for (PackFiles.Audio file : files) {
+                if (!ledger.isReferenced(file.sha256())) {
+                    try {
+                        store.delete(file.sha256());
+                    } catch (IOException e) {
+                        LOG.warn("Could not remove over-quota import {}", file.sha256(), e);
+                    }
+                }
+            }
+            return new ImportOutcome(false, "error.acoustic_architect.upload_quota", 0);
+        }
+        for (PackFiles.Audio file : files) {
+            long size = file.data().length;
+            if (!exempt) {
+                ledger.claim(importer, file.sha256(), size);
+            }
+            if (library.get(file.sha256()) == null) {
+                String name = names.getOrDefault(file.sha256(), file.sha256().substring(0, 8));
+                AudioFormat format = file.info().format() == StoredFormat.OGG ? AudioFormat.OGG : AudioFormat.WAV;
+                library.put(new LibraryIndex.Entry(file.sha256(), name.isBlank() ? file.sha256().substring(0, 8) : name,
+                        format, file.info().sampleRate(), file.info().channels(), file.info().totalFrames(), importer,
+                        importerName, size));
+            }
+        }
+        persist();
+        usageChanged(importer);
+        return new ImportOutcome(true, "", files.size());
     }
 
     /** A player left: drop their sessions and queued downloads. */

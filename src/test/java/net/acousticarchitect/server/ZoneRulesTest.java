@@ -97,4 +97,17 @@ class ZoneRulesTest {
         assertEquals(0.0, ZoneRules.distanceSquaredToBlockBox(5, 5, 5, 0, 0, 0, 10, 10, 10));
         assertEquals(4.0, ZoneRules.distanceSquaredToBlockBox(13, 5, 5, 0, 0, 0, 10, 10, 10));
     }
+
+    @Test
+    void datapackOwnedEntriesCannotBeChangedByAnyone() {
+        UUID nil = ZoneRules.DATAPACK_OWNER;
+        assertEquals(new UUID(0, 0), nil);
+        for (int level = 0; level <= 4; level++) {
+            assertEquals(ZoneRules.Denial.DATAPACK_OWNED, ZoneRules.checkOwnership(nil, A, level), "level " + level);
+            assertFalse(ZoneRules.mayModify(nil, A, level), "level " + level);
+        }
+        assertFalse(ZoneRules.mayModify(nil, nil, 4));
+        assertEquals("error.acoustic_architect.datapack_owned", ZoneRules.Denial.DATAPACK_OWNED.key());
+        assertNull(ZoneRules.checkOwnership(null, A, 0));
+    }
 }
