@@ -23,6 +23,14 @@ public final class SubtitleText {
         return t;
     }
 
+    /**
+     * Whether a cue's subtitle is shown. The game's subtitle option must be on. Custom-audio names also need the mod's
+     * own subtitle option; vanilla-sourced cues follow vanilla's option only.
+     */
+    public static boolean enabled(boolean gameSubtitles, boolean customAudio, boolean customConfig) {
+        return gameSubtitles && (!customAudio || customConfig);
+    }
+
     @Nullable
     private static String clean(@Nullable String s) {
         if (s == null) {
