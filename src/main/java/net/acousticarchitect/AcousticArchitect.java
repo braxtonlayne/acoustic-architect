@@ -1,7 +1,14 @@
 package net.acousticarchitect;
 
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.acousticarchitect.item.AAItems;
+import net.acousticarchitect.network.AANetwork;
+import net.acousticarchitect.server.ServerEvents;
+import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.config.ModConfigEvent;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.server.ServerLifecycleHooks;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -12,5 +19,21 @@ public final class AcousticArchitect {
 
     public AcousticArchitect(FMLJavaModLoadingContext context) {
         AAConfig.register(context);
+        IEventBus modBus = context.getModEventBus();
+        AAItems.register(modBus);
+        modBus.addListener(AcousticArchitect::onCommonSetup);
+        modBus.addListener(AcousticArchitect::onConfigReloaded);
+    }
+
+    private static void onCommonSetup(FMLCommonSetupEvent event) {
+        event.enqueueWork(AANetwork::register);
+    }
+
+    /** A server config value changed (file edit or /reload): tell players what they may do now. */
+    private static void onConfigReloaded(ModConfigEvent.Reloading event) {
+        if (event.getConfig().getSpec() == AAConfig.SERVER_SPEC && ServerLifecycleHooks.getCurrentServer() != null) {
+            var server = ServerLifecycleHooks.getCurrentServer();
+            server.execute(() -> ServerEvents.broadcastSettings(server));
+        }
     }
 }
