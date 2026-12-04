@@ -3,7 +3,7 @@
   "commands.acoustic_architect.audio.gc.done": "Deleted %1$s unreferenced audio files, freeing %2$s (%3$s failed)",
   "commands.acoustic_architect.audio.gc.entry": "%1$s \"%2$s\" by %3$s, %4$s",
   "commands.acoustic_architect.audio.gc.none": "No unreferenced audio files to delete",
-  "commands.acoustic_architect.audio.gc.preview": "%1$s unreferenced audio files (%2$s) would be deleted. Run /acoustic audio gc confirm to delete them.",
+  "commands.acoustic_architect.audio.gc.preview": "%1$s unreferenced audio files (%2$s) would be deleted, including clips that are only saved on Acoustic Reels or in the Studio library and not used by any zone or binding. Run /acoustic audio gc confirm to delete them.",
   "commands.acoustic_architect.audio.list.entry": "%1$s \"%2$s\" by %3$s, %4$s, used by %5$s zones/bindings",
   "commands.acoustic_architect.audio.list.header": "%s stored audio files",
   "commands.acoustic_architect.list.binding": "%1$s on %2$s, owner %3$s, files %4$s, id %5$s",
