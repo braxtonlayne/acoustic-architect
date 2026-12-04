@@ -308,6 +308,81 @@ public final class AudioService implements UploadService.Host {
         return deleted;
     }
 
+    /** Library entries for every stored clip (a copy). */
+    public List<LibraryIndex.Entry> libraryEntries() {
+        return library.snapshot();
+    }
+
+    /** Hashes {@code owner} has claimed. */
+    public Set<String> claimedBy(UUID owner) {
+        return ledger.filesOf(owner);
+    }
+
+    /** Every stored hash this service knows about: the library plus anything the quota ledger charges for. */
+    public Set<String> storedHashes() {
+        Set<String> out = new HashSet<>(ledger.claimedFiles());
+        for (LibraryIndex.Entry e : library.values()) {
+            out.add(e.sha256());
+        }
+        return out;
+    }
+
+    /** Hashes of uploads in progress. */
+    public Set<String> activeUploadHashes() {
+        return uploads.activeHashes();
+    }
+
+    /** Size of a stored clip, or 0 if unknown. */
+    public long sizeOf(String sha) {
+        long size = ledger.sizeOf(sha);
+        if (size == 0) {
+            LibraryIndex.Entry e = library.get(sha);
+            size = e == null ? 0L : e.sizeBytes();
+        }
+        return size;
+    }
+
+    /** Outcome of {@link #deleteFiles}. */
+    public record GcResult(int deleted, int failed, long freedBytes) {
+    }
+
+    /**
+     * Garbage-collects stored clips: releases every quota claim and library entry now (server thread), deletes the
+     * files on the IO pool, then calls {@code done} back on the server thread. The caller decides which hashes are
+     * safe to delete.
+     */
+    public void deleteFiles(java.util.Collection<String> shas, java.util.function.Consumer<GcResult> done) {
+        List<String> list = new ArrayList<>(shas);
+        long bytes = 0;
+        Set<UUID> affected = new HashSet<>();
+        for (String sha : list) {
+            bytes += sizeOf(sha);
+            affected.addAll(ledger.release(sha));
+            library.remove(sha);
+        }
+        persist();
+        for (UUID owner : affected) {
+            usageChanged(owner);
+        }
+        long freed = bytes;
+        Util.ioPool().execute(() -> {
+            int deleted = 0;
+            int failed = 0;
+            for (String sha : list) {
+                try {
+                    if (store.delete(sha)) {
+                        deleted++;
+                    }
+                } catch (IOException | RuntimeException e) {
+                    failed++;
+                    LOG.warn("Could not delete unreferenced audio {}", sha, e);
+                }
+            }
+            GcResult result = new GcResult(deleted, failed, freed);
+            server.execute(() -> done.accept(result));
+        });
+    }
+
     /** A player left: drop their sessions and queued downloads. */
     public void disconnect(UUID player) {
         uploads.disconnect(player);

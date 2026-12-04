@@ -114,6 +114,41 @@ public final class QuotaLedger {
         return Collections.unmodifiableSet(unreferenced);
     }
 
+    /**
+     * Removes every claim on {@code sha} (for garbage collection), refunding each holder's usage.
+     *
+     * @return the owners that held a claim, whose usage changed (empty if the file was unclaimed)
+     */
+    public Set<UUID> release(String sha) {
+        requireSha(sha);
+        Set<UUID> holders = owners.remove(sha);
+        Long size = sizes.remove(sha);
+        if (holders == null) {
+            return Collections.emptySet();
+        }
+        for (UUID owner : holders) {
+            Set<String> files = claims.get(owner);
+            if (files != null) {
+                files.remove(sha);
+                if (files.isEmpty()) {
+                    claims.remove(owner);
+                }
+            }
+            long left = usage.getOrDefault(owner, 0L) - (size == null ? 0L : size);
+            if (left > 0) {
+                usage.put(owner, left);
+            } else {
+                usage.remove(owner);
+            }
+        }
+        return Collections.unmodifiableSet(holders);
+    }
+
+    /** Every hash at least one owner claims (an unmodifiable copy). */
+    public Set<String> claimedFiles() {
+        return Collections.unmodifiableSet(new HashSet<>(owners.keySet()));
+    }
+
     /** Hashes {@code owner} has claimed (an unmodifiable copy). */
     public Set<String> filesOf(UUID owner) {
         Set<String> files = claims.get(owner);
