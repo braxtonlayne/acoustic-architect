@@ -69,7 +69,6 @@ final class ClipEditorImpl implements ClipEditor {
     private static final int DOWNLOAD_NUDGE_TICKS = 40;
     private static final float BAKE_PREP_SHARE = 0.15f;
 
-    private enum Seam { NONE, WAIT_INTRO_END, WAIT_DELAY }
 
     /** What the worker found in the file. */
     private record Loaded(@Nullable RefBuffer ogg, @Nullable PcmClip wav, int rate, int channels, long frames) {
@@ -121,8 +120,6 @@ final class ClipEditorImpl implements ClipEditor {
     private long stageEnd;
     private long stageLoop;
     private boolean stageLooping;
-    private Seam seam = Seam.NONE;
-    private long seamAt;
     @Nullable
     private CompletableFuture<Baked> bake;
     private float bakeProgress = -1f;
@@ -192,7 +189,7 @@ final class ClipEditorImpl implements ClipEditor {
         if (state == LoadState.DOWNLOADING) {
             pollDownload();
         }
-        if (seam != Seam.NONE || inst != null) {
+        if (inst != null) {
             tickPlayback();
         }
     }
@@ -497,14 +494,9 @@ final class ClipEditorImpl implements ClipEditor {
         }
         long from = Math.max(h.start(), h.end() - (long) LOOP_TEST_SECONDS * sampleRate);
         halt();
-        if (h.loop() >= from) {
-            // the loop point lies inside the played tail: one stream does intro and loop exactly
-            if (!launch(from, h.end(), h.loop(), true, 0)) {
-                parked = from;
-            }
-        } else if (launch(from, h.end(), h.loop(), false, 0)) {
-            seam = Seam.WAIT_INTRO_END;
-        } else {
+        // one stream: the tail from -> end, then the cue's own loop body loop -> end (the loop point may lie before
+        // "from"; ClipSpecs honours that for previews), so the seam heard is exactly the seam the cue will play
+        if (!launch(from, h.end(), h.loop(), true, 0)) {
             parked = from;
         }
     }
@@ -576,7 +568,6 @@ final class ClipEditorImpl implements ClipEditor {
             inst = null;
             i.stopNow();
         }
-        seam = Seam.NONE;
         playing = false;
     }
 
@@ -591,29 +582,6 @@ final class ClipEditorImpl implements ClipEditor {
         AcousticSoundInstance i = inst;
         if (i == null) {
             playing = false;
-            seam = Seam.NONE;
-            return;
-        }
-        if (seam == Seam.WAIT_INTRO_END) {
-            PcmAudioStream stream = i.pcmStream();
-            if (stream != null && stream.isEof()) {
-                seamAt = System.nanoTime() / 1_000_000L + PlayMap.seamDelayMillis(sampleRate, channels);
-                seam = Seam.WAIT_DELAY;
-            }
-            return;
-        }
-        if (seam == Seam.WAIT_DELAY) {
-            if (System.nanoTime() / 1_000_000L >= seamAt) {
-                seam = Seam.NONE;
-                long loop = stageLoop;
-                long end = stageEnd;
-                // the intro keeps playing out its queued audio while the loop stream starts
-                if (!launch(loop, end, loop, true, 0)) {
-                    inst = null;
-                    playing = false;
-                    parked = end;
-                }
-            }
             return;
         }
         if (i.isStopped() || i.hasFailed() || !Minecraft.getInstance().getSoundManager().isActive(i)) {

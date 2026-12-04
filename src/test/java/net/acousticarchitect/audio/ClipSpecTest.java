@@ -11,6 +11,9 @@ class ClipSpecTest {
         assertEquals(500, new ClipSpec(500, -1, 100, true, false, 1f, 0).effectiveLoopStart());
         assertEquals(500, new ClipSpec(500, -1, 500, true, false, 1f, 0).effectiveLoopStart());
         assertEquals(900, new ClipSpec(500, -1, 900, true, false, 1f, 0).effectiveLoopStart());
+        // only the explicit opt-in honours a loop start below the start
+        assertEquals(100, new ClipSpec(500, -1, 100, true, false, 1f, 0, true).effectiveLoopStart());
+        assertEquals(500, new ClipSpec(500, -1, -1, true, false, 1f, 0, true).effectiveLoopStart());
     }
 
     @Test

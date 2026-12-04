@@ -43,11 +43,4 @@ class PlayMapTest {
         assertEquals(200, PlayMap.playedFrames(PlayMap.QUEUED_BYTES + 400, 1));
     }
 
-    @Test
-    void seamDelayIsQueuedTimeMinusStartLatency() {
-        long queuedMs = PlayMap.QUEUED_BYTES * 1000L / (44_100L * 2 * 2);
-        assertEquals(queuedMs - PlayMap.START_LATENCY_MS, PlayMap.seamDelayMillis(44_100, 2));
-        // a very fast stream drains the queue quicker than the engine starts a new one: no delay
-        assertEquals(0, PlayMap.seamDelayMillis(1_000_000, 2));
-    }
 }

@@ -60,6 +60,33 @@ class ClippedStreamTest {
         }
     }
 
+    /**
+     * The Studio's loop-seam audition: start 2 s before the end, then wrap to a loop point that lies before that
+     * start, in one stream and frame-exact against the reference decode.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {TestAudio.STEREO_OGG, TestAudio.SWEEP_OGG})
+    void loopBeforeStartWrapsToTheEarlierLoopPoint(String fixture) throws Exception {
+        PcmClip ref = TestAudio.reference(fixture);
+        long end = ref.frames() - 1001;
+        long from = end - 2L * ref.sampleRate() / 3;
+        long loopPoint = 4321;
+        ClipSpec spec = new ClipSpec(from, end, loopPoint, true, false, 1f, 0, true);
+        assertEquals(loopPoint, spec.effectiveLoopStart());
+        long n = (end - from) + 2 * (end - loopPoint) + 333;
+        float[] want = TestAudio.expected(ref, spec, n, false);
+        for (int size : new int[] {7, 1024, 8192}) {
+            try (ClippedVorbisStream s = ClippedVorbisStream.open(TestAudio.direct(fixture), true, spec)) {
+                assertEquals(0.0, TestAudio.maxAbsDiff(want, TestAudio.drain(s, size, n)), 1e-6, fixture + " size " + size);
+            }
+            try (ClippedPcmStream s = ClippedPcmStream.of(ref, spec)) {
+                assertArrayEquals(want, TestAudio.drain(s, size, n));
+            }
+        }
+        // clamping keeps the earlier loop point
+        assertEquals(loopPoint, spec.clampTo(ref.frames()).effectiveLoopStart());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {TestAudio.STEREO_OGG, TestAudio.SWEEP_OGG})
     void oneShotReturnsExactlyEndMinusStartThenZero(String fixture) throws Exception {

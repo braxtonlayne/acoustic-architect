@@ -2,7 +2,7 @@ package net.acousticarchitect.client.studio.impl;
 
 /**
  * Maps how much PCM the sound engine has pulled from a preview stream back to a frame of the source file, including
- * the loop wrap, and times the hand-over of the loop-transition test. Pure arithmetic.
+ * the loop wrap. Pure arithmetic.
  */
 final class PlayMap {
     /**
@@ -10,8 +10,6 @@ final class PlayMap {
      * playhead tracks what is heard instead of what has been decoded.
      */
     static final long QUEUED_BYTES = 3L * 16_384L;
-    /** Time the engine needs to start a new stream after it has been requested. */
-    static final long START_LATENCY_MS = 60L;
 
     private PlayMap() {
     }
@@ -40,15 +38,5 @@ final class PlayMap {
             return end;
         }
         return loop + (played - intro) % body;
-    }
-
-    /**
-     * How long after the intro stream has handed out its last byte the loop stream should be started, so that it
-     * begins when the queued intro audio runs out: the queued time minus the engine's start latency, never negative.
-     */
-    static long seamDelayMillis(int sampleRate, int channels) {
-        long bytesPerSecond = (long) sampleRate * 2L * Math.max(1, channels);
-        long queuedMs = QUEUED_BYTES * 1000L / bytesPerSecond;
-        return Math.max(0L, queuedMs - START_LATENCY_MS);
     }
 }

@@ -14,9 +14,18 @@ package net.acousticarchitect.audio;
  * @param gainLinear     linear gain, finite and {@code >= 0}
  * @param edgeFadeFrames linear fade length in frames: fade-in after {@code startFrame} on the first pass only, and
  *                       fade-out before {@code endFrame} when not looping; {@code 0} disables
+ * @param loopBeforeStart honour a {@code loopStartFrame} below {@code startFrame}: play {@code start -> end} once,
+ *                       then loop {@code loopStart -> end}. Used to audition a loop seam from just before the end
+ *                       without playing the whole intro; stored cues never set it
  */
 public record ClipSpec(long startFrame, long endFrame, long loopStartFrame, boolean loop, boolean downmixToMono,
-                       float gainLinear, int edgeFadeFrames) {
+                       float gainLinear, int edgeFadeFrames, boolean loopBeforeStart) {
+
+    /** A spec with the standard loop rule (a loop start below the start loops the whole clip). */
+    public ClipSpec(long startFrame, long endFrame, long loopStartFrame, boolean loop, boolean downmixToMono,
+                    float gainLinear, int edgeFadeFrames) {
+        this(startFrame, endFrame, loopStartFrame, loop, downmixToMono, gainLinear, edgeFadeFrames, false);
+    }
 
     public ClipSpec {
         if (startFrame < 0) {
@@ -40,8 +49,14 @@ public record ClipSpec(long startFrame, long endFrame, long loopStartFrame, bool
         return new ClipSpec(startFrame, endFrame, startFrame, false, false, 1f, 0);
     }
 
-    /** Where the loop jumps back to: {@code loopStartFrame} if it is at or after the start, else the start. */
+    /**
+     * Where the loop jumps back to: {@code loopStartFrame} if it is at or after the start (or anywhere from 0 with
+     * {@link #loopBeforeStart}), else the start.
+     */
     public long effectiveLoopStart() {
+        if (loopBeforeStart && loopStartFrame >= 0) {
+            return loopStartFrame;
+        }
         return loopStartFrame >= startFrame ? loopStartFrame : startFrame;
     }
 
@@ -52,7 +67,8 @@ public record ClipSpec(long startFrame, long endFrame, long loopStartFrame, bool
 
     /**
      * Returns an equivalent spec whose positions are valid for a file of {@code totalFrames}: start within the file,
-     * a concrete end {@code >= start}, and a loop start inside {@code [start, end)} (the start when it would not be).
+     * a concrete end {@code >= start}, and a loop start before the end (inside {@code [start, end)} unless
+     * {@link #loopBeforeStart}; the start when it would not be valid).
      */
     public ClipSpec clampTo(long totalFrames) {
         long total = Math.max(0, totalFrames);
@@ -62,6 +78,6 @@ public record ClipSpec(long startFrame, long endFrame, long loopStartFrame, bool
         if (ls >= e) {
             ls = s;
         }
-        return new ClipSpec(s, e, ls, loop, downmixToMono, gainLinear, edgeFadeFrames);
+        return new ClipSpec(s, e, ls, loop, downmixToMono, gainLinear, edgeFadeFrames, loopBeforeStart);
     }
 }

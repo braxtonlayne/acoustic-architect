@@ -16,10 +16,17 @@ public final class ClipSpecs {
      * @param loop       true: play the intro then loop {@code loopStart -> end}
      * @param mono       downmix stereo to mono (3D positional playback)
      * @param extraGain  linear gain applied on top of the clip's normalize gain (cue volume above 1, ...)
+     *
+     * <p>A looping range whose loop start lies before its start (only the Studio's "Test Loop Transition" preview
+     * builds one; sanitized cue ranges always have {@code start <= loopStart}) plays {@code start -> end} once and
+     * then loops {@code loopStart -> end} in the same stream, so the seam heard is exactly the cue's seam.
      */
     public static ClipSpec map(ClipRange range, int sampleRate, boolean loop, boolean mono, float extraGain) {
         float gain = Gain.dbToLinear(range.normalizeGainDb()) * extraGain;
-        return new ClipSpec(Math.max(0L, range.startSample()), range.endSample() < 0L ? -1L : range.endSample(),
-                range.effectiveLoopStart(), loop, mono, gain, EdgeFades.msToFrames(range.edgeFadeMs(), sampleRate));
+        long start = Math.max(0L, range.startSample());
+        boolean loopBeforeStart = loop && range.loopStartSample() >= 0L && range.loopStartSample() < start;
+        long loopStart = loopBeforeStart ? range.loopStartSample() : range.effectiveLoopStart();
+        return new ClipSpec(start, range.endSample() < 0L ? -1L : range.endSample(), loopStart, loop, mono, gain,
+                EdgeFades.msToFrames(range.edgeFadeMs(), sampleRate), loopBeforeStart);
     }
 }

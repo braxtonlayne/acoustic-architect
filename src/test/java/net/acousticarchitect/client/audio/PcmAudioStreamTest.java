@@ -178,8 +178,14 @@ class PcmAudioStreamTest {
         assertEquals(0, whole.edgeFadeFrames());
         assertFalse(whole.loop());
 
-        // a loop start before the start means "loop the whole clip": it maps to the start
+        // a looping range whose loop start lies before its start (the Studio's loop-seam audition; sanitized cues never
+        // have one) plays start -> end once and then loops from the earlier loop start
         ClipSpec early = ClipSpecs.map(new ClipRange(500, -1, 100, 0f, 0), 44_100, true, false, 1f);
-        assertEquals(500, early.loopStartFrame());
+        assertTrue(early.loopBeforeStart());
+        assertEquals(100, early.effectiveLoopStart());
+        // a normal cue range keeps the standard rule
+        ClipSpec normal = ClipSpecs.map(new ClipRange(500, -1, 900, 0f, 0), 44_100, true, false, 1f);
+        assertFalse(normal.loopBeforeStart());
+        assertEquals(900, normal.effectiveLoopStart());
     }
 }
