@@ -172,6 +172,43 @@ public final class AATheme {
         rect(g, x + w - 1, y + 1, x + w, y + h - 1, argb);
     }
 
+    /**
+     * A straight line of any slope, {@code width} pixels thick, batched like {@link #rect}. For drawing over 3D
+     * previews (outlines, leader lines); UI chrome should stay on the pixel grid with {@link #rect}.
+     */
+    public static void line(GuiGraphics g, float x1, float y1, float x2, float y2, float width, int argb) {
+        float dx = x2 - x1, dy = y2 - y1;
+        float len = (float) Math.sqrt(dx * dx + dy * dy);
+        if (len < 1.0e-3f || (argb >>> 24) == 0) {
+            return;
+        }
+        float nx = -dy / len * width * 0.5f, ny = dx / len * width * 0.5f;
+        quad2d(g, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x2 - nx, y2 - ny, x2 + nx, y2 + ny, argb);
+    }
+
+    /** A flat-coloured quadrilateral through four points given in either winding, batched like {@link #rect}. */
+    public static void quad2d(GuiGraphics g, float ax, float ay, float bx, float by, float cx, float cy, float dx,
+                              float dy, int argb) {
+        if ((argb >>> 24) == 0) {
+            return;
+        }
+        Matrix4f m = g.pose().last().pose();
+        VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
+        // The GUI render type culls back faces: emit counter-clockwise on screen (y down), as rect() does.
+        float area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) + (cx - ax) * (dy - ay) - (cy - ay) * (dx - ax);
+        if (area < 0f) {
+            vertex(vc, m, ax, ay, argb);
+            vertex(vc, m, bx, by, argb);
+            vertex(vc, m, cx, cy, argb);
+            vertex(vc, m, dx, dy, argb);
+        } else {
+            vertex(vc, m, dx, dy, argb);
+            vertex(vc, m, cx, cy, argb);
+            vertex(vc, m, bx, by, argb);
+            vertex(vc, m, ax, ay, argb);
+        }
+    }
+
     // ---- surfaces ---------------------------------------------------------------------------------------------
 
     /** A panel: flat body, 1-px border, a hairline of light under the top edge and of shade above the bottom. */

@@ -66,6 +66,8 @@ public final class StudioLayout {
     public final Rect masterVolume = new Rect();
     /** The close button, far top right. */
     public final Rect close = new Rect();
+    /** The button that opens the tutorial, left of the master volume. */
+    public final Rect tutorial = new Rect();
     public final Rect browser = new Rect();
     public final Rect waveform = new Rect();
     public final Rect inspector = new Rect();
@@ -92,7 +94,9 @@ public final class StudioLayout {
         close.set(w - MARGIN - AATheme.CTRL_H, cy, AATheme.CTRL_H, AATheme.CTRL_H);
         int volW = clamp(w / 5, 96, 152);
         masterVolume.set(close.x - GAP - volW, cy, volW, AATheme.CTRL_H);
-        title.set(MARGIN + 2, 0, masterVolume.x - GAP * 2 - (MARGIN + 2), headerH);
+        tutorial.set(masterVolume.x - GAP - AATheme.CTRL_H, cy, AATheme.CTRL_H, AATheme.CTRL_H);
+        title.set(MARGIN + 2, 0, tutorial.x - GAP * 2 - (MARGIN + 2), headerH);
+
 
         int top = headerH + GAP, bottom = h - MARGIN;
         int bodyH = bottom - top;

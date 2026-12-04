@@ -35,7 +35,9 @@ import net.acousticarchitect.network.s2c.ChunkAcousticData;
 import net.acousticarchitect.network.s2c.EditResult;
 import net.acousticarchitect.network.s2c.EntityBindingsSync;
 import net.acousticarchitect.network.s2c.LibraryList;
+import net.acousticarchitect.network.s2c.OpenTutorial;
 import net.acousticarchitect.network.s2c.PlayBindingCue;
+
 import net.acousticarchitect.network.s2c.ServerSettings;
 import net.acousticarchitect.network.s2c.StopBindingCue;
 import net.acousticarchitect.network.s2c.UploadStatus;
@@ -138,6 +140,13 @@ class MessageCodecTest {
         assertEquals(settings, roundTrip(settings, ServerSettings::encode, ServerSettings::decode));
         EditResult result = new EditResult(42, false, "error.acoustic_architect.not_owner", List.of("a", "b"));
         assertEquals(result, roundTrip(result, EditResult::encode, EditResult::decode));
+    }
+
+    @Test
+    void openTutorial() {
+        assertEquals(new OpenTutorial("door_binding"),
+                roundTrip(new OpenTutorial("door_binding"), OpenTutorial::encode, OpenTutorial::decode));
+        assertEquals("", roundTrip(new OpenTutorial(""), OpenTutorial::encode, OpenTutorial::decode).chapter());
     }
 
     @Test

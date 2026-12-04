@@ -28,7 +28,9 @@ import net.acousticarchitect.client.studio.AudioImporter;
 import net.acousticarchitect.client.studio.ClipEditor;
 import net.acousticarchitect.client.studio.ClipEditors;
 import net.acousticarchitect.client.studio.StudioException;
+import net.acousticarchitect.client.tutorial.TutorialOpener;
 import net.acousticarchitect.client.ui.AAButton;
+
 import net.acousticarchitect.client.ui.AADropdown;
 import net.acousticarchitect.client.ui.AAIcon;
 import net.acousticarchitect.client.ui.AALabel;
@@ -463,6 +465,8 @@ public final class AcousticStudioScreen extends AAScreen {
     private int deleteArmedUntil = -1;
     private int applySentAt = -1;
     private boolean unsaved;
+    /** The Tutorial button has already warned about unsaved changes once. */
+    private boolean tutorialWarned;
     private double inspectorScroll;
 
     // Drawer.
@@ -580,6 +584,19 @@ public final class AcousticStudioScreen extends AAScreen {
     }
 
     // ---- small helpers ------------------------------------------------------------------------------------------
+
+    /**
+     * The header's Tutorial button. The tutorial takes the Studio's place, so with unsaved changes the first click
+     * only says so and the second one leaves.
+     */
+    private void openTutorial() {
+        if (unsaved && !tutorialWarned) {
+            tutorialWarned = true;
+            AAToast.info(tr("toast.tutorial_unsaved"), tr("toast.tutorial_unsaved.detail"));
+            return;
+        }
+        TutorialOpener.open(null);
+    }
 
     private static MutableComponent tr(String key, Object... args) {
         return Component.translatable(StudioKeys.SCREEN + key, args);
@@ -741,6 +758,8 @@ public final class AcousticStudioScreen extends AAScreen {
             }
         }.tooltip(tip("master_volume")));
         addRenderableWidget(AAButton.icon(layout.close.x, layout.close.y, AAIcon.CLOSE, tr("close"), this::onClose));
+        addRenderableWidget(AAButton.icon(layout.tutorial.x, layout.tutorial.y, AAIcon.INFO, tip("tutorial.open"),
+                this::openTutorial));
 
         buildBrowser(f);
         buildClipper(f);

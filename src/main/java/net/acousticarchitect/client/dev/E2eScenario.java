@@ -28,6 +28,8 @@ import net.acousticarchitect.client.audio.MusicDucker;
 import net.acousticarchitect.client.audio.NowPlaying;
 import net.acousticarchitect.client.screen.AcousticStudioScreen;
 import net.acousticarchitect.client.screen.StudioOpener;
+import net.acousticarchitect.client.tutorial.TutorialScreen;
+
 import net.acousticarchitect.client.studio.AudioImporter;
 import net.acousticarchitect.client.studio.ClipEditor;
 import net.acousticarchitect.client.studio.ClipEditors;
@@ -361,6 +363,7 @@ public final class E2eScenario {
         private final Path out;
         private final CountingSink sink;
         private int logLinesSeen;
+        private java.util.Set<String> only;
 
         // world layout, filled by setUp
         private BlockPos home;
@@ -421,6 +424,7 @@ public final class E2eScenario {
                 step("16 zone pack: export, import at an offset", this::stepPack);
                 step("17 debug HUD lines list the zone", this::stepHud);
                 step("18 custom-audio subtitle text and options", this::stepSubtitles);
+                step("19 tutorial: command, every chapter and step, screenshots", this::stepTutorial);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
             } catch (Throwable t) {
                 LOG.error("E2E: script crashed", t);
@@ -433,7 +437,34 @@ public final class E2eScenario {
 
         // ---- plumbing ---------------------------------------------------------------------------------------------
 
+        /**
+         * Dev aid: when {@code <out>/only.txt} exists, only the steps whose number it lists (one per line, such as
+         * {@code 19}) run; the rest are skipped. For iterating on one screen without the whole scenario.
+         */
+        private java.util.Set<String> onlySteps() {
+            if (only == null) {
+                only = new java.util.HashSet<>();
+                try {
+                    Path file = out.resolve("only.txt");
+                    if (Files.isRegularFile(file)) {
+                        for (String line : Files.readAllLines(file)) {
+                            if (!line.isBlank()) {
+                                only.add(line.trim());
+                            }
+                        }
+                    }
+                } catch (IOException e) {
+                    LOG.warn("E2E: only.txt could not be read", e);
+                }
+            }
+            return only;
+        }
+
         private void step(String name, Step step) {
+            if (!onlySteps().isEmpty() && !onlySteps().contains(name.substring(0, name.indexOf(' ')))) {
+                res.line("---- skipped (only.txt): " + name);
+                return;
+            }
             long t0 = System.nanoTime();
             res.line("---- " + name);
             try {
@@ -2021,6 +2052,73 @@ public final class E2eScenario {
             shot("studio_library");
             onClientRun(() -> mc.setScreen(null));
             checkLogClean("the three Studio screens");
+        }
+
+        // ---- step 19: tutorial --------------------------------------------------------------------------------------------
+
+        private TutorialScreen tutorialScreen() {
+            return mc.screen instanceof TutorialScreen t ? t : null;
+        }
+
+        private void stepTutorial() throws Exception {
+            logLinesSeen = readLog().size();
+            onClientRun(() -> mc.setScreen(null));
+            waitTicks(5);
+            List<String> unknown = runCommand("acousticarchitect tutorial no_such_chapter");
+            check(!unknown.isEmpty() && onClient(() -> mc.screen == null),
+                    "an unknown chapter should fail with a message and open nothing, got " + unknown);
+            info("unknown chapter: " + unknown.get(0));
+
+            runCommand("acoustic tutorial door_binding");
+            waitClient("tutorial screen at door_binding (alias)", 10_000, () -> tutorialScreen() != null);
+            check("door_binding".equals(onClient(() -> tutorialScreen().chapterId())),
+                    "/acoustic tutorial door_binding opened at " + onClient(() -> tutorialScreen().chapterId()));
+            onClientRun(() -> mc.setScreen(null));
+            waitTicks(5);
+
+            runCommand("acousticarchitect tutorial");
+            waitClient("tutorial screen", 10_000, () -> tutorialScreen() != null);
+            int chapters = onClient(() -> tutorialScreen().chapterCount());
+            check(chapters >= 3, "expected at least the three model chapters, loaded " + chapters);
+            int steps = 0;
+            for (int c = 0; c < chapters; c++) {
+                int index = c;
+                onClientRun(() -> tutorialScreen().showChapter(index));
+                String id = onClient(() -> tutorialScreen().chapterId());
+                int count = onClient(() -> tutorialScreen().stepCount());
+                check(count > 0, id + " has no steps");
+                for (int s = 0; s < count; s++) {
+                    int stepIndex = s;
+                    onClientRun(() -> tutorialScreen().showStep(stepIndex));
+                    waitTicks(3);
+                    check(onClient(() -> tutorialScreen() != null && tutorialScreen().stepIndex() == stepIndex),
+                            id + " step " + s + " did not show");
+                    // Let the step play out so the picture shows its visuals in place.
+                    waitTicks(Math.max(10, onClient(() -> tutorialScreen().stepDuration()) - 6));
+
+                    shot("tutorial_" + id + "_" + (s + 1));
+                    steps++;
+                }
+            }
+            List<String> problems = onClient(() -> tutorialScreen().problems());
+            for (String p : problems) {
+                info("problem: " + p);
+            }
+            check(problems.isEmpty(), problems.size() + " tutorial problem(s): unknown ids or files that did not load");
+            info("walked " + chapters + " chapters, " + steps + " steps");
+
+            // Keyboard: Right goes on, Left goes back, Esc closes.
+            onClientRun(() -> {
+                tutorialScreen().showChapter(0);
+                tutorialScreen().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT, 0, 0);
+            });
+            check(onClient(() -> tutorialScreen().stepIndex()) == 1, "Right did not go to step 2");
+            onClientRun(() -> tutorialScreen().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT, 0, 0));
+            check(onClient(() -> tutorialScreen().stepIndex()) == 0, "Left did not go back to step 1");
+            onClientRun(() -> tutorialScreen().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
+            waitTicks(3);
+            check(onClient(() -> mc.screen == null), "Esc did not close the tutorial");
+            checkLogClean("the tutorial");
         }
 
         // ---- step 9: commands ---------------------------------------------------------------------------------------------

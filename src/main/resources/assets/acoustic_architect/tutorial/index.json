@@ -1,0 +1,10 @@
+{
+  "categories": [
+    { "id": "basics", "chapters": ["getting_started"] },
+    { "id": "zones", "chapters": ["box_zone"] },
+    { "id": "sound", "chapters": [] },
+    { "id": "bindings", "chapters": ["door_binding"] },
+    { "id": "studio", "chapters": [] },
+    { "id": "servers", "chapters": [] }
+  ]
+}

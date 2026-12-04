@@ -22,6 +22,7 @@ import net.acousticarchitect.network.s2c.ChunkAcousticData;
 import net.acousticarchitect.network.s2c.EditResult;
 import net.acousticarchitect.network.s2c.EntityBindingsSync;
 import net.acousticarchitect.network.s2c.LibraryList;
+import net.acousticarchitect.network.s2c.OpenTutorial;
 import net.acousticarchitect.network.s2c.PlayBindingCue;
 import net.acousticarchitect.network.s2c.ServerSettings;
 import net.acousticarchitect.network.s2c.StopBindingCue;
@@ -83,7 +84,9 @@ public final class AANetwork {
         c2s(id++, UploadInit.class, UploadInit::encode, UploadInit::decode, UploadInit::handle);
         c2s(id++, UploadChunk.class, UploadChunk::encode, UploadChunk::decode, UploadChunk::handle);
         c2s(id++, RequestAudio.class, RequestAudio::encode, RequestAudio::decode, RequestAudio::handle);
-        c2s(id, RequestLibrary.class, RequestLibrary::encode, RequestLibrary::decode, RequestLibrary::handle);
+        c2s(id++, RequestLibrary.class, RequestLibrary::encode, RequestLibrary::decode, RequestLibrary::handle);
+        // Added after the first release of the list above: new messages go at the end so existing ids never move.
+        s2c(id, OpenTutorial.class, OpenTutorial::encode, OpenTutorial::decode, OpenTutorial::handle);
     }
 
     /** Sends a message to one player without allocating a distributor. */

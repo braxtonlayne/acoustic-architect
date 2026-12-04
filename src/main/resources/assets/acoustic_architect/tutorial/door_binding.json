@@ -1,0 +1,111 @@
+{
+  "id": "door_binding",
+  "icon": "minecraft:oak_door",
+  "scene": {
+    "size": 7,
+    "floor": "minecraft:spruce_planks",
+    "camera": { "yaw": 28, "pitch": 24, "zoom": 1.1 },
+    "fill": [
+      { "from": [0, 1, 2], "to": [6, 3, 2], "block": "minecraft:stone_bricks" }
+    ],
+    "blocks": [
+      { "pos": [2, 1, 2], "block": "minecraft:oak_door", "state": { "half": "lower", "facing": "south" } },
+      { "pos": [2, 2, 2], "block": "minecraft:oak_door", "state": { "half": "upper", "facing": "south" } },
+      { "pos": [5, 1, 2], "block": "minecraft:oak_door", "state": { "half": "lower", "facing": "south" } },
+      { "pos": [5, 2, 2], "block": "minecraft:oak_door", "state": { "half": "upper", "facing": "south" } }
+    ]
+  },
+  "steps": [
+    {
+      "text": "aim",
+      "duration": 90,
+      "actions": [
+        { "type": "item", "at": 5, "point": [2.5, 2.0, 3.6], "item": "acoustic_architect:tuning_baton", "click": "sneak_right" },
+        { "type": "highlight_box", "at": 25, "from": [2, 1, 2], "to": [2, 2, 2], "color": "event" },
+        {
+          "type": "studio", "at": 35, "title": "screen.acoustic_architect.inspector.section.block",
+          "rows": [
+            { "kind": "tab", "label": "screen.acoustic_architect.inspector.tab.block" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.label", "value": "door_label" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "triggers",
+      "duration": 90,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.triggers",
+          "rows": [
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.block_open", "value": "screen.acoustic_architect.tutorial.toggle.on" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.block_close", "value": "screen.acoustic_architect.tutorial.toggle.on" }
+          ],
+          "pointer": 1
+        }
+      ]
+    },
+    {
+      "text": "pick_and_create",
+      "duration": 90,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.browser.tabs",
+          "rows": [
+            { "kind": "tab", "label": "screen.acoustic_architect.browser.vanilla" },
+            { "kind": "list_row", "label": "sound_row" },
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.channel", "value": "screen.acoustic_architect.enum.channel.sfx" },
+            { "kind": "button", "label": "screen.acoustic_architect.inspector.create" }
+          ],
+          "pointer": 3
+        }
+      ]
+    },
+    {
+      "text": "open",
+      "duration": 80,
+      "actions": [
+        { "type": "blockstate", "at": 20, "pos": [2, 1, 2], "state": { "open": "true" } },
+        { "type": "blockstate", "at": 20, "pos": [2, 2, 2], "state": { "open": "true" } },
+        { "type": "sound", "at": 20, "for": 50, "point": [2.5, 2.0, 2.9], "channel": "sfx", "play": "minecraft:block.amethyst_block.chime" },
+        { "type": "callout", "at": 24, "point": [2.5, 3.3, 2.9], "text": "opens", "color": "event" }
+      ]
+    },
+    {
+      "text": "close",
+      "duration": 80,
+      "actions": [
+        { "type": "blockstate", "at": 20, "pos": [2, 1, 2], "state": { "open": "false" } },
+        { "type": "blockstate", "at": 20, "pos": [2, 2, 2], "state": { "open": "false" } },
+        { "type": "sound", "at": 20, "for": 50, "point": [2.5, 2.0, 2.9], "channel": "sfx", "play": "minecraft:block.amethyst_block.chime" },
+        { "type": "callout", "at": 24, "point": [2.5, 3.3, 2.9], "text": "closes", "color": "event" }
+      ]
+    },
+    {
+      "text": "mute",
+      "duration": 90,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.vanilla",
+          "rows": [
+            { "kind": "toggle", "label": "screen.acoustic_architect.inspector.mute_vanilla", "value": "screen.acoustic_architect.tutorial.toggle.on" }
+          ],
+          "pointer": 0
+        },
+        { "type": "highlight_box", "at": 20, "from": [2, 1, 2], "to": [2, 2, 2], "color": "silence" }
+      ]
+    },
+    {
+      "text": "reel",
+      "duration": 140,
+      "actions": [
+        { "type": "item", "at": 5, "for": 55, "point": [2.5, 2.0, 3.6], "item": "acoustic_architect:acoustic_reel", "click": "sneak_right" },
+        { "type": "callout", "at": 20, "for": 40, "point": [2.5, 3.3, 2.9], "text": "copy" },
+        { "type": "item", "at": 70, "point": [5.5, 2.0, 3.6], "item": "acoustic_architect:acoustic_reel", "click": "right" },
+        { "type": "callout", "at": 85, "point": [5.5, 3.3, 2.9], "text": "paste" },
+        { "type": "highlight_box", "at": 85, "from": [5, 1, 2], "to": [5, 2, 2], "color": "event" }
+      ]
+    }
+  ]
+}

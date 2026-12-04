@@ -4,6 +4,9 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import net.acousticarchitect.network.s2c.OpenTutorial;
+import net.acousticarchitect.tutorial.TutorialIndex;
 import net.acousticarchitect.server.pack.PackService;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import com.mojang.brigadier.context.CommandContext;
@@ -55,6 +58,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 /**
+ * {@code /acousticarchitect tutorial [chapter]} (also {@code /acoustic tutorial}) opens the tutorial for any player.
  * {@code /acoustic}: {@code list [radius]}, {@code delete <id>}, {@code quota [player]}, {@code play}, {@code stop},
  * {@code audio list|gc [confirm]} and
  * {@code purge player <player>}. All text is translatable under {@code commands.acoustic_architect.*}.
@@ -75,7 +79,10 @@ public final class AcousticCommand {
     }
 
     static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        // The long name is the one players guess first; it only carries the tutorial.
+        dispatcher.register(Commands.literal("acousticarchitect").then(tutorialNode()));
         dispatcher.register(Commands.literal("acoustic")
+                .then(tutorialNode())
                 .then(Commands.literal("list")
                         .executes(ctx -> list(ctx.getSource(), DEFAULT_RADIUS))
                         .then(Commands.argument("radius", IntegerArgumentType.integer(1, MAX_RADIUS))
@@ -139,6 +146,38 @@ public final class AcousticCommand {
                                                 ctx.getSource().getPlayerOrException(),
                                                 StringArgumentType.getString(ctx, "name"),
                                                 BlockPosArgument.getBlockPos(ctx, "pos")))))));
+    }
+
+    // ---- tutorial ----
+
+    /** Suggests the chapter ids of the tutorial shipped in the mod (prefix-matched). */
+    private static final SuggestionProvider<CommandSourceStack> TUTORIAL_CHAPTERS = (ctx, builder) -> {
+        String typed = builder.getRemaining();
+        for (String id : TutorialIndex.builtinChapterIds()) {
+            if (CommandArgs.matchesPrefix(id, typed)) {
+                builder.suggest(id);
+            }
+        }
+        return builder.buildFuture();
+    };
+
+    /** {@code tutorial [chapter]}: for any player. The server only tells the client to open its screen. */
+    private static LiteralArgumentBuilder<CommandSourceStack> tutorialNode() {
+        return Commands.literal("tutorial")
+                .executes(ctx -> tutorial(ctx.getSource(), ""))
+                .then(Commands.argument("chapter", StringArgumentType.word())
+                        .suggests(TUTORIAL_CHAPTERS)
+                        .executes(ctx -> tutorial(ctx.getSource(), StringArgumentType.getString(ctx, "chapter"))));
+    }
+
+    private static int tutorial(CommandSourceStack source, String chapter) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        if (!chapter.isEmpty() && !TutorialIndex.builtinChapterIds().contains(chapter)) {
+            source.sendFailure(Component.translatable("commands.acoustic_architect.tutorial.unknown", chapter));
+            return 0;
+        }
+        AANetwork.sendTo(player, new OpenTutorial(chapter));
+        return 1;
     }
 
     // ---- play / stop ----
