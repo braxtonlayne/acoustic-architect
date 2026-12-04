@@ -1,0 +1,163 @@
+{
+  "id": "studio_tour",
+  "icon": "minecraft:compass",
+  "scene": {
+    "size": 7,
+    "floor": "minecraft:smooth_stone",
+    "camera": { "yaw": 30, "pitch": 28, "zoom": 1.1 },
+    "blocks": [
+      { "pos": [3, 1, 3], "block": "minecraft:jukebox" }
+    ]
+  },
+  "steps": [
+    {
+      "text": "open",
+      "duration": 110,
+      "actions": [
+        { "type": "item", "at": 5, "point": [3.5, 3.4, 3.5], "item": "acoustic_architect:tuning_baton", "click": "sneak_right" },
+        {
+          "type": "studio", "at": 30, "title": "screen.acoustic_architect.title",
+          "rows": [
+            { "kind": "section", "label": "part_browser" },
+            { "kind": "section", "label": "part_clipper" },
+            { "kind": "section", "label": "part_inspector" },
+            { "kind": "section", "label": "part_drawer" }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "browser",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.browser.tabs",
+          "rows": [
+            { "kind": "tab", "label": "screen.acoustic_architect.browser.vanilla" },
+            { "kind": "field", "label": "screen.acoustic_architect.browser.search.hint", "value": "search_example" },
+            { "kind": "dropdown", "label": "screen.acoustic_architect.browser.category", "value": "screen.acoustic_architect.browser.category.all" },
+            { "kind": "list_row", "label": "sound_row_1" },
+            { "kind": "list_row", "label": "sound_row_2" }
+          ],
+          "pointer": 3
+        }
+      ]
+    },
+    {
+      "text": "clipper",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "button", "label": "screen.acoustic_architect.transport.play" },
+            { "kind": "button", "label": "screen.acoustic_architect.transport.test_loop" },
+            { "kind": "button", "label": "screen.acoustic_architect.transport.stop" },
+            { "kind": "button", "label": "screen.acoustic_architect.transport.normalize" },
+            { "kind": "button", "label": "screen.acoustic_architect.transport.bake" }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "inspector",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.tabs",
+          "rows": [
+            { "kind": "tab", "label": "screen.acoustic_architect.inspector.tab.zone" },
+            { "kind": "section", "label": "screen.acoustic_architect.inspector.section.zone" },
+            { "kind": "section", "label": "screen.acoustic_architect.inspector.section.cue" },
+            { "kind": "section", "label": "screen.acoustic_architect.inspector.section.routing" },
+            { "kind": "section", "label": "screen.acoustic_architect.inspector.section.acoustics" },
+            { "kind": "section", "label": "screen.acoustic_architect.inspector.section.conditions" },
+            { "kind": "section", "label": "screen.acoustic_architect.inspector.section.vanilla" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "apply",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.settings",
+          "rows": [
+            { "kind": "button", "label": "screen.acoustic_architect.inspector.apply" },
+            { "kind": "button", "label": "screen.acoustic_architect.inspector.revert" },
+            { "kind": "button", "label": "screen.acoustic_architect.inspector.delete_zone" }
+          ],
+          "pointer": 0
+        },
+        { "type": "highlight_box", "at": 30, "from": [3, 1, 3], "to": [3, 1, 3], "color": "music", "for": 80 },
+        { "type": "callout", "at": 40, "point": [3.5, 1.6, 3.5], "text": "saved_for_all", "color": "music" }
+      ]
+    },
+    {
+      "text": "drawer",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.drawer.title",
+          "rows": [
+            { "kind": "list_row", "label": "playing_row" },
+            { "kind": "button", "label": "screen.acoustic_architect.drawer.unmute_all" }
+          ],
+          "pointer": 0
+        },
+        { "type": "sound", "at": 30, "for": 80, "point": [3.5, 2.0, 3.5], "channel": "ambient", "play": "minecraft:block.note_block.chime" }
+      ]
+    },
+    {
+      "text": "master",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.master_volume.option",
+          "rows": [
+            { "kind": "slider", "label": "screen.acoustic_architect.master_volume" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "keys_wave",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "list_row", "label": "key_pan" },
+            { "kind": "list_row", "label": "key_zoom" },
+            { "kind": "list_row", "label": "key_wheel" },
+            { "kind": "list_row", "label": "key_home" },
+            { "kind": "list_row", "label": "key_z" },
+            { "kind": "list_row", "label": "key_handles" },
+            { "kind": "list_row", "label": "key_shift" }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "keys_forms",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.settings",
+          "rows": [
+            { "kind": "list_row", "label": "key_number" },
+            { "kind": "list_row", "label": "key_shift_number" },
+            { "kind": "list_row", "label": "key_slider" },
+            { "kind": "list_row", "label": "key_slider_ends" },
+            { "kind": "list_row", "label": "key_lists" },
+            { "kind": "list_row", "label": "key_press" },
+            { "kind": "list_row", "label": "key_close" }
+          ]
+        }
+      ]
+    }
+  ]
+}

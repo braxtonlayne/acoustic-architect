@@ -1,0 +1,158 @@
+{
+  "id": "playback_modes",
+  "icon": "minecraft:repeater",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:grass_block",
+    "camera": { "yaw": 35, "pitch": 28, "zoom": 1.0 },
+    "blocks": [
+      { "pos": [4, 1, 4], "block": "minecraft:jukebox" }
+    ]
+  },
+  "steps": [
+    {
+      "text": "intro",
+      "duration": 100,
+      "actions": [
+        { "type": "highlight_box", "at": 5, "from": [2, 1, 2], "to": [6, 3, 6], "color": "music", "id": "zone", "keep": true },
+        { "type": "callout", "at": 20, "point": [4.5, 1.5, 4.5], "text": "zone_sound", "color": "music" },
+        {
+          "type": "studio", "at": 25, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.one_shot" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.volume" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.pitch" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "loop",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 0, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.loop" }
+          ],
+          "pointer": 0
+        },
+        { "type": "entity", "at": 5, "walk": 60, "entity": "player", "point": [0.6, 1.0, 7.8], "to": [3.5, 1.0, 5.3] },
+        { "type": "sound", "at": 45, "point": [4.5, 2.0, 4.5], "channel": "music", "fade": "in", "play": "minecraft:block.note_block.harp" },
+        { "type": "callout", "at": 75, "point": [4.5, 3.6, 4.5], "text": "keeps_playing", "color": "music" }
+      ]
+    },
+    {
+      "text": "one_shot",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 0, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.one_shot" }
+          ],
+          "pointer": 0
+        },
+        { "type": "entity", "at": 5, "walk": 60, "entity": "player", "point": [0.6, 1.0, 7.8], "to": [3.5, 1.0, 5.3] },
+        { "type": "sound", "at": 45, "for": 35, "point": [4.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.harp" },
+        { "type": "callout", "at": 85, "point": [4.5, 3.6, 4.5], "text": "plays_once", "color": "music" }
+      ]
+    },
+    {
+      "text": "once_session",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 0, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.once_per_player_session" }
+          ],
+          "pointer": 0
+        },
+        { "type": "entity", "at": 5, "walk": 60, "entity": "player", "point": [0.6, 1.0, 7.8], "to": [3.5, 1.0, 5.3] },
+        { "type": "sound", "at": 45, "for": 35, "point": [4.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.bell" },
+        { "type": "callout", "at": 85, "point": [4.5, 3.6, 4.5], "text": "first_visit", "color": "music" }
+      ]
+    },
+    {
+      "text": "come_back",
+      "duration": 110,
+      "actions": [
+        { "type": "entity", "at": 5, "walk": 60, "entity": "player", "point": [0.6, 1.0, 7.8], "to": [3.5, 1.0, 5.3] },
+        { "type": "callout", "at": 55, "point": [4.5, 3.6, 4.5], "text": "silent", "color": "silence" }
+      ]
+    },
+    {
+      "text": "shuffle",
+      "duration": 130,
+      "actions": [
+        {
+          "type": "studio", "at": 0, "title": "screen.acoustic_architect.playlist.clip",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.shuffle_playlist" },
+            { "kind": "list_row", "label": "clip_1" },
+            { "kind": "list_row", "label": "clip_2" },
+            { "kind": "list_row", "label": "clip_3" }
+          ],
+          "pointer": 1
+        },
+        { "type": "sound", "at": 10, "for": 30, "point": [4.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.bell" },
+        { "type": "sound", "at": 50, "for": 30, "point": [4.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.harp" },
+        { "type": "sound", "at": 90, "for": 30, "point": [4.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.bass" },
+        { "type": "callout", "at": 60, "point": [4.5, 3.6, 4.5], "text": "random_order", "color": "music" }
+      ]
+    },
+    {
+      "text": "gaps",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.min_gap", "value": "gap_min_value" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.max_gap", "value": "gap_max_value" }
+          ],
+          "pointer": 0
+        },
+        { "type": "sound", "at": 5, "for": 25, "point": [4.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.bell" },
+        { "type": "callout", "at": 45, "point": [4.5, 3.6, 4.5], "text": "silence_between", "color": "silence" },
+        { "type": "sound", "at": 85, "for": 25, "point": [4.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.harp" }
+      ]
+    },
+    {
+      "text": "volume_pitch",
+      "duration": 100,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.volume" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.pitch" }
+          ],
+          "pointer": 0
+        },
+        { "type": "sound", "at": 10, "for": 30, "point": [4.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.harp" },
+        { "type": "sound", "at": 55, "for": 30, "point": [4.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.pling" }
+      ]
+    },
+    {
+      "text": "jitter",
+      "duration": 100,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.volume_jitter" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.pitch_jitter" }
+          ],
+          "pointer": 0
+        },
+        { "type": "sound", "at": 10, "for": 20, "point": [3.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.harp" },
+        { "type": "sound", "at": 40, "for": 20, "point": [4.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.harp" },
+        { "type": "sound", "at": 70, "for": 20, "point": [5.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.harp" },
+        { "type": "callout", "at": 40, "point": [4.5, 3.6, 4.5], "text": "never_same", "color": "music" }
+      ]
+    }
+  ]
+}
