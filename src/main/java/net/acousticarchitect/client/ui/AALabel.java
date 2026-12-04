@@ -13,10 +13,11 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Static text as a widget, so it can live in an {@link AAScrollPane} and scroll with the controls it captions.
  * {@link Kind#SECTION} is a small muted heading followed by a hairline to the right edge; {@link Kind#BODY} is
- * plain dimmed text; {@link Kind#VALUE} is bright text for read-only values. It takes no clicks and no focus.
+ * plain dimmed text; {@link Kind#VALUE} is bright text for read-only values; {@link Kind#WARN} is a warning icon
+ * followed by amber text, for a problem with the values around it. It takes no clicks and no focus.
  */
 public class AALabel extends AbstractWidget {
-    public enum Kind { SECTION, BODY, VALUE }
+    public enum Kind { SECTION, BODY, VALUE, WARN }
 
     private final Kind kind;
     private String text = "";
@@ -49,7 +50,8 @@ public class AALabel extends AbstractWidget {
         Font font = Minecraft.getInstance().font;
         if (dirty) {
             String raw = getMessage().getString();
-            text = AATheme.fit(font, kind == Kind.SECTION ? raw.toUpperCase(java.util.Locale.ROOT) : raw, width);
+            text = AATheme.fit(font, kind == Kind.SECTION ? raw.toUpperCase(java.util.Locale.ROOT) : raw,
+                    kind == Kind.WARN ? width - AAIcon.SIZE - 4 : width);
             textWidth = font.width(text);
             dirty = false;
         }
@@ -57,6 +59,9 @@ public class AALabel extends AbstractWidget {
         if (kind == Kind.SECTION) {
             AATheme.rect(g, x + textWidth + 5, y + 6, x + width, y + 7, AATheme.BORDER);
             AATheme.text(g, font, text, x, y + 3, AATheme.TEXT_MUTED);
+        } else if (kind == Kind.WARN) {
+            AAIcon.WARNING.draw(g, x, y + (height - AAIcon.SIZE) / 2, AATheme.WARN);
+            AATheme.text(g, font, text, x + AAIcon.SIZE + 4, y + AATheme.TEXT_DY, AATheme.WARN);
         } else {
             AATheme.text(g, font, text, x, y + AATheme.TEXT_DY, kind == Kind.VALUE ? AATheme.TEXT : AATheme.TEXT_DIM);
         }

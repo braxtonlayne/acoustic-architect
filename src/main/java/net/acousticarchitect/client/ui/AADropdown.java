@@ -25,6 +25,9 @@ public class AADropdown<T> extends AbstractWidget {
 
     private final List<T> options;
     private final String[] names;
+    /** A short secondary note per option, drawn muted at the right of its row; null when the options have none. */
+    @Nullable
+    private String[] tags;
     private final Consumer<T> onSelect;
     private final boolean showLabel;
     private int selected;
@@ -34,7 +37,8 @@ public class AADropdown<T> extends AbstractWidget {
 
     private String label = "";
     private String valueLabel = "";
-    private int valueWidth;
+    private String valueTag = "";
+    private int valueWidth, valueTagWidth;
     private boolean textDirty = true;
     private final Popup popup = new Popup();
 
@@ -85,6 +89,20 @@ public class AADropdown<T> extends AbstractWidget {
 
     public AADropdown<T> tooltip(@Nullable Component text) {
         tooltip = text == null ? null : AATooltip.of(text);
+        return this;
+    }
+
+    /**
+     * Gives every option a short secondary tag (an empty component for none), drawn muted at the right edge of its
+     * row in the list and, for a dropdown without a caption, beside the chosen value.
+     */
+    public AADropdown<T> tags(Function<T, Component> tagOf) {
+        String[] made = new String[names.length];
+        for (int i = 0; i < made.length; i++) {
+            made[i] = tagOf.apply(options.get(i)).getString();
+        }
+        tags = made;
+        textDirty = true;
         return this;
     }
 
@@ -146,7 +164,13 @@ public class AADropdown<T> extends AbstractWidget {
                 valueWidth = font.width(valueLabel);
                 label = AATheme.fit(font, getMessage().getString(), room - valueWidth - 6);
             } else {
-                valueLabel = AATheme.fit(font, name, room);
+                // The tag is dropped before the name is squeezed to less than half of the room.
+                String tag = tags == null ? "" : tags[selected];
+                int tagWidth = font.width(tag);
+                boolean tagFits = tagWidth > 0 && tagWidth + 6 <= room / 2;
+                valueTag = tagFits ? tag : "";
+                valueTagWidth = tagFits ? tagWidth : 0;
+                valueLabel = AATheme.fit(font, name, room - (tagFits ? tagWidth + 6 : 0));
                 valueWidth = font.width(valueLabel);
                 label = "";
             }
@@ -161,6 +185,10 @@ public class AADropdown<T> extends AbstractWidget {
         } else {
             AATheme.text(g, font, valueLabel, x + 5, y + AATheme.TEXT_DY, active ? AATheme.TEXT
                     : AATheme.TEXT_DISABLED);
+            if (valueTagWidth > 0) {
+                AATheme.text(g, font, valueTag, chevronX - 4 - valueTagWidth, y + AATheme.TEXT_DY,
+                        active ? AATheme.TEXT_MUTED : AATheme.TEXT_DISABLED);
+            }
         }
         AAIcon.CHEVRON_DOWN.draw(g, chevronX, y + (h - AAIcon.SIZE) / 2, !active ? AATheme.TEXT_DISABLED
                 : open ? AATheme.ACCENT_HOVER : hot ? AATheme.TEXT : AATheme.TEXT_DIM);
@@ -244,8 +272,9 @@ public class AADropdown<T> extends AbstractWidget {
         void prepare(Screen host) {
             Font font = Minecraft.getInstance().font;
             int widest = 0;
-            for (String name : names) {
-                widest = Math.max(widest, font.width(name));
+            for (int i = 0; i < names.length; i++) {
+                int tagWidth = tags == null ? 0 : font.width(tags[i]);
+                widest = Math.max(widest, font.width(names[i]) + (tagWidth > 0 ? tagWidth + 8 : 0));
             }
             rows = Math.min(MAX_ROWS, names.length);
             pw = Math.max(width, widest + 10 + AAIcon.SIZE + 6 + (names.length > rows ? AATheme.SCROLLBAR_W + 2 : 0));
@@ -301,6 +330,10 @@ public class AADropdown<T> extends AbstractWidget {
                 }
                 AATheme.text(g, font, names[index], px + 4 + AAIcon.SIZE + 4, ry + 3,
                         current || index == highlight ? AATheme.TEXT : AATheme.TEXT_DIM);
+                if (tags != null && !tags[index].isEmpty()) {
+                    AATheme.text(g, font, tags[index], px + 1 + rowW - 5 - font.width(tags[index]), ry + 3,
+                            AATheme.TEXT_MUTED);
+                }
             }
             if (bar) {
                 int track = ph - 2;
