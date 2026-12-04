@@ -57,7 +57,7 @@ warnings from our code and no stubbed methods, TODOs or placeholder logic.
 - `audio.*` — pure PCM/Ogg code over `ByteBuffer`/`ShortBuffer`/`float[]` + `STBVorbis`: `PcmSource`,
   `ClippedVorbisStream`, `ClippedWavStream`, `PcmLimiter`, `Downmix`, `PeakExtractor`, `WavReader`,
   `OggPageSlicer`, `EdgeFades`. No Minecraft client classes, so it is all unit-testable.
-- `storage.*` — pure: `Sha256`, `OggValidator`, `WavValidator`, `ChunkedUploadAssembler`, `QuotaLedger`,
+- `storage.*` — pure: `Sha256`, `OggValidator`, `WavValidator`, `ChunkedTransferAssembler` (uploads and downloads), `TokenBucket`, `QuotaLedger`,
   `AudioFileStore` (server disk), `ClientAudioCache` (LRU). Uses `java.nio.file` only.
 - `server.*` — `AcousticSavedData`, `ZoneService` (validation/permissions/claims), `AAConfig`, `AcousticCommand`,
   upload/download session handling, event hooks (redstone, block use, entity aggro/death).
