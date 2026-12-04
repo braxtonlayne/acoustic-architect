@@ -35,6 +35,10 @@ legacyForge {
             if (project.hasProperty('uiShots')) {
                 systemProperty 'acoustic_architect.uiShots', project.property('uiShots').toString()
             }
+            // Dev only: `-PaudioSmoke=true` runs net.acousticarchitect.client.audio.AudioSmoke on the title screen, then quits.
+            if (project.hasProperty('audioSmoke')) {
+                systemProperty 'acoustic_architect.audioSmoke', 'true'
+            }
         }
         server {
             server()

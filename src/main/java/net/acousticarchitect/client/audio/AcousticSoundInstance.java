@@ -1,0 +1,313 @@
+package net.acousticarchitect.client.audio;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+import javax.annotation.Nullable;
+import javax.sound.sampled.AudioFormat;
+import net.acousticarchitect.AcousticArchitect;
+import net.acousticarchitect.audio.AudioFormatException;
+import net.acousticarchitect.audio.PcmSource;
+import net.acousticarchitect.core.CoreCodec;
+import net.acousticarchitect.core.cue.CueClip;
+import net.acousticarchitect.core.zone.SpatialMode;
+import net.acousticarchitect.mixin.client.SoundEngineAccessor;
+import net.acousticarchitect.mixin.client.SoundManagerAccessor;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
+import net.minecraft.client.resources.sounds.Sound;
+import net.minecraft.client.sounds.AudioStream;
+import net.minecraft.client.sounds.ChannelAccess;
+import net.minecraft.client.sounds.SoundBufferLibrary;
+import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.client.sounds.WeighedSoundEvents;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.util.valueproviders.ConstantFloat;
+import net.minecraft.world.entity.Entity;
+
+/**
+ * One playing sound of the mod, driven by Minecraft's own sound engine: the engine owns the OpenAL source, the volume
+ * sliders, pause, pitch, 3D position and attenuation, and asks {@link #getStream} for the PCM, which comes from our
+ * clip engine ({@link PcmAudioStream}) instead of a sounds.json entry. The {@link Sound} handed to the engine is built
+ * here (stream = true, attenuation distance from the cue), so no resource-pack entry is needed.
+ *
+ * <p>Gain: the cue volume above 1 is applied to the PCM before the limiter ({@code pcmGain}); everything else
+ * (fade envelope, master volume, occlusion duck, cue volume up to 1) is the instance volume, which the engine reads
+ * every tick. UI_2D cues are relative to the listener with no attenuation; POSITIONAL_3D cues sit at a world position
+ * (or follow an entity) with linear attenuation over the cue's distance and are mono so OpenAL can pan them.
+ */
+public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
+    /** Location used for all our instances (shows in debug output). */
+    public static final ResourceLocation LOCATION = CoreCodec.parseId("acoustic_architect:stream");
+    private static final SoundEvent EVENT = SoundEvent.createVariableRangeEvent(LOCATION);
+    private static final WeighedSoundEvents WEIGHED = new WeighedSoundEvents(LOCATION, null);
+    private static final float OCCLUSION_STEP = 0.1f;
+    private static final float OCCLUSION_APPLY_DELTA = 0.02f;
+    private static volatile float masterVolume = 1f;
+
+    private final CueSource src;
+    private final CueClip clip;
+    private final AudioResolver.Located located;
+    private final int soundId;
+    private final boolean loop;
+    private final boolean mono;
+    private final float pcmGain;
+    private final Sound streamSound;
+    private final FadeEnvelope envelope = new FadeEnvelope();
+    private final int followEntity;
+    private final boolean occlusionEnabled;
+    private float sourceGain;
+    private float occlusionTarget;
+    private float occlusionCurrent;
+    private float occlusionApplied;
+    private volatile float occlusionPending;
+    private final Consumer<com.mojang.blaze3d.audio.Channel> occlusionTask =
+            channel -> OcclusionFilter.apply(channel, this, occlusionPending);
+    private volatile PcmAudioStream stream;
+    private volatile boolean failed;
+    /** EFX filter object of this instance; touched on the sound thread only. */
+    int alFilter;
+
+    /**
+     * @param requestedVolume the volume wanted, {@code 0..2}; the part above 1 is applied to the PCM
+     * @param maxVolume       the largest volume this instance may be asked for later (analog updates): sets the PCM gain
+     */
+    public AcousticSoundInstance(CueSource src, int soundId, CueClip clip, AudioResolver.Located located,
+                                 SoundSource category, double x, double y, double z, int entityId, boolean loop,
+                                 float requestedVolume, float maxVolume, float pitch, int fadeInTicks) {
+        super(EVENT, category, RandomSource.create());
+        this.src = src;
+        this.soundId = soundId;
+        this.clip = clip;
+        this.located = located;
+        this.loop = loop;
+        this.mono = src.spatialMode() == SpatialMode.POSITIONAL_3D;
+        this.pcmGain = VolumeSplit.pcmGain(maxVolume);
+        this.followEntity = entityId;
+        this.occlusionEnabled = src.occlusion() && mono;
+        this.pitch = pitch;
+        this.looping = false;
+        if (mono) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.attenuation = Attenuation.LINEAR;
+            this.relative = false;
+        } else {
+            this.x = 0;
+            this.y = 0;
+            this.z = 0;
+            this.attenuation = Attenuation.NONE;
+            this.relative = true;
+        }
+        int distance = Math.max(1, Math.round(src.attenuationDistance()));
+        this.streamSound = new Sound(LOCATION.toString(), ConstantFloat.of(1f), ConstantFloat.of(1f), 1, Sound.Type.FILE, true,
+                false, distance);
+        this.sound = streamSound;
+        this.sourceGain = Math.min(1f, Math.max(0f, requestedVolume) / pcmGain);
+        this.envelope.start(fadeInTicks);
+        refreshVolume();
+    }
+
+    /** Master volume of the mod (config), applied to every instance. */
+    public static void setMasterVolume(float v) {
+        masterVolume = v;
+    }
+
+    // ---------------------------------------------------------------------------------------------- engine hooks
+
+    @Nullable
+    @Override
+    public WeighedSoundEvents resolve(SoundManager manager) {
+        this.sound = streamSound;
+        return WEIGHED;
+    }
+
+    @Override
+    public boolean canStartSilent() {
+        return true; // a fade-in starts at volume 0; the engine would skip a silent sound otherwise
+    }
+
+    @Override
+    public float getVolume() {
+        return volume;
+    }
+
+    @Override
+    public float getPitch() {
+        return pitch;
+    }
+
+    @Override
+    public CompletableFuture<AudioStream> getStream(SoundBufferLibrary soundBuffers, Sound ignored, boolean looping) {
+        return CompletableFuture.supplyAsync(this::openStream, Util.backgroundExecutor());
+    }
+
+    private AudioStream openStream() {
+        try {
+            PcmSource source = AudioResolver.open(located, Minecraft.getInstance().getResourceManager(), clip.range(),
+                    loop, mono, pcmGain);
+            PcmAudioStream s = new PcmAudioStream(source);
+            s.setOnClose(() -> OcclusionFilter.release(this));
+            stream = s;
+            return s;
+        } catch (IOException | AudioFormatException | RuntimeException e) {
+            failed = true;
+            AcousticArchitect.LOG.warn("Could not play {} for '{}': {}", located, src.label(), e.toString());
+            return EmptyStream.INSTANCE;
+        }
+    }
+
+    @Override
+    public void tick() {
+        envelope.tick();
+        if (followEntity >= 0) {
+            followEntity();
+        }
+        if (occlusionEnabled) {
+            updateOcclusion();
+        }
+        refreshVolume();
+        if (envelope.isFinished() || failed) {
+            stop();
+        }
+    }
+
+    private void followEntity() {
+        ClientLevel level = Minecraft.getInstance().level;
+        Entity e = level == null ? null : level.getEntity(followEntity);
+        if (e == null || e.isRemoved()) {
+            envelope.beginFadeOut(10);
+            return;
+        }
+        this.x = e.getX();
+        this.y = e.getY(0.5);
+        this.z = e.getZ();
+    }
+
+    private void updateOcclusion() {
+        occlusionCurrent = OcclusionRay.approach(occlusionCurrent, occlusionTarget, OCCLUSION_STEP);
+        boolean settled = occlusionCurrent == occlusionTarget && occlusionApplied != occlusionCurrent;
+        if (settled || Math.abs(occlusionCurrent - occlusionApplied) >= OCCLUSION_APPLY_DELTA) {
+            occlusionApplied = occlusionCurrent;
+            occlusionPending = occlusionApplied;
+            SoundManager manager = Minecraft.getInstance().getSoundManager();
+            ChannelAccess.ChannelHandle handle = ((SoundEngineAccessor) ((SoundManagerAccessor) manager)
+                    .acoustic_architect$getSoundEngine()).acoustic_architect$getInstanceToChannel().get(this);
+            if (handle != null) {
+                handle.execute(occlusionTask);
+            }
+        }
+    }
+
+    private void refreshVolume() {
+        float v = envelope.gain() * sourceGain * masterVolume * OcclusionRay.gainFactor(occlusionCurrent);
+        this.volume = Mth.clamp(v, 0f, 1f);
+    }
+
+    // ---------------------------------------------------------------------------------------------- control
+
+    /** Fades out over {@code ticks} and then stops. */
+    public void beginStop(int ticks) {
+        envelope.beginFadeOut(ticks);
+        refreshVolume();
+    }
+
+    /** Stops immediately (the engine removes it on its next tick). */
+    public void stopNow() {
+        envelope.beginFadeOut(0);
+        refreshVolume();
+        stop();
+    }
+
+    /** Analog trigger update: sets the pitch and the requested volume of a playing sound (NaN keeps the current value). */
+    public void update(float newPitch, float requestedVolume) {
+        if (!Float.isNaN(newPitch)) {
+            this.pitch = newPitch;
+        }
+        if (!Float.isNaN(requestedVolume)) {
+            this.sourceGain = Math.min(1f, Math.max(0f, requestedVolume) / pcmGain);
+        }
+        refreshVolume();
+    }
+
+    /** Target occlusion amount in {@code [0, 1]} (set every 4 ticks by the mixer); smoothed over the next ticks. */
+    public void setOcclusionTarget(float amount) {
+        occlusionTarget = amount;
+    }
+
+    // ---------------------------------------------------------------------------------------------- queries
+
+    public CueSource source() {
+        return src;
+    }
+
+    public int soundId() {
+        return soundId;
+    }
+
+    public CueClip clip() {
+        return clip;
+    }
+
+    public boolean isOcclusionEnabled() {
+        return occlusionEnabled;
+    }
+
+    public float occlusionAmount() {
+        return occlusionCurrent;
+    }
+
+    public boolean isMono() {
+        return mono;
+    }
+
+    /** True once the audio could not be opened. */
+    public boolean hasFailed() {
+        return failed;
+    }
+
+    /** The PCM stream once the worker has opened it, else null. */
+    @Nullable
+    public PcmAudioStream pcmStream() {
+        return stream;
+    }
+
+    /** True while a fade-out has been requested (or finished). */
+    public boolean isFadingOut() {
+        return envelope.isFadingOut();
+    }
+
+    /** Result text of the last EFX filter operation (dev diagnostics). */
+    public static String occlusionFilterStatus() {
+        return OcclusionFilter.lastResult();
+    }
+
+    private static final class EmptyStream implements AudioStream {
+        static final EmptyStream INSTANCE = new EmptyStream();
+        private static final AudioFormat FORMAT = new AudioFormat(8000f, 16, 1, true, false);
+
+        @Override
+        public AudioFormat getFormat() {
+            return FORMAT;
+        }
+
+        @Nullable
+        @Override
+        public ByteBuffer read(int size) {
+            return null;
+        }
+
+        @Override
+        public void close() {
+            // nothing to release
+        }
+    }
+}
