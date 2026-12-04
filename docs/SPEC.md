@@ -1,0 +1,125 @@
+# Acoustic Architect — Specification (from the user, 2026-12-04)
+
+> Target is **Minecraft 1.20.1 Forge**. Where this spec names NeoForge-only APIs (`CustomPacketPayload`,
+> `StreamCodec`, DataComponents, NeoForge events), use the Forge 1.20.1 equivalents listed in `CLAUDE.md`.
+> Audio format decisions (Bake Trim without re-encode, WAV stored as PCM) are also in `CLAUDE.md`.
+
+## 1. Core Architectural Constraints
+1. **Zero Idle Server Tick Cost:** No ticking `BlockEntity` for zones or block triggers. All zones and block/entity
+   hooks live in chunk-indexed `SavedData` on the server, backed by a fast spatial lookup (chunk-bucketed spatial
+   hash), synced to clients on chunk load and delta-updated on edit.
+2. **Zero External Native Binaries for Playback:** Use LWJGL's bundled `STBVorbis` and `AL11` for sample-accurate
+   seeking, custom loop points, waveform peak extraction and OpenAL buffer/stream management. Pure-Java decoders may
+   be used only on the client import pipeline. Accept `.ogg` + `.wav`.
+3. **Hard Audio Safety:** Every custom or pitched/amplified sound passes a client-side amplitude clamp/limiter
+   (peak ≤ -0.5 dBFS) before OpenAL gain, preventing "+30 dB earrape" exploits in multiplayer.
+
+## 2. Survival Items, Recipes & In-World Rendering
+### 2.1 Items & Crafting
+- **Tuning Baton** (`acoustic_architect:tuning_baton`). Shaped diagonal recipe: stick (bottom-left), note block
+  (center), amethyst shard (top-right).
+  - Left-click block: set PosA of the selection (cancel block breaking while held).
+  - Right-click block: set PosB, or select an existing zone intersecting the clicked block.
+  - Shift + right-click block: bind/edit a **Block Trigger** at that pos (doors, trapdoors, fence gates, chests,
+    barrels, buttons, levers, pressure plates, note blocks, sculk sensors, any redstone-receiving block).
+  - Shift + right-click LivingEntity: bind/edit an **Entity Trigger** tracked by UUID (or custom name/type rule).
+  - Shift + right-click air: open the **Acoustic Architect Studio GUI** (creates a zone from PosA/PosB if selected,
+    otherwise opens the library / currently active zone editor).
+- **Acoustic Reel** (`acoustic_architect:acoustic_reel`). Recipe: 1 honeycomb + 2 paper.
+  - Shift + right-click a configured block/zone: copy its `SoundProfile` (clip, pitch, volume, fade, conditions,
+    muteVanilla) into the item. Right-click targets to paste in bulk. Tooltip shows stored cue name and trigger mode.
+
+### 2.2 Client World Overlay (Baton or Reel held)
+- Translucent depth-tested wireframe + lightly shaded faces around zones within 64 blocks:
+  cyan/blue = MUSIC/AMBIENT; amber/gold = conditional or event-driven; crimson = vanilla-mute/silence;
+  green pulse = current PosA–PosB selection preview.
+- Small billboarded icon + cue label above hooked BlockPos targets within 24 blocks.
+
+## 3. Spatial Zones, Shapes & Trigger Engine
+### 3.1 Data Schema (`AcousticZone` & `AcousticBinding`), NBT + ByteBuf
+- `UUID id`, `UUID ownerUuid`, `String ownerName`, `String label`
+- Geometry `ZoneShape`: `AABB(BlockPos min, BlockPos max)`; `SPHERE(Vec3 center, float radius)`;
+  `CYLINDER(Vec3 center, float radius, float minY, float maxY)`; `FLOOD_ROOM(BlockPos origin, int maxBlocks)` — BFS
+  bounded by solid/closed blocks, capped at 4096, cached as a compressed BitSet relative to bounds so sound stays
+  inside irregular rooms/caves.
+- Routing: `Channel` MUSIC|AMBIENT|SFX; `int priority` 0–100; `int fadeInMs`, `fadeOutMs` 0–15000;
+  `boolean suppressVanillaMusic` (auto-true on MUSIC unless toggled off); `boolean muteVanillaSound`;
+  `SpatialMode` UI_2D | POSITIONAL_3D (OpenAL distance rolloff + optional raycast occlusion low-pass/gain ducking);
+  `float attenuationDistance` 4–128.
+
+### 3.2 Trigger Matrix & Conditions
+1. Zone presence (ON_ENTER, ON_EXIT, WHILE_INSIDE): client-side against the camera position every 2 ticks using the
+   local chunk spatial cache.
+2. Block state (BLOCK_OPEN, BLOCK_CLOSE, BLOCK_INTERACT, BLOCK_STEP): doors, trapdoors, fence gates, buttons,
+   levers, pressure plates, chests/barrels change state or are used.
+3. Redstone edge (REDSTONE_RISING, REDSTONE_FALLING, REDSTONE_ANALOG): hook `neighborChanged` with an O(1) per-chunk
+   lookup (chunks without bindings early-return). ANALOG optionally maps power 1–15 linearly to pitch or volume.
+4. Entity lifecycle (ENTITY_AGGRO, ENTITY_HURT, ENTITY_DEATH, ENTITY_PROXIMITY): boss music when a hooked mob targets
+   a player or enters combat radius, then a victory/death sting on `LivingDeathEvent`.
+5. Environmental conditions (AND-combined, on any trigger): time of day (ANY, DAY, NIGHT, DAWN_DUSK); weather (ANY,
+   CLEAR, RAIN, THUNDER); max sky/block light at player (0–15); dimension / Y-level.
+
+### 3.3 Playback Modifiers (`SoundCueProfile`)
+- `PlaybackMode`: LOOP, ONE_SHOT, ONCE_PER_PLAYER_SESSION, SHUFFLE_PLAYLIST (list of clips, gap `minGapTicks`–`maxGapTicks`).
+- `volume` 0–2 (still limited), `basePitch` 0.5–2, `pitchVariance` 0–0.25, `volumeVariance` 0–0.25, `cooldownTicks`.
+
+## 4. Audio Engine, Clipping & Custom Upload Pipeline
+### 4.1 `AudioSourceRef`
+1. `VANILLA_REGISTRY(ResourceLocation)` — works with uploads off; resolves the `.ogg` from the ResourceManager so
+   vanilla sounds and discs also get waveform display, clipping, loop points and pitch.
+2. `CUSTOM_HASH(sha256, displayName, sampleRate, channels, totalSamples)` — content-addressed custom file.
+
+### 4.2 `ClippedVorbisStream`
+- Cue defines `startSample`, `endSample` (-1 = EOF), `loopStartSample` (intro `start→loopStart`, then gapless
+  `loopStart→end` loop).
+- Open via `stb_vorbis_open_memory` (small clips < 5 s cached) or stream larger files in 16–64 KB PCM chunks.
+- Seek on init with `stb_vorbis_seek_frame`. Track `currentSample`; at `endSample`, LOOP seeks to
+  `loopStartSample >= startSample ? loopStartSample : startSample` inside the same buffer fill (zero gap); ONE_SHOT
+  signals EOF.
+- POSITIONAL_3D + stereo source → downmix `(L+R)*0.5` to mono on the fly.
+
+### 4.3 Custom Import, Trim Baking & Network Sync (when `allowCustomUploads = true`)
+1. Import: drag-and-drop (`Screen#onFilesDrop`) and TinyFD open dialog run off the render thread. `.ogg`/`.wav`;
+   reject others with a clear toast.
+2. Virtual Cue (full file uploaded once, SHA-256 deduplicated, trims in metadata) vs Bake Trim (only the slice,
+   optional -1 dBFS normalize + 5 ms micro-fades at cut boundaries).
+3. Chunked protocol: `C2S_UploadInit(sha256, byteSize, metadata)` → server checks config, permission level, quota,
+   max size, existing file → `S2C_UploadStatus(NEED_CHUNKS | ALREADY_EXISTS | REJECTED(reason))`.
+   `C2S_UploadChunk(sha256, chunkIndex, bytes)` 32 KB chunks, rate-limited per player. Server verifies final SHA-256
+   and header (`OggS` + stb_vorbis header parse; RIFF/WAVE for wav) before committing to disk.
+   Lazy client sync: within `syncPreloadRadius` (96) of a zone with an unknown hash, client sends
+   `C2S_RequestAudio(sha256)`; cache to `.minecraft/cache/acoustic_architect/` with LRU (`maxClientCacheMB = 512`).
+
+## 5. Vanilla Sound & Music Interception (Mixins)
+1. `MusicManager`: while any MUSIC zone with `suppressVanillaMusic` is active, ramp the vanilla music gain down over
+   40 ticks and block new vanilla music until all MUSIC zones fade out.
+2. `SoundEngine#play(SoundInstance)`: per-chunk `Long2ObjectOpenHashMap` of muted BlockPos (keyed `asLong`); cancel a
+   vanilla sound within 1.25 blocks of a muted pos, or inside a Silence Zone matching its `SoundSource`.
+
+## 6. In-Game Studio & Waveform Clipper GUI (`AcousticStudioScreen`, dark theme)
+1. Source browser (left): tabs Vanilla Sounds (live search over `SOUND_EVENT` registry, category filter, 1-click
+   preview) | Server Custom Library | Import File (greyed with tooltip if uploads disabled).
+2. Waveform clipper (top/center): async min/max peaks (256–512 buckets); wheel zoom & pan; playhead scrubber with
+   `MM:SS.mmm` + sample readout; draggable green Start, yellow Loop, red End handles; transport: Play Selection,
+   Test Loop Transition (jump to 2 s before End), Stop, Normalize, Bake Slice.
+3. Trigger & zone inspector: context tabs for Zone / Block Binding / Entity Binding; shape, priority, channel, fades,
+   spatial mode + rolloff, pitch/volume + jitter, conditions, Mute Vanilla Sound.
+4. Diagnostics & anti-grief drawer: "Now Playing Custom Audio" (zone, owner, distance) with [Mute This Creator] /
+   [Mute Zone] client blocklist buttons. An "Acoustic Architect" master volume slider in Sound Options (or at the top
+   right of the Studio and Pause screen).
+
+## 7. Permissions, Claims & Config
+- Server config: `allowCustomUploads` (false), `uploadPermissionLevel` 0–4 (0), `maxSingleFileBytes` (8 388 608),
+  `maxStorageQuotaPerPlayerBytes` (52 428 800), `maxZoneVolumeBlocks` (65 536; OP ≥ 2 bypasses), `maxZonesPerChunk` (16).
+- Before create/edit/delete: `Level#mayInteract(player, pos)` + standard Forge interaction/modification event checks
+  so FTB Chunks, Flan, Open Parties & Claims block edits in others' claims. Only the owner or OP ≥ 2 may edit/delete.
+- `/acoustic list [radius]` (click-to-teleport, click-to-delete), `/acoustic purge player <player>`,
+  `/acoustic quota <player>`.
+
+## 8. Phases (compile + test after each)
+1. Core data & spatial indexing (+ JUnit: containment for all shapes, priority sorting, NBT and ByteBuf round-trips).
+2. Network sync & security/quotas (+ JUnit: chunked assembly, hash mismatch rejection, quota enforcement).
+3. Audio engine & mixins (+ JUnit with a fixture `.ogg`: exact sample counts across start/end/loopStart transitions).
+4. Items, world triggers & wireframe renderer.
+5. Studio GUI & waveform clipper, import, Bake Slice, `/acoustic` commands, `en_us.json`, item models/textures.
+`./gradlew build` and tests pass with zero warnings or stubbed methods before concluding.

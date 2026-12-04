@@ -1,0 +1,83 @@
+# Acoustic Architect (`acoustic_architect`)
+
+Spatial audio zones, music routing and event-triggered sounds for **Minecraft 1.20.1 Forge**. The full spec is
+@docs/SPEC.md. A piece is done only when `./gradlew build` (which runs the JUnit tests) passes with no compiler
+warnings from our code and no stubbed methods, TODOs or placeholder logic.
+
+## Versions and commands
+- Minecraft 1.20.1, Forge 47.4.29, ModDevGradle **legacyforge** 2.0.148, Gradle 9.2.1 wrapper, Java 17 toolchain,
+  Parchment 2023.09.03 (same setup as `../pneumatic-logistics-1.20.1`).
+- **Always build through the shared gate** (it limits Gradle runs across agents and waits while the user's game is open):
+  `bash /c/Users/braxt/Desktop/Minecraft/.agent-locks/gate.sh "$PWD" <your-slug> build`
+  Run it from your own checkout/worktree root. Do not edit `gate.sh`. Do not run `./gradlew` directly.
+- Unit tests: JUnit 5 in `src/test/java`. The test classpath has Minecraft, Forge, fastutil, Netty and LWJGL
+  (including the native `STBVorbis`), so tests may use `CompoundTag`, `FriendlyByteBuf`, `BlockPos`, `AABB`,
+  `Long2ObjectOpenHashMap`, `STBVorbis`, `MemoryUtil`. Tests must **not** boot the game: no `Minecraft`,
+  `Level`, registries, `SoundEngine`. Put logic that needs testing behind small interfaces (see `BlockProbe`).
+- `ffmpeg` is installed (with libvorbis) for generating **test fixtures only**; commit fixtures under
+  `src/test/resources/fixtures/`. Keep each fixture under 200 KB.
+- Commits: local git identity is already set. End commit messages with
+  `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>` (or your own model's line).
+
+## 1.20.1 Forge equivalents of the spec's NeoForge terms
+- `CustomPacketPayload` / `StreamCodec` → one Forge `SimpleChannel` (`network/AANetwork.CHANNEL`) with message
+  classes that have `encode(FriendlyByteBuf)`, `static decode(FriendlyByteBuf)`, `handle(Supplier<NetworkEvent.Context>)`.
+  Core data types serialize themselves with `void write(FriendlyByteBuf)` + `static X read(FriendlyByteBuf)`
+  (this *is* the "StreamCodec" the spec's tests ask for) and `CompoundTag save()` + `static X load(CompoundTag)`.
+- Item "DataComponents" → item NBT (`ItemStack#getOrCreateTag()`), one sub-tag per item (`"AcousticReel"`).
+- `Screen#onFilesDrop(List<Path>)` exists in 1.20.1 under the same name.
+- Events: `net.minecraftforge.event.*` on `MinecraftForge.EVENT_BUS`; config: `ForgeConfigSpec`.
+- Claims: `Level#mayInteract(player, pos)` + post a `BlockEvent.EntityPlaceEvent`-style check via
+  `ForgeEventFactory`/`BlockEvent.BreakEvent` (claim mods cancel those) before any zone/binding edit.
+
+## Audio format decisions (made 2026-12-04, there is no trusted pure-Java Vorbis encoder)
+- Stored custom audio is `.ogg` (Vorbis) or `.wav` (16-bit PCM, mono/stereo, any common rate). Files are
+  content-addressed: `<world>/acoustic_architect/audio/<sha256>.<ogg|wav>`; client cache
+  `.minecraft/cache/acoustic_architect/<sha256>.<ext>` (LRU, `maxClientCacheMB`).
+- **Bake Trim** = Ogg page-level slicing (`audio/OggPageSlicer`): copy the 3 header packets' pages plus only the
+  audio pages that cover `[startSample, endSample]`, rewrite page sequence numbers/CRCs, then store the residual
+  sample-exact offsets, `normalizeGainDb` (for `-1 dBFS`) and `edgeFadeMs = 5` in the cue's `ClipRange`. WAV bake
+  slices PCM exactly and applies the gain/fades into the samples. No re-encode, no new dependency.
+- Every PCM buffer handed to OpenAL goes through `audio/PcmLimiter` (peak ≤ `0.944f`, i.e. -0.5 dBFS) after gain.
+
+## Package layout (net.acousticarchitect)
+- `core.*` — platform-agnostic data, **no client classes**. May use `net.minecraft.nbt`, `FriendlyByteBuf`,
+  `BlockPos`, `Vec3`, `ResourceLocation`, fastutil.
+  - `core.zone`: `AcousticZone`, `ZoneShape` (sealed: `Box`, `Sphere`, `Cylinder`, `FloodRoom`), `Channel`
+    (MUSIC, AMBIENT, SFX), `SpatialMode` (UI_2D, POSITIONAL_3D), `ZoneTrigger` (ON_ENTER, ON_EXIT, WHILE_INSIDE).
+  - `core.binding`: `AcousticBinding` (target kind BLOCK pos / ENTITY uuid / ENTITY_RULE type+name), `BindingTrigger`
+    (BLOCK_OPEN, BLOCK_CLOSE, BLOCK_INTERACT, BLOCK_STEP, REDSTONE_RISING, REDSTONE_FALLING, REDSTONE_ANALOG,
+    ENTITY_AGGRO, ENTITY_HURT, ENTITY_DEATH, ENTITY_PROXIMITY), `AnalogMapping` (NONE, PITCH, VOLUME).
+  - `core.cue`: `SoundCueProfile`, `PlaybackMode`, `AudioSourceRef` (sealed: `Vanilla(ResourceLocation)`,
+    `Custom(sha256, displayName, AudioFormat, sampleRate, channels, totalSamples)`), `ClipRange`
+    (startSample, endSample(-1=EOF), loopStartSample, normalizeGainDb, edgeFadeMs), `Conditions`
+    (TimeOfDay, Weather, maxSkyLight, maxBlockLight, dimension, minY, maxY; AND-combined).
+  - `core.spatial`: `ChunkSpatialIndex<T>` (chunk-bucketed, keyed by `ChunkPos.asLong`), `FloodRoomSolver`
+    (BFS over a `BlockProbe` interface, cap 4096, result `FloodRoom` = bounds + `long[]` bitset).
+- `audio.*` — pure PCM/Ogg code over `ByteBuffer`/`ShortBuffer`/`float[]` + `STBVorbis`: `PcmSource`,
+  `ClippedVorbisStream`, `ClippedWavStream`, `PcmLimiter`, `Downmix`, `PeakExtractor`, `WavReader`,
+  `OggPageSlicer`, `EdgeFades`. No Minecraft client classes, so it is all unit-testable.
+- `storage.*` — pure: `Sha256`, `OggValidator`, `WavValidator`, `ChunkedUploadAssembler`, `QuotaLedger`,
+  `AudioFileStore` (server disk), `ClientAudioCache` (LRU). Uses `java.nio.file` only.
+- `server.*` — `AcousticSavedData`, `ZoneService` (validation/permissions/claims), `AAConfig`, `AcousticCommand`,
+  upload/download session handling, event hooks (redstone, block use, entity aggro/death).
+- `network.*` — `AANetwork` + message classes.
+- `client.*` — `ClientZoneCache`, `ZonePresenceTracker`, `AcousticMixer` (fades, priority, crossfade),
+  OpenAL playback, `VanillaMuteIndex`, world overlay renderer, `screen.*` (Studio GUI), client config.
+- `item.*` — `TuningBatonItem`, `AcousticReelItem`, `AAItems` registry.
+- `mixin.*` — mixins (`mixin.client.*` client-only), registered in `acoustic_architect.mixins.json`.
+
+## Performance & Architecture Mandate (the user's, non-negotiable)
+1. **Zero-allocation hot paths:** never allocate `BlockPos`, `Vec3`, `ArrayList`, `HashMap`, lambdas or streams in
+   `tick()`, `render()`, sound interception, `neighborChanged` lookups or tight loops. Reuse
+   `BlockPos.MutableBlockPos`; use fastutil primitive maps/sets keyed by `BlockPos.asLong()` / `ChunkPos.asLong()`.
+   Prove it: hot-path tests measure allocations with `com.sun.management.ThreadMXBean#getThreadAllocatedBytes`
+   over a warm loop and assert ~0 bytes per call.
+2. **No polling / no ticking block entities.** Zones and bindings live in chunk-indexed `SavedData`. A chunk with no
+   bindings must early-return from every hook with one primitive-map miss.
+3. **Budgeted work:** flood-fill is capped (4096) and runs only on edit; uploads are rate-limited per player;
+   large decodes (peaks, imports) run off the render/server thread.
+4. **Sodium/FPS safe:** no `BlockEntityRenderer`; the overlay renders only while a Baton/Reel is held, culled to range.
+5. **Minimal network/disk:** sync zones only to players tracking the chunk, send deltas on edit, pack bulk data in
+   primitive arrays (flood room = `long[]` bitset), not lists of `CompoundTag`s.
+6. **Verify:** before calling a feature done, run a headless benchmark/allocation test under stress load.
