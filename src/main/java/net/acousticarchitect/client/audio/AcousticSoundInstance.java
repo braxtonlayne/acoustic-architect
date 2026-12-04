@@ -6,10 +6,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import javax.sound.sampled.AudioFormat;
+import net.acousticarchitect.AAConfig;
 import net.acousticarchitect.AcousticArchitect;
 import net.acousticarchitect.audio.AudioFormatException;
 import net.acousticarchitect.audio.PcmSource;
 import net.acousticarchitect.core.CoreCodec;
+import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.cue.CueClip;
 import net.acousticarchitect.core.zone.SpatialMode;
 import net.acousticarchitect.mixin.client.SoundEngineAccessor;
@@ -24,6 +26,7 @@ import net.minecraft.client.sounds.ChannelAccess;
 import net.minecraft.client.sounds.SoundBufferLibrary;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.client.sounds.WeighedSoundEvents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
@@ -31,6 +34,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.valueproviders.ConstantFloat;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * One playing sound of the mod, driven by Minecraft's own sound engine: the engine owns the OpenAL source, the volume
@@ -60,6 +64,9 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     private final boolean mono;
     private final float pcmGain;
     private final Sound streamSound;
+    /** Resolves to the subtitle of a custom-audio cue (its display name); null for vanilla sources or no name. */
+    @Nullable
+    private final WeighedSoundEvents subtitleEvents;
     @Nullable
     private final StaticPcmCache.Entry staticEntry;
     private final FadeEnvelope envelope = new FadeEnvelope();
@@ -113,6 +120,9 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         this.occlusionEnabled = src.occlusion() && mono;
         this.pitch = pitch;
         this.looping = false;
+        String subtitle = clip.source() instanceof AudioSourceRef.Custom custom
+                ? SubtitleText.choose(custom.displayName(), src.cue().cueName()) : null;
+        this.subtitleEvents = subtitle == null ? null : new SubtitleEvents(subtitle);
         if (mono) {
             this.x = x;
             this.y = y;
@@ -157,7 +167,34 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     @Override
     public WeighedSoundEvents resolve(SoundManager manager) {
         this.sound = streamSound;
+        if (subtitleEvents != null && AAConfig.CLIENT.customSubtitles.get() && Minecraft.getInstance().options.showSubtitles().get()) {
+            if (relative) {
+                // The sound engine ignores a relative sound's position, but the subtitle overlay points an arrow at it:
+                // put it on the listener so no arrow shows.
+                Vec3 at = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+                this.x = at.x;
+                this.y = at.y;
+                this.z = at.z;
+            }
+            return subtitleEvents;
+        }
         return WEIGHED;
+    }
+
+    /** The sound events of one instance whose subtitle is a literal name (no translation key to mis-format). */
+    private static final class SubtitleEvents extends WeighedSoundEvents {
+        private final Component subtitle;
+
+        SubtitleEvents(String text) {
+            super(LOCATION, null);
+            this.subtitle = Component.literal(text);
+        }
+
+        @Nullable
+        @Override
+        public Component getSubtitle() {
+            return subtitle;
+        }
     }
 
     @Override
