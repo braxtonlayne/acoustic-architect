@@ -1,0 +1,130 @@
+{
+  "id": "zone_conditions",
+  "icon": "minecraft:clock",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:grass_block",
+    "camera": { "yaw": 28, "pitch": 30, "zoom": 1.0 },
+    "fill": [
+      { "from": [0, 1, 0], "to": [8, 4, 2], "block": "minecraft:stone" },
+      { "from": [3, 1, 0], "to": [5, 2, 2], "block": "minecraft:air" }
+    ],
+    "blocks": [
+      { "pos": [4, 1, 1], "block": "minecraft:torch" },
+      { "pos": [2, 1, 5], "block": "minecraft:dandelion" },
+      { "pos": [5, 1, 4], "block": "minecraft:poppy" },
+      { "pos": [6, 1, 6], "block": "minecraft:fern" },
+      { "pos": [1, 1, 7], "block": "minecraft:fern" }
+    ]
+  },
+  "steps": [
+    {
+      "text": "overview",
+      "duration": 110,
+      "actions": [
+        { "type": "highlight_box", "at": 5, "from": [0, 1, 3], "to": [8, 3, 8], "color": "event" },
+        { "type": "callout", "at": 15, "point": [4.5, 3.0, 5.5], "text": "amber", "color": "event" },
+        {
+          "type": "studio", "at": 25, "title": "screen.acoustic_architect.inspector.section.conditions",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.time", "value": "screen.acoustic_architect.enum.time_of_day.any" },
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.weather", "value": "screen.acoustic_architect.enum.weather.any" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.max_sky_light", "value": "n15" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.max_block_light", "value": "n15" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.min_y", "value": "y_low" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.max_y", "value": "y_high" }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "night",
+      "duration": 130,
+      "actions": [
+        { "type": "highlight_box", "at": 0, "from": [0, 1, 3], "to": [8, 3, 8], "color": "event" },
+        { "type": "item", "at": 5, "point": [2.0, 3.2, 5.5], "item": "minecraft:clock" },
+        { "type": "callout", "at": 12, "point": [2.0, 3.9, 5.5], "text": "day_silent", "color": "accent" },
+        { "type": "item", "at": 50, "point": [6.5, 3.2, 5.5], "item": "minecraft:ender_eye" },
+        { "type": "callout", "at": 57, "point": [6.5, 3.9, 5.5], "text": "night_crickets", "color": "ambient" },
+        { "type": "sound", "at": 70, "for": 55, "point": [6.5, 1.5, 5.5], "channel": "ambient", "fade": "in" },
+        {
+          "type": "studio", "at": 20, "title": "screen.acoustic_architect.inspector.section.conditions",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.time", "value": "screen.acoustic_architect.enum.time_of_day.night" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "weather",
+      "duration": 110,
+      "actions": [
+        { "type": "highlight_box", "at": 0, "from": [0, 1, 3], "to": [8, 3, 8], "color": "event" },
+        { "type": "item", "at": 5, "point": [4.5, 4.2, 5.5], "item": "minecraft:water_bucket" },
+        { "type": "callout", "at": 15, "point": [4.5, 3.4, 5.5], "text": "rain", "color": "ambient" },
+        { "type": "sound", "at": 40, "for": 60, "point": [4.5, 2.0, 5.5], "channel": "ambient", "fade": "in" },
+        {
+          "type": "studio", "at": 20, "title": "screen.acoustic_architect.inspector.section.conditions",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.weather", "value": "screen.acoustic_architect.enum.weather.rain" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "light",
+      "duration": 120,
+      "actions": [
+        { "type": "camera", "at": 0, "for": 25, "yaw": 12, "zoom": 1.2 },
+        { "type": "highlight_box", "at": 15, "from": [3, 1, 0], "to": [5, 2, 2], "color": "event" },
+        { "type": "callout", "at": 30, "point": [4.5, 1.8, 0.5], "text": "sky_low", "color": "event" },
+        { "type": "callout", "at": 45, "point": [6.5, 1.5, 4.5], "text": "sky_open", "color": "accent" },
+        {
+          "type": "studio", "at": 20, "title": "screen.acoustic_architect.inspector.section.conditions",
+          "rows": [
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.max_sky_light", "value": "n4" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.max_block_light", "value": "n15" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "height",
+      "duration": 120,
+      "actions": [
+        { "type": "camera", "at": 0, "for": 25, "yaw": 12, "zoom": 1.2 },
+        { "type": "highlight_box", "at": 10, "from": [0, 1, 0], "to": [8, 2, 2], "color": "event" },
+        { "type": "callout", "at": 25, "point": [1.5, 2.0, 1.5], "text": "deep", "color": "event" },
+        { "type": "callout", "at": 40, "point": [6.5, 4.5, 1.5], "text": "above", "color": "accent" },
+        {
+          "type": "studio", "at": 20, "title": "screen.acoustic_architect.inspector.section.conditions",
+          "rows": [
+            { "kind": "toggle", "label": "only_dimension", "value": "screen.acoustic_architect.tutorial.toggle.on" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.max_y", "value": "n0" }
+          ],
+          "pointer": 1
+        }
+      ]
+    },
+    {
+      "text": "and",
+      "duration": 120,
+      "actions": [
+        { "type": "camera", "at": 0, "for": 25, "yaw": 28, "zoom": 1.0 },
+        { "type": "highlight_box", "at": 0, "from": [0, 1, 3], "to": [8, 3, 8], "color": "event" },
+        {
+          "type": "studio", "at": 10, "title": "screen.acoustic_architect.inspector.section.conditions",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.time", "value": "screen.acoustic_architect.enum.time_of_day.night" },
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.weather", "value": "screen.acoustic_architect.enum.weather.clear" }
+          ]
+        },
+        { "type": "sound", "at": 50, "for": 40, "point": [4.5, 1.5, 5.5], "channel": "ambient", "fade": "in" },
+        { "type": "sound", "at": 90, "for": 25, "point": [4.5, 1.5, 5.5], "channel": "ambient", "fade": "out" }
+      ]
+    }
+  ]
+}
