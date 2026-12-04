@@ -22,6 +22,7 @@ import net.acousticarchitect.core.cue.PlaybackMode;
 import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.ReverbPreset;
 import net.acousticarchitect.core.zone.ShapeType;
 import net.acousticarchitect.core.zone.SpatialMode;
 import net.acousticarchitect.core.zone.ZoneTrigger;
@@ -62,6 +63,7 @@ class StudioLangTest {
         shown.addAll(List.of(Channel.values()));
         shown.addAll(List.of(ShapeType.values()));
         shown.addAll(List.of(SpatialMode.values()));
+        shown.addAll(List.of(ReverbPreset.values()));
         shown.addAll(List.of(PlaybackMode.values()));
         shown.addAll(List.of(TimeOfDay.values()));
         shown.addAll(List.of(Weather.values()));
@@ -73,6 +75,24 @@ class StudioLangTest {
         for (Enum<?> value : shown) {
             assertTranslated(StudioKeys.enumKey(value));
         }
+    }
+
+    @Test
+    void reverbControlsAreNamedAndExplained() {
+        for (String key : List.of("inspector.section.acoustics", "inspector.reverb", "inspector.reverb.auto",
+                "inspector.reverb_mix")) {
+            assertTranslated(StudioKeys.SCREEN + key);
+        }
+        for (String key : List.of("inspector.reverb", "inspector.reverb_mix")) {
+            assertTranslated(StudioKeys.TOOLTIP + key);
+            assertTrue(lang.get(StudioKeys.TOOLTIP + key).getAsString().contains("EFX"),
+                    key + " says that reverb needs EFX");
+        }
+        String auto = lang.get(StudioKeys.enumKey(ReverbPreset.AUTO)).getAsString();
+        String shortAuto = lang.get(StudioKeys.SCREEN + "inspector.reverb.auto").getAsString();
+        assertTrue(auto.toLowerCase(Locale.ROOT).contains("room"), "AUTO says that it sizes from the room");
+        assertTrue(auto.startsWith(shortAuto) && shortAuto.length() < auto.length(),
+                "the short name for narrow columns is the start of the full one");
     }
 
     @Test

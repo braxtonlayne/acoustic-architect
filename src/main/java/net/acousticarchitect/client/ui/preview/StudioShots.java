@@ -26,6 +26,8 @@ import net.acousticarchitect.core.cue.PlaybackMode;
 import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.ReverbPreset;
+import net.acousticarchitect.core.zone.ZoneAcoustics;
 import net.acousticarchitect.core.zone.ZoneShape;
 import net.acousticarchitect.item.AAItems;
 import net.minecraft.client.Minecraft;
@@ -301,7 +303,7 @@ public final class StudioShots {
                 }
             }
             case 4 -> {
-                // A new ambient zone whose cue is a shuffled playlist.
+                // A new ambient zone whose cue is a shuffled playlist, scrolled to its cue, routing and reverb.
                 if (tick == 1) {
                     List<CueClip> clips = List.of(vanilla("ambient.cave"), vanilla("ambient.soul_sand_valley.mood"),
                             vanilla("block.amethyst_block.chime"));
@@ -310,10 +312,11 @@ public final class StudioShots {
                     AcousticZone zone = AcousticZone.create(mc.player.getUUID(),
                                     mc.player.getGameProfile().getName(),
                                     new ZoneShape.Box(base.offset(-6, -1, -6), base.offset(6, 5, 6)))
-                            .withLabel("Crypt").withChannel(Channel.AMBIENT).withCue(cue);
+                            .withLabel("Crypt").withChannel(Channel.AMBIENT).withCue(cue)
+                            .withAcoustics(new ZoneAcoustics(ReverbPreset.STONE_ROOM, 0.55f));
                     mc.setScreen(new AcousticStudioScreen(StudioContext.zone(zone, true, base)));
                 } else if (tick == 14) {
-                    scrollInspector(mc, -5);
+                    scrollInspector(mc, -6);
                 }
             }
             case 5 -> {
@@ -328,11 +331,11 @@ public final class StudioShots {
                 }
             }
             default -> {
-                // The saved zone again (it is the selected zone now), scrolled down to its conditions.
+                // The saved zone again (it is the selected zone now), scrolled to its routing and (dry) reverb.
                 if (tick == 1) {
                     StudioOpener.openFromAir();
                 } else if (tick == 14) {
-                    scrollInspector(mc, -9);
+                    scrollInspector(mc, -11);
                 }
             }
         }
