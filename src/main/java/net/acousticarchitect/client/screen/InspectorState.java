@@ -417,10 +417,13 @@ public final class InspectorState {
         }
     }
 
-    /** Adds {@code source} as a new clip after the selected one and selects it; false when the cue is full. */
+    /**
+     * Adds {@code source} as a new clip after the selected one and selects it; false when the cue is full for its
+     * mode (a layered cue holds {@link SoundCueProfile#MAX_LAYERS} clips).
+     */
     public boolean addClip(AudioSourceRef source) {
         int at = Playlist.insertAfter(clips, selectedClip, new CueClip(source, ClipRange.FULL),
-                SoundCueProfile.MAX_CLIPS);
+                Playlist.clipCap(mode));
         if (at < 0) {
             return false;
         }

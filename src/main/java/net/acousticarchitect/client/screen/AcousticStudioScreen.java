@@ -55,6 +55,7 @@ import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.cue.ClipRange;
 import net.acousticarchitect.core.cue.Conditions;
 import net.acousticarchitect.core.cue.CueClip;
+import net.acousticarchitect.core.cue.LayerRule;
 import net.acousticarchitect.core.cue.PlaybackMode;
 import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.cue.TimeOfDay;
@@ -533,7 +534,7 @@ public final class AcousticStudioScreen extends AAScreen {
     private final List<Runnable> refreshers = new ArrayList<>();
     private int browserListWidth, browserListHeight, playingTextWidth, importTextWidth, titleRoom;
     private int footerTextLeft, footerTextRight;
-    private boolean canAppend, canEdit = true;
+    private boolean canAppend, clipsFull, canEdit = true;
 
     // Text laid out when it last changed, so nothing is formatted or measured while drawing.
     private String brand = "", studioWord = "", subject = "", browserFooter = "", drawerFooter = "";
@@ -548,6 +549,8 @@ public final class AcousticStudioScreen extends AAScreen {
     private int bakePercent = -1;
     private final AATooltip previewTip = AATooltip.of(tip("preview"));
     private final AATooltip addClipTip = AATooltip.of(tip("playlist.add_source"));
+    private final AATooltip layersFullTip = AATooltip.of(tip("playlist.layers_full", SoundCueProfile.MAX_LAYERS));
+    private final AATooltip clipsFullTip = AATooltip.of(tip("playlist.full", SoundCueProfile.MAX_CLIPS));
     private final AATooltip ownClipTip = AATooltip.of(tip("library.own"));
     private final AATooltip muteCreatorTip = AATooltip.of(tip("mute_creator"));
     private final AATooltip muteZoneTip = AATooltip.of(tip("mute_zone"));
@@ -714,7 +717,8 @@ public final class AcousticStudioScreen extends AAScreen {
         refreshers.clear();
         canEdit = isNew || context.mode() == Mode.LIBRARY || state.ownerUuid.equals(playerUuid)
                 || ClientNetState.settings().opBypass();
-        canAppend = context.mode() != Mode.LIBRARY && canEdit && state.mode == PlaybackMode.SHUFFLE_PLAYLIST;
+        canAppend = context.mode() != Mode.LIBRARY && canEdit && Playlist.multiClip(state.mode);
+        clipsFull = !Playlist.canAdd(state.mode, state.clips.size());
         cacheTexts(f);
 
         // The drawer takes input before what it may be floating over, so its widgets join the listeners first.
@@ -872,7 +876,10 @@ public final class AcousticStudioScreen extends AAScreen {
             int rowW = AAScrollList.rowWidth(browserListWidth, browserListHeight, shown.size(),
                     browserTab == TAB_LIBRARY ? 24 : AATheme.ROW_H);
             if (canAppend && relX >= rowW - 14 && (browserTab != TAB_LIBRARY || relY < 12)) {
-                chooseSource(row.ref, true);
+                // A full cue shows a greyed-out plus that says why; clicking it does nothing.
+                if (!clipsFull) {
+                    chooseSource(row.ref, true);
+                }
                 return true;
             }
             return false;
@@ -935,9 +942,9 @@ public final class AcousticStudioScreen extends AAScreen {
             previewTip.showNow();
         } else if (canAppend && hovered) {
             boolean overAdd = mouseX >= x + w - 14;
-            AAIcon.PLUS.draw(g, x + w - 11, y + 4, overAdd ? AATheme.ACCENT_HOVER : AATheme.TEXT_MUTED);
+            AAIcon.PLUS.draw(g, x + w - 11, y + 4, addIconColor(overAdd));
             if (overAdd) {
-                addClipTip.showNow();
+                addSourceTip().showNow();
             }
         }
     }
@@ -957,15 +964,35 @@ public final class AcousticStudioScreen extends AAScreen {
             previewTip.showNow();
         } else if (hovered && mouseX >= x + w - 14) {
             if (canAppend && mouseY < y + 12) {
-                addClipTip.showNow();
+                addSourceTip().showNow();
             } else if (row.own && mouseY >= y + 12) {
                 ownClipTip.showNow();
             }
         }
         if (canAppend && hovered) {
-            AAIcon.PLUS.draw(g, x + w - 11, y + 3, mouseX >= x + w - 14 && mouseY < y + 12 ? AATheme.ACCENT_HOVER
-                    : AATheme.TEXT_MUTED);
+            AAIcon.PLUS.draw(g, x + w - 11, y + 3, addIconColor(mouseX >= x + w - 14 && mouseY < y + 12));
         }
+    }
+
+    /** The plus on a browser row: greyed out while the cue is full. */
+    private int addIconColor(boolean over) {
+        return clipsFull ? AATheme.TEXT_DISABLED : over ? AATheme.ACCENT_HOVER : AATheme.TEXT_MUTED;
+    }
+
+    /** What the plus on a browser row does, or why it does nothing. */
+    private AATooltip addSourceTip() {
+        return !clipsFull ? addClipTip : state.mode == PlaybackMode.LAYERED ? layersFullTip : clipsFullTip;
+    }
+
+    /** Why no clip can be added: the cue holds as many as its mode takes. */
+    private Component clipsFullReason() {
+        return state.mode == PlaybackMode.LAYERED ? tip("playlist.layers_full", SoundCueProfile.MAX_LAYERS)
+                : tip("playlist.full", SoundCueProfile.MAX_CLIPS);
+    }
+
+    private void toastClipsFull() {
+        AAToast.error(tr("toast.playlist_full"), state.mode == PlaybackMode.LAYERED ? clipsFullReason()
+                : tr("toast.playlist_full.detail", SoundCueProfile.MAX_CLIPS));
     }
 
     private void buildImportTab(Font f, @Nullable AudioImporter imp, int x, int y, int w, int bottom) {
@@ -1080,7 +1107,7 @@ public final class AcousticStudioScreen extends AAScreen {
     private void chooseSource(AudioSourceRef source, boolean append) {
         if (append) {
             if (!state.addClip(source)) {
-                AAToast.error(tr("toast.playlist_full"), tr("toast.playlist_full.detail", SoundCueProfile.MAX_CLIPS));
+                toastClipsFull();
                 return;
             }
         } else if (hasClip && state.clip().source().equals(source)) {
@@ -1172,7 +1199,7 @@ public final class AcousticStudioScreen extends AAScreen {
     }
 
     private boolean showPlaylistControls() {
-        return context.mode() != Mode.LIBRARY && (state.mode == PlaybackMode.SHUFFLE_PLAYLIST || state.clips.size() > 1);
+        return context.mode() != Mode.LIBRARY && (Playlist.multiClip(state.mode) || state.clips.size() > 1);
     }
 
     private void buildClipper(Font f) {
@@ -1216,7 +1243,10 @@ public final class AcousticStudioScreen extends AAScreen {
         updateClipTitle();
     }
 
-    /** In playlist mode the clipper's title is a clip picker with add / remove / reorder buttons beside it. */
+    /**
+     * In playlist and layered modes the clipper's title is a clip picker with add / remove / reorder buttons beside
+     * it. A layered cue's picker tags every clip with the rule that makes it audible.
+     */
     private void buildPlaylistControls(StudioLayout.Rect p, int room) {
         int buttons = 4 * AATheme.CTRL_H;
         int pickerW = Math.max(56, Math.min(190, room - buttons - 6));
@@ -1225,17 +1255,24 @@ public final class AcousticStudioScreen extends AAScreen {
         for (int i = 0; i < state.clips.size(); i++) {
             indexes.add(i);
         }
-        addRenderableWidget(new AADropdown<>(x, y, pickerW, tr("playlist.clip"), false, indexes,
+        boolean layered = state.mode == PlaybackMode.LAYERED;
+        AADropdown<Integer> picker = new AADropdown<>(x, y, pickerW, tr("playlist.clip"), false, indexes,
                 i -> Component.literal((i + 1) + ". " + sourceName(state.clips.get(i).source())),
                 Integer.valueOf(state.selectedClip), i -> {
                     state.selectedClip = i;
                     scheduleEditor();
                     requestRebuild();
-                }).tooltip(tip("playlist.clip")));
+                }).tooltip(tip(layered ? "playlist.layer" : "playlist.clip"));
+        if (layered) {
+            picker.tags(i -> Playlist.plays(state.mode, i) ? enumName(state.clips.get(i).layer())
+                    : tr("playlist.layer_unused"));
+        }
+        addRenderableWidget(picker);
         int bx = x + pickerW + 2;
-        AAButton add = AAButton.icon(bx, y, AAIcon.PLUS, tip("playlist.add"), () -> {
+        boolean full = Playlist.multiClip(state.mode) && !Playlist.canAdd(state.mode, state.clips.size());
+        AAButton add = AAButton.icon(bx, y, AAIcon.PLUS, full ? clipsFullReason() : tip("playlist.add"), () -> {
             if (!state.addClip(state.clip().source())) {
-                AAToast.error(tr("toast.playlist_full"), tr("toast.playlist_full.detail", SoundCueProfile.MAX_CLIPS));
+                toastClipsFull();
                 return;
             }
             scheduleEditor();
@@ -1255,7 +1292,7 @@ public final class AcousticStudioScreen extends AAScreen {
             state.moveSelectedClip(1);
             requestRebuild();
         });
-        add.active = canEdit && state.clips.size() < SoundCueProfile.MAX_CLIPS;
+        add.active = canEdit && state.clips.size() < Playlist.clipCap(state.mode);
         remove.active = canEdit && state.clips.size() > 1;
         earlier.active = canEdit && state.selectedClip > 0;
         later.active = canEdit && state.selectedClip < state.clips.size() - 1;
@@ -1739,6 +1776,24 @@ public final class AcousticStudioScreen extends AAScreen {
                     v -> state.minGapTicks = v));
             form.add(number("inspector.max_gap", 0, SoundCueProfile.MAX_GAP_TICKS, state.maxGapTicks, ticksSuffix,
                     v -> state.maxGapTicks = v));
+        }
+        if (state.mode == PlaybackMode.LAYERED) {
+            fillLayer(form);
+        }
+    }
+
+    /** Layered music: when the selected clip is audible, and a warning for clips beyond the four that play. */
+    private void fillLayer(Form form) {
+        boolean plays = Playlist.plays(state.mode, state.selectedClip);
+        form.wide(enabledWhen(() -> plays, (x, y, w) -> AADropdown.ofEnum(x, y, w, tr("inspector.layer"),
+                LayerRule.class, AcousticStudioScreen::enumName, state.clip().layer(), v -> {
+                    state.setSelectedLayer(v);
+                    // The clip picker shows each clip's rule.
+                    restructure();
+                }).tooltip(tip("inspector.layer"))));
+        if (Playlist.ignoredClips(state.mode, state.clips.size()) > 0) {
+            form.wide((x, y, w) -> new AALabel(x, y, w,
+                    tr("inspector.layer_overflow", SoundCueProfile.MAX_LAYERS), AALabel.Kind.WARN));
         }
     }
 

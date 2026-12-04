@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 import javax.annotation.Nullable;
@@ -22,6 +23,7 @@ import net.acousticarchitect.core.cue.AnalogMapping;
 import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.cue.ClipRange;
 import net.acousticarchitect.core.cue.CueClip;
+import net.acousticarchitect.core.cue.LayerRule;
 import net.acousticarchitect.core.cue.PlaybackMode;
 import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.zone.AcousticZone;
@@ -92,6 +94,8 @@ public final class StudioShots {
             new Shot("studio_entity_binding_480x270", 480, 270, 3, 3, 50),
             new Shot("studio_playlist_960x540", 960, 540, 2, 4, 50),
             new Shot("studio_library_640x360", 640, 360, 2, 5, 50),
+            new Shot("studio_layered_960x540", 960, 540, 2, 7, 50),
+            new Shot("studio_layered_overflow_640x360", 640, 360, 2, 8, 50),
     };
 
     private enum Phase { TITLE, LOADING, SETTLING, SHOOTING, FINISHING }
@@ -314,6 +318,29 @@ public final class StudioShots {
                                     new ZoneShape.Box(base.offset(-6, -1, -6), base.offset(6, 5, 6)))
                             .withLabel("Crypt").withChannel(Channel.AMBIENT).withCue(cue)
                             .withAcoustics(new ZoneAcoustics(ReverbPreset.STONE_ROOM, 0.55f));
+                    mc.setScreen(new AcousticStudioScreen(StudioContext.zone(zone, true, base)));
+                } else if (tick == 14) {
+                    scrollInspector(mc, -6);
+                }
+            }
+            case 7, 8 -> {
+                // Layered music: a base stem plus stems for combat, night and rain, scrolled to the cue so the
+                // "Layer plays when" row shows. Scene 8 has a fifth clip, which gets the "first 4" warning.
+                if (tick == 1) {
+                    List<CueClip> clips = new ArrayList<>(List.of(
+                            vanilla("music.overworld.meadow"),
+                            vanilla("music.dragon").withLayer(LayerRule.COMBAT),
+                            vanilla("music.overworld.deep_dark").withLayer(LayerRule.NIGHT),
+                            vanilla("weather.rain").withLayer(LayerRule.RAIN)));
+                    if (scene == 8) {
+                        clips.add(vanilla("ambient.cave").withLayer(LayerRule.UNDERWATER));
+                    }
+                    SoundCueProfile cue = new SoundCueProfile("Keep theme", clips, PlaybackMode.LAYERED,
+                            1f, 1f, 0f, 0f, 0, 0, 0, AnalogMapping.NONE);
+                    AcousticZone zone = AcousticZone.create(mc.player.getUUID(),
+                                    mc.player.getGameProfile().getName(),
+                                    new ZoneShape.Box(base.offset(-8, -1, -8), base.offset(8, 9, 8)))
+                            .withLabel("Keep").withChannel(Channel.MUSIC).withCue(cue);
                     mc.setScreen(new AcousticStudioScreen(StudioContext.zone(zone, true, base)));
                 } else if (tick == 14) {
                     scrollInspector(mc, -6);

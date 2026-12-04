@@ -20,6 +20,7 @@ import net.acousticarchitect.core.binding.BindingTrigger;
 import net.acousticarchitect.core.cue.AnalogMapping;
 import net.acousticarchitect.core.cue.LayerRule;
 import net.acousticarchitect.core.cue.PlaybackMode;
+import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
 import net.acousticarchitect.core.zone.Channel;
@@ -95,6 +96,22 @@ class StudioLangTest {
         assertTrue(auto.toLowerCase(Locale.ROOT).contains("room"), "AUTO says that it sizes from the room");
         assertTrue(auto.startsWith(shortAuto) && shortAuto.length() < auto.length(),
                 "the short name for narrow columns is the start of the full one");
+    }
+
+    @Test
+    void layerControlsAreNamedAndExplained() {
+        for (String key : List.of("inspector.layer", "inspector.layer_overflow", "playlist.layer_unused")) {
+            assertTranslated(StudioKeys.SCREEN + key);
+        }
+        for (String key : List.of("inspector.layer", "playlist.layer", "playlist.layers_full", "playlist.full")) {
+            assertTranslated(StudioKeys.TOOLTIP + key);
+        }
+        assertEquals("Up to 4 layers", String.format(Locale.ROOT,
+                lang.get(StudioKeys.TOOLTIP + "playlist.layers_full").getAsString(), SoundCueProfile.MAX_LAYERS));
+        assertTrue(lang.get(StudioKeys.SCREEN + "inspector.layer_overflow").getAsString().contains("%s"),
+                "the warning says how many clips play");
+        String explained = lang.get(StudioKeys.TOOLTIP + "inspector.layer").getAsString();
+        assertTrue(explained.contains("fades in") && explained.indexOf('.') < 0, "one plain sentence: " + explained);
     }
 
     @Test

@@ -44,7 +44,9 @@ public final class UiPreviewScreen extends AAScreen {
 
     private enum ZoneTrigger { ON_ENTER, ON_EXIT, WHILE_INSIDE }
 
-    private enum PlaybackMode { LOOP, ONE_SHOT, ONCE_PER_SESSION, SHUFFLE_PLAYLIST }
+    private enum PlaybackMode { LOOP, ONE_SHOT, ONCE_PER_SESSION, SHUFFLE_PLAYLIST, LAYERED }
+
+    private enum LayerRule { ALWAYS, COMBAT, NOT_COMBAT, NIGHT, DAY, RAIN, CLEAR, UNDERWATER }
 
     private enum SpatialMode { UI_2D, POSITIONAL_3D }
 
@@ -157,6 +159,7 @@ public final class UiPreviewScreen extends AAScreen {
     private ZoneTrigger zoneTrigger = ZoneTrigger.WHILE_INSIDE;
     private int priority = 80;
     private PlaybackMode playbackMode = PlaybackMode.LOOP;
+    private LayerRule layerRule = LayerRule.COMBAT;
     private float volume = 1.0f, pitch = 1.0f, pitchJitter = 0.0f, volumeJitter = 0.05f;
     private float fadeIn = 1500f, fadeOut = 3000f;
     private int cooldown = 0;
@@ -534,7 +537,10 @@ public final class UiPreviewScreen extends AAScreen {
         }
 
         form.section("Playback");
-        form.add(choice("Mode", PlaybackMode.class, playbackMode, v -> playbackMode = v));
+        form.add(choice("Mode", PlaybackMode.class, playbackMode, v -> {
+            playbackMode = v;
+            requestRebuild();
+        }));
         form.add((x, y, w) -> new AASlider(x, y, w, Component.literal("Volume"), 0f, 2f, 0.01f, volume,
                 AASlider.percent(), v -> volume = v).defaultValue(1f));
         form.add((x, y, w) -> new AASlider(x, y, w, Component.literal("Pitch"), 0.5f, 2f, 0.01f, pitch,
@@ -545,6 +551,15 @@ public final class UiPreviewScreen extends AAScreen {
                 pitchJitter, AASlider.percent(), v -> pitchJitter = v));
         form.add((x, y, w) -> new AANumberField(x, y, w, Component.literal("Cooldown"), 0, 72000, cooldown, " t",
                 v -> cooldown = v));
+        if (playbackMode == PlaybackMode.LAYERED) {
+            // As in the Studio: the selected layer's rule, then the warning a cue with more than 4 clips gets.
+            form.add((x, y, w) -> AADropdown.ofEnum(x, y, w, Component.literal("Layer plays when"), LayerRule.class,
+                    e -> Component.literal(prettyEnum(e)), layerRule, v -> layerRule = v)
+                    .tooltip(Component.literal("Each layer fades in while its rule is true and fades out when it"
+                            + " is not")));
+            form.add((x, y, w) -> new AALabel(x, y, w, Component.literal("Only the first 4 clips play as layers"),
+                    AALabel.Kind.WARN));
+        }
         form.add((x, y, w) -> new AASlider(x, y, w, Component.literal("Fade in"), 0f, 15000f, 50f, fadeIn,
                 AASlider.integer(" ms"), v -> fadeIn = v));
         form.add((x, y, w) -> new AASlider(x, y, w, Component.literal("Fade out"), 0f, 15000f, 50f, fadeOut,

@@ -1,10 +1,40 @@
 package net.acousticarchitect.client.screen;
 
 import java.util.List;
+import net.acousticarchitect.core.cue.PlaybackMode;
+import net.acousticarchitect.core.cue.SoundCueProfile;
 
-/** Editing a cue's clip list: every method returns the index that should be selected afterwards. */
+/**
+ * Editing a cue's clip list. The list-editing methods return the index that should be selected afterwards; the
+ * rest say how many clips a playback mode takes.
+ */
 public final class Playlist {
     private Playlist() {
+    }
+
+    /** True for the modes whose cue is a list of clips: a shuffled playlist, or the stems of layered music. */
+    public static boolean multiClip(PlaybackMode mode) {
+        return mode == PlaybackMode.SHUFFLE_PLAYLIST || mode == PlaybackMode.LAYERED;
+    }
+
+    /** The most clips a cue in {@code mode} plays: 4 layers, or a full playlist. */
+    public static int clipCap(PlaybackMode mode) {
+        return mode == PlaybackMode.LAYERED ? SoundCueProfile.MAX_LAYERS : SoundCueProfile.MAX_CLIPS;
+    }
+
+    /** Whether a cue in {@code mode} that holds {@code count} clips takes one more. */
+    public static boolean canAdd(PlaybackMode mode, int count) {
+        return multiClip(mode) && count < clipCap(mode);
+    }
+
+    /** How many of a cue's {@code count} clips {@code mode} leaves out (a layered cue plays only its first 4). */
+    public static int ignoredClips(PlaybackMode mode, int count) {
+        return Math.max(0, count - clipCap(mode));
+    }
+
+    /** Whether the clip at {@code index} is one that {@code mode} plays. */
+    public static boolean plays(PlaybackMode mode, int index) {
+        return index >= 0 && index < clipCap(mode);
     }
 
     /**
