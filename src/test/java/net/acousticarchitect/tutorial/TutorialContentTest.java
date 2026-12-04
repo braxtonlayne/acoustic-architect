@@ -132,6 +132,30 @@ class TutorialContentTest {
         }
     }
 
+    /** The screen builds its own keys from prefixes, so LangCoverageTest's literal scan does not see them. */
+    @Test
+    void theScreensOwnKeysExist() {
+        List<String> problems = new ArrayList<>();
+        for (String key : List.of("title", "back", "next", "next_chapter", "replay", "chapters", "step", "progress",
+                "sounds", "drag_hint", "empty", "toggle.on")) {
+            requireText(problems, "tutorial screen", "screen.acoustic_architect.tutorial." + key, 80);
+        }
+        for (TutorialAction.Click click : TutorialAction.Click.values()) {
+            if (click != TutorialAction.Click.NONE) {
+                requireText(problems, "click hint", "screen.acoustic_architect.tutorial.click."
+                        + click.name().toLowerCase(java.util.Locale.ROOT), 24);
+            }
+        }
+        for (String key : List.of("tooltip.acoustic_architect.tutorial.open",
+                "tooltip.acoustic_architect.tutorial.replay", "tooltip.acoustic_architect.tutorial.sounds",
+                "key.acoustic_architect.tutorial", "commands.acoustic_architect.tutorial.unknown",
+                "screen.acoustic_architect.toast.tutorial_unsaved",
+                "screen.acoustic_architect.toast.tutorial_unsaved.detail")) {
+            requireText(problems, "tutorial entry points", key, 120);
+        }
+        assertEquals(List.of(), problems);
+    }
+
     @Test
     void noTutorialLangKeyIsLeftOver() {
         Set<String> used = new TreeSet<>();

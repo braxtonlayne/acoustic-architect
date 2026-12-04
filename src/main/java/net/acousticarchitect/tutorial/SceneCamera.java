@@ -42,7 +42,6 @@ public final class SceneCamera {
     public static float fitScale(int viewW, int viewH, int size) {
         float byWidth = viewW / (size * 1.5f);
         float byHeight = viewH / (size * 0.74f + 2.8f);
-
         return Math.max(4f, Math.min(byWidth, byHeight));
     }
 

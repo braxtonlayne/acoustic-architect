@@ -29,7 +29,6 @@ import net.acousticarchitect.client.audio.NowPlaying;
 import net.acousticarchitect.client.screen.AcousticStudioScreen;
 import net.acousticarchitect.client.screen.StudioOpener;
 import net.acousticarchitect.client.tutorial.TutorialScreen;
-
 import net.acousticarchitect.client.studio.AudioImporter;
 import net.acousticarchitect.client.studio.ClipEditor;
 import net.acousticarchitect.client.studio.ClipEditors;
@@ -2095,7 +2094,6 @@ public final class E2eScenario {
                             id + " step " + s + " did not show");
                     // Let the step play out so the picture shows its visuals in place.
                     waitTicks(Math.max(10, onClient(() -> tutorialScreen().stepDuration()) - 6));
-
                     shot("tutorial_" + id + "_" + (s + 1));
                     steps++;
                 }
@@ -2107,7 +2105,29 @@ public final class E2eScenario {
             check(problems.isEmpty(), problems.size() + " tutorial problem(s): unknown ids or files that did not load");
             info("walked " + chapters + " chapters, " + steps + " steps");
 
+            // The two ends of the supported range: GUI scale 1 (the whole window in GUI pixels) and one step
+            // smaller than the default. A step with a Studio mock is the tightest layout.
+            int oldScale = onClient(() -> mc.options.guiScale().get());
+            for (int scale : new int[] {1, 3}) {
+                onClientRun(() -> {
+                    mc.options.guiScale().set(scale);
+                    mc.resizeDisplay();
+                    tutorialScreen().showChapter(1);
+                    tutorialScreen().showStep(4);
+                });
+                waitTicks(60);
+                info("GUI scale " + scale + ": " + onClient(() -> mc.getWindow().getGuiScaledWidth() + "x"
+                        + mc.getWindow().getGuiScaledHeight()));
+                shot("tutorial_scale" + scale);
+            }
+            onClientRun(() -> {
+                mc.options.guiScale().set(oldScale);
+                mc.resizeDisplay();
+            });
+            waitTicks(5);
+
             // Keyboard: Right goes on, Left goes back, Esc closes.
+
             onClientRun(() -> {
                 tutorialScreen().showChapter(0);
                 tutorialScreen().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT, 0, 0);

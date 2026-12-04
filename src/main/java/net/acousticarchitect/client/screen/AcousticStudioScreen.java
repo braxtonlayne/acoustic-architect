@@ -30,7 +30,6 @@ import net.acousticarchitect.client.studio.ClipEditors;
 import net.acousticarchitect.client.studio.StudioException;
 import net.acousticarchitect.client.tutorial.TutorialOpener;
 import net.acousticarchitect.client.ui.AAButton;
-
 import net.acousticarchitect.client.ui.AADropdown;
 import net.acousticarchitect.client.ui.AAIcon;
 import net.acousticarchitect.client.ui.AALabel;

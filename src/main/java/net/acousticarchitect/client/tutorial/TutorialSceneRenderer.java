@@ -665,9 +665,9 @@ public final class TutorialSceneRenderer {
         AATheme.text(g, font, hint, mx + 13, y + 4, AATheme.TEXT);
     }
 
-    /** How much bigger than its 16 pixels an item is drawn: about two thirds of a block, never tiny. */
+    /** How much bigger than its 16 pixels an item is drawn: about a block across, never tiny. */
     private float itemScale() {
-        return Math.max(1.5f, cam.scale() / 20f);
+        return Math.max(1.5f, cam.scale() / 14f);
     }
 
     private void callout(GuiGraphics g, Font font, TutorialAction a, String text, int textWidth, float alpha, int vx,
@@ -681,7 +681,6 @@ public final class TutorialSceneRenderer {
         int lx = toRight ? (int) ax + 18 : (int) ax - 18 - w;
         lx = Math.max(vx + 4, Math.min(lx, rightLimit - w));
         int ly = Math.max(vy + 4, (int) ay - 20 + (int) ((1f - ease) * 5f));
-
         float ex = toRight ? lx : lx + w, ey = ly + h - 1;
         int colour = argb(a.color, alpha);
         AATheme.line(g, ax, ay, ax + (ex - ax) * ease, ay + (ey - ay) * ease, 1f, colour);

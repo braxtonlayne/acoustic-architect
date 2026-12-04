@@ -97,7 +97,6 @@ public final class StudioLayout {
         tutorial.set(masterVolume.x - GAP - AATheme.CTRL_H, cy, AATheme.CTRL_H, AATheme.CTRL_H);
         title.set(MARGIN + 2, 0, tutorial.x - GAP * 2 - (MARGIN + 2), headerH);
 
-
         int top = headerH + GAP, bottom = h - MARGIN;
         int bodyH = bottom - top;
         int browserW = clamp(Math.round(w * 0.25f), compact ? 120 : 136, 212);

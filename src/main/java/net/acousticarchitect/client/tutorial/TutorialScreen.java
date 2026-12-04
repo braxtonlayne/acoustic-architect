@@ -461,7 +461,7 @@ public final class TutorialScreen extends AAScreen {
         float time = stepTicks + partialTick;
         scene.render(g, f, timeline, time, partialTick, sceneX, sceneY, sceneW, sceneH, yawOffset, pitchOffset,
                 zoomFactor);
-        if (sceneW > 300 && time < 100f) {
+        if (sceneW > 360 && time < 100f) {
             AATheme.text(g, f, hint, sceneX + sceneW - hintWidth - 5, sceneY + sceneH - 12, AATheme.TEXT_DISABLED);
         }
         // How far through the step's animation we are: a hairline along the bottom of the scene.

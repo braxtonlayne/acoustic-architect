@@ -37,7 +37,6 @@ import net.acousticarchitect.network.s2c.EntityBindingsSync;
 import net.acousticarchitect.network.s2c.LibraryList;
 import net.acousticarchitect.network.s2c.OpenTutorial;
 import net.acousticarchitect.network.s2c.PlayBindingCue;
-
 import net.acousticarchitect.network.s2c.ServerSettings;
 import net.acousticarchitect.network.s2c.StopBindingCue;
 import net.acousticarchitect.network.s2c.UploadStatus;

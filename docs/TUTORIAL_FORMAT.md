@@ -179,8 +179,9 @@ label places itself. Keep two callouts in one step at least 1.5 blocks apart.
 ### item
 
 `point`, `item` (id), `click` (optional: `none`, `left`, `right`, `sneak_right`; default `none`).
-Shows an item hovering at the point. With a `click`, a mouse hint appears under it ("Left-click", "Right-click",
-"Sneak + right-click") and the item pulses as if clicking. Put the item about one block above what it clicks.
+Shows an item hovering at the point, drawn about one block across. With a `click`, a mouse hint appears above it
+("Left-click", "Right-click", "Sneak + right-click") and the item pulses as if clicking. Put the item about one
+block above what it clicks, and a callout for the clicked thing on the thing itself, so the two do not overlap.
 
 ### entity
 

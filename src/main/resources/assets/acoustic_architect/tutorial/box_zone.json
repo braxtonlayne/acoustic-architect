@@ -79,7 +79,7 @@
             { "kind": "slider", "label": "screen.acoustic_architect.inspector.fade_in" },
             { "kind": "slider", "label": "screen.acoustic_architect.inspector.fade_out" }
           ],
-          "pointer": 0
+          "pointer": 1
         }
       ]
     },
