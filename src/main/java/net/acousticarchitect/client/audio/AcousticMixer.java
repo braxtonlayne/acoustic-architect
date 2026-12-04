@@ -41,9 +41,10 @@ import net.minecraftforge.common.ForgeConfigSpec;
  * {@link MixerPlanner} for every decision and Minecraft's own sound engine (through {@link AcousticSoundInstance})
  * for playback. Client thread only; ticked from {@link AcousticAudioClientEvents} once per client tick.
  *
- * <p>Cadence: zone presence every 2 ticks (camera position against {@code ClientZoneCache}), occlusion rays every 4
- * ticks, entity proximity every 10, config refresh every 20, custom-audio preload every 40. Everything on those paths
- * reuses its buffers; the only allocations are when a sound starts (the instance) and the diagnostics snapshot.
+ * <p>Cadence: zone presence every 2 ticks (camera position against {@code ClientZoneCache}), occlusion rays and
+ * reverb routing every 4 ticks, entity proximity every 10, config refresh every 20, custom-audio preload every 40.
+ * Everything on those paths reuses its buffers; the only allocations are when a sound starts (the instance) and the
+ * diagnostics snapshot.
  *
  * <p>Installed as the {@link CueSink} by {@link #install()}.
  */
@@ -71,6 +72,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     private final RandomSource random = RandomSource.create();
     private final ObjectArrayList<AcousticZone> zoneScratch = new ObjectArrayList<>();
     private final ObjectArrayList<CueSource> insideScratch = new ObjectArrayList<>();
+    private final ObjectArrayList<AcousticZone> reverbScratch = new ObjectArrayList<>();
     private final Object2ObjectOpenHashMap<UUID, CueSource> sourceCache = new Object2ObjectOpenHashMap<>();
     private final ObjectArrayList<AcousticSoundInstance> live = new ObjectArrayList<>();
     private final ObjectOpenHashSet<String> knownCached = new ObjectOpenHashSet<>();
@@ -84,6 +86,8 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     @Nullable
     private ClientLevel lastLevel;
     private boolean forcePresence;
+    /** Reverb of the highest-priority reverb zone around the camera ({@link ReverbRouting} key). */
+    private int listenerReverb = ReverbRouting.DRY;
     private int nextPreviewId = -1;
     @Nullable
     private List<? extends String> lastCreators;
@@ -144,6 +148,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         }
         if (tick % OCCLUSION_INTERVAL == 0 && !live.isEmpty()) {
             occlusion(mc, level);
+            routeReverb();
         }
         if (tick % PROXIMITY_INTERVAL == 0 && (ClientZoneCache.get().bindings().hasEntityBindings()
                 || !proximityActive.isEmpty())) {
@@ -161,6 +166,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         }
         Vec3 pos = camera.getPosition();
         ClientZoneCache.get().zones().collectAt(pos.x, pos.y, pos.z, zoneScratch);
+        listenerReverb = ReverbRouting.best(zoneScratch);
         insideScratch.clear();
         for (int i = 0; i < zoneScratch.size(); i++) {
             insideScratch.add(sourceFor(zoneScratch.get(i)));
@@ -305,6 +311,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
             return null;
         }
         live.add(inst);
+        routeReverb(inst);
         return inst;
     }
 
@@ -367,6 +374,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         insideScratch.clear();
         zoneScratch.clear();
         forcePresence = false;
+        listenerReverb = ReverbRouting.DRY;
     }
 
     // ---------------------------------------------------------------------------------------------- bindings
@@ -499,6 +507,32 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
             }
         }
         solids.level = null;
+    }
+
+    // ---------------------------------------------------------------------------------------------- reverb
+
+    /** Every 4 ticks: re-routes live sounds whose reverb changed (listener or emitter moved between zones). */
+    private void routeReverb() {
+        for (int i = 0; i < live.size(); i++) {
+            routeReverb(live.get(i));
+        }
+    }
+
+    /**
+     * Picks the sound's reverb: its own zone's, else the reverb zone it is emitted from (3D sounds), else the reverb
+     * zone the listener is in. Allocation-free; the instance only talks to the sound thread when the choice changes.
+     */
+    private void routeReverb(AcousticSoundInstance inst) {
+        CueSource src = inst.source();
+        int own = !src.binding() && src.origin() instanceof AcousticZone zone ? ReverbRouting.ofZone(zone)
+                : ReverbRouting.DRY;
+        int emitter = ReverbRouting.DRY;
+        if (own == ReverbRouting.DRY && !inst.isRelative()) {
+            ClientZoneCache.get().zones().collectAt(inst.getX(), inst.getY(), inst.getZ(), reverbScratch);
+            emitter = ReverbRouting.best(reverbScratch);
+            reverbScratch.clear();
+        }
+        inst.setReverb(ReverbRouting.choose(own, emitter, listenerReverb));
     }
 
     private static final class LevelSolids implements OcclusionRay.Solids {

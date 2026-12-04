@@ -73,6 +73,11 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     private volatile float occlusionPending;
     private final Consumer<com.mojang.blaze3d.audio.Channel> occlusionTask =
             channel -> OcclusionFilter.apply(channel, this, occlusionPending);
+    /** Reverb routing ({@link ReverbRouting} key) last sent to the sound thread, and the value that task reads. */
+    private int reverbApplied = ReverbRouting.DRY;
+    private volatile int reverbPending;
+    private final Consumer<com.mojang.blaze3d.audio.Channel> reverbTask =
+            channel -> ReverbEffects.apply(channel, reverbPending);
     private volatile PcmAudioStream stream;
     private volatile boolean failed;
     /** EFX filter object of this instance; touched on the sound thread only. */
@@ -278,6 +283,30 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         occlusionTarget = amount;
     }
 
+    /**
+     * Routes this sound to the reverb of {@code key} (a {@link ReverbRouting} key, set by the mixer). Does nothing
+     * while the key is unchanged; otherwise queues one task on the sound thread. If the sound has no channel yet the
+     * key is not recorded, so the next call tries again.
+     */
+    public void setReverb(int key) {
+        if (key == reverbApplied) {
+            return;
+        }
+        SoundManager manager = Minecraft.getInstance().getSoundManager();
+        ChannelAccess.ChannelHandle handle = ((SoundEngineAccessor) ((SoundManagerAccessor) manager)
+                .acoustic_architect$getSoundEngine()).acoustic_architect$getInstanceToChannel().get(this);
+        if (handle != null) {
+            reverbApplied = key;
+            reverbPending = key;
+            handle.execute(reverbTask);
+        }
+    }
+
+    /** The reverb routing key this sound was last given ({@link ReverbRouting#DRY} when dry). */
+    public int reverbKey() {
+        return reverbApplied;
+    }
+
     // ---------------------------------------------------------------------------------------------- queries
 
     public CueSource source() {
@@ -328,6 +357,11 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     /** Result text of the last EFX filter operation (dev diagnostics). */
     public static String occlusionFilterStatus() {
         return OcclusionFilter.lastResult();
+    }
+
+    /** Result text of the last EFX reverb operation (dev diagnostics). */
+    public static String reverbStatus() {
+        return ReverbEffects.lastResult();
     }
 
     private static final class EmptyStream implements AudioStream {

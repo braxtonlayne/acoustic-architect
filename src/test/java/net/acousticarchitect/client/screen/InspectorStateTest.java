@@ -18,6 +18,8 @@ import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.cue.ClipRange;
 import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.zone.AcousticZone;
+import net.acousticarchitect.core.zone.ReverbPreset;
+import net.acousticarchitect.core.zone.ZoneAcoustics;
 import net.acousticarchitect.core.zone.ShapeType;
 import net.acousticarchitect.core.zone.ZoneShape;
 import net.acousticarchitect.core.zone.ZoneTrigger;
@@ -87,6 +89,20 @@ class InspectorStateTest {
         assertEquals(ZoneTrigger.ON_EXIT.bit() | ZoneTrigger.WHILE_INSIDE.bit(), zone.triggersMask());
         assertTrue(state.hasZoneTrigger(ZoneTrigger.ON_EXIT));
         assertFalse(state.hasZoneTrigger(ZoneTrigger.ON_ENTER));
+    }
+
+    @Test
+    void reverbChoiceReachesTheRecord() {
+        InspectorState state = new InspectorState();
+        state.load(AcousticZone.create(Fixtures.OWNER, "Steve", Fixtures.allShapes().get(0)));
+        assertEquals(ReverbPreset.NONE, state.reverbPreset);
+        assertEquals(0f, state.reverbMix);
+        state.setReverbPreset(ReverbPreset.AUTO);
+        assertEquals(ZoneAcoustics.DEFAULT_MIX, state.reverbMix, "picking a reverb makes it audible");
+        state.reverbMix = 0.8f;
+        state.setReverbPreset(ReverbPreset.CAVE);
+        assertEquals(0.8f, state.reverbMix, "a chosen level is kept");
+        assertEquals(new ZoneAcoustics(ReverbPreset.CAVE, 0.8f), state.toZone().acoustics());
     }
 
     @Test

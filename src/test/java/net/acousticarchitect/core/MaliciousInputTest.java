@@ -21,7 +21,9 @@ import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
 import net.acousticarchitect.core.zone.AcousticZone;
+import net.acousticarchitect.core.zone.ReverbPreset;
 import net.acousticarchitect.core.zone.ShapeType;
+import net.acousticarchitect.core.zone.ZoneAcoustics;
 import net.acousticarchitect.core.zone.ZoneShape;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -287,7 +289,8 @@ class MaliciousInputTest {
         AcousticZone z = new AcousticZone(Fixtures.OWNER, Fixtures.OWNER, "n".repeat(40), "l".repeat(90),
                 new ZoneShape.Sphere(new Vec3(1e9, 1e9, Double.NaN), 5000f), net.acousticarchitect.core.zone.Channel.SFX,
                 500, -5, 99999, true, true, true, -1, net.acousticarchitect.core.zone.SpatialMode.UI_2D, 1000f, true,
-                0xFFFF, SoundCueProfile.DEFAULT, new Conditions(TimeOfDay.ANY, Weather.ANY, 40, 40, null, 0, 0))
+                0xFFFF, SoundCueProfile.DEFAULT, new Conditions(TimeOfDay.ANY, Weather.ANY, 40, 40, null, 0, 0),
+                new ZoneAcoustics(ReverbPreset.CAVE, 7f))
                 .sanitized();
         assertEquals(16, z.ownerName().length());
         assertEquals(48, z.label().length());
@@ -303,6 +306,8 @@ class MaliciousInputTest {
         assertEquals(2048.0, s.center().y);
         assertEquals(-30_000_000.0, s.center().z);
         assertEquals(15, z.conditions().maxSkyLight());
+        assertEquals(ReverbPreset.CAVE, z.acoustics().reverb());
+        assertEquals(1f, z.acoustics().reverbMix(), "reverb mix clamped to 1");
 
         AcousticBinding b = Fixtures.richBinding(Fixtures.allTargets().get(2)).withProximityRadius(1000f)
                 .withRouting(net.acousticarchitect.core.zone.Channel.SFX, -4, 0, 77777)

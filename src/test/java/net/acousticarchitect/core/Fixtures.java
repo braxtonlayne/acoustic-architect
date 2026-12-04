@@ -21,7 +21,9 @@ import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.ReverbPreset;
 import net.acousticarchitect.core.zone.SpatialMode;
+import net.acousticarchitect.core.zone.ZoneAcoustics;
 import net.acousticarchitect.core.zone.ZoneShape;
 import net.acousticarchitect.core.zone.ZoneTrigger;
 import net.minecraft.core.BlockPos;
@@ -68,7 +70,7 @@ public final class Fixtures {
                 .withPriority(77).withFades(250, 9000).withSuppressVanillaMusic(false).withMuteVanillaSound(true)
                 .withSilence(true, 0b1010).withSpatial(SpatialMode.POSITIONAL_3D, 48f, true)
                 .withTriggersMask(ZoneTrigger.ON_ENTER.bit() | ZoneTrigger.WHILE_INSIDE.bit()).withCue(richCue())
-                .withConditions(richConditions());
+                .withConditions(richConditions()).withAcoustics(new ZoneAcoustics(ReverbPreset.CAVE, 0.65f));
     }
 
     public static List<BindingTarget> allTargets() {
