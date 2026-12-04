@@ -353,6 +353,16 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         layerFader.setTarget(on);
     }
 
+    /** LAYERED stem: its current layer gain, 0 to 1 (read-only, for dev diagnostics and tests). */
+    public float layerGain() {
+        return layerFader.gain();
+    }
+
+    /** LAYERED stem: true while the stem is fading toward, or at, full level. */
+    public boolean layerTargetOn() {
+        return layerFader.targetOn();
+    }
+
     /** Target occlusion amount in {@code [0, 1]} (set every 4 ticks by the mixer); smoothed over the next ticks. */
     public void setOcclusionTarget(float amount) {
         occlusionTarget = amount;

@@ -60,8 +60,13 @@ public final class AcousticDebugHud {
         visible = value;
     }
 
-    static boolean isVisible() {
+    public static boolean isVisible() {
         return visible;
+    }
+
+    /** The panel's lines as they would be drawn now (rebuilt fresh; for dev diagnostics and tests). */
+    public static String[] currentLines() {
+        return rebuild(new LangText());
     }
 
     @SubscribeEvent
