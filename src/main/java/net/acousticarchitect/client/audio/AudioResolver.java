@@ -48,8 +48,8 @@ public final class AudioResolver {
 
     /** Where the bytes of a clip are. Immutable. */
     public static final class Located {
-        public static final Located PENDING = new Located(Status.PENDING, null, null, AudioFormat.OGG, "pending");
-        public static final Located MISSING = new Located(Status.MISSING, null, null, AudioFormat.OGG, "missing");
+        public static final Located PENDING = new Located(Status.PENDING, null, null, AudioFormat.OGG, "pending", "pending", null);
+        public static final Located MISSING = new Located(Status.MISSING, null, null, AudioFormat.OGG, "missing", "missing", null);
 
         private final Status status;
         @Nullable
@@ -58,9 +58,14 @@ public final class AudioResolver {
         private final Path file;
         private final AudioFormat format;
         private final String description;
+        private final String identity;
+        @Nullable
+        private final AudioHeader declared;
 
         private Located(Status status, @Nullable ResourceLocation resource, @Nullable Path file, AudioFormat format,
-                        String description) {
+                        String description, String identity, @Nullable AudioHeader declared) {
+            this.identity = identity;
+            this.declared = declared;
             this.status = status;
             this.resource = resource;
             this.file = file;
@@ -74,6 +79,17 @@ public final class AudioResolver {
 
         public AudioFormat format() {
             return format;
+        }
+
+        /** Stable identity of the underlying file (vanilla resource path or custom hash), for caches. */
+        public String identity() {
+            return identity;
+        }
+
+        /** The header known without reading the file (custom refs carry it), else null. */
+        @Nullable
+        public AudioHeader declaredHeader() {
+            return declared;
         }
 
         @Override
@@ -95,7 +111,10 @@ public final class AudioResolver {
             }
             Path path = cached.get();
             AudioFormat format = path.getFileName().toString().endsWith(".wav") ? AudioFormat.WAV : custom.format();
-            return new Located(Status.READY, null, path, format, "custom " + custom.sha256());
+            AudioHeader declared = custom.sampleRate() > 0 && custom.totalSamples() > 0
+                    ? new AudioHeader(custom.channels(), custom.sampleRate(), custom.totalSamples()) : null;
+            return new Located(Status.READY, null, path, format, "custom " + custom.sha256(), "custom:" + custom.sha256(),
+                    declared);
         }
         ResourceLocation id = ((AudioSourceRef.Vanilla) ref).location();
         WeighedSoundEvents event = sounds.getSoundEvent(id);
@@ -104,10 +123,12 @@ public final class AudioResolver {
             if (sound == SoundManager.EMPTY_SOUND || sound == SoundManager.INTENTIONALLY_EMPTY_SOUND) {
                 return Located.MISSING;
             }
-            return new Located(Status.READY, sound.getPath(), null, AudioFormat.OGG, "vanilla " + id);
+            return new Located(Status.READY, sound.getPath(), null, AudioFormat.OGG, "vanilla " + id,
+                    "vanilla:" + sound.getPath(), null);
         }
         ResourceLocation file = id.getPath().endsWith(".ogg") ? id : id.withPrefix("sounds/").withSuffix(".ogg");
-        return new Located(Status.READY, file, null, AudioFormat.OGG, "vanilla file " + file);
+        return new Located(Status.READY, file, null, AudioFormat.OGG, "vanilla file " + file,
+                "vanilla:" + file, null);
     }
 
     /**
@@ -137,6 +158,33 @@ public final class AudioResolver {
             throw e;
         }
         return AudioSources.open(direct, true, spec);
+    }
+
+    /**
+     * Reads the header of the located audio (frames, rate, channels) without decoding it. Blocking; call it off the
+     * client thread.
+     */
+    public static AudioHeader probe(Located located, ResourceManager resources) throws IOException, AudioFormatException {
+        if (located.status != Status.READY) {
+            throw new IOException("Audio is not available: " + located);
+        }
+        byte[] bytes = readBytes(located, resources);
+        try {
+            if (located.format == AudioFormat.WAV) {
+                WavInfo info = WavReader.readInfo(bytes);
+                return new AudioHeader(info.channels(), info.sampleRate(), info.frames());
+            }
+            ByteBuffer direct = MemoryUtil.memAlloc(bytes.length);
+            try {
+                direct.put(bytes).flip();
+                VorbisDecoder.VorbisInfo info = VorbisDecoder.probe(direct);
+                return new AudioHeader(info.channels(), info.sampleRate(), info.totalFrames());
+            } finally {
+                MemoryUtil.memFree(direct);
+            }
+        } catch (IllegalArgumentException e) {
+            throw new AudioFormatException("Audio has no frames: " + located, e);
+        }
     }
 
     private static byte[] readBytes(Located located, ResourceManager resources) throws IOException {

@@ -9,6 +9,7 @@
     "client.ChannelAccessor",
     "client.MusicManagerAccessor",
     "client.MusicManagerMixin",
+    "client.SoundBufferLibraryMixin",
     "client.SoundEngineAccessor",
     "client.SoundEngineMixin",
     "client.SoundManagerAccessor"
