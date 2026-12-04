@@ -377,6 +377,7 @@ public final class E2eScenario {
         private UUID redstoneBindingId;
         private String uploadedSha;
         private String bakedSha;
+        private AudioSourceRef.Custom uploadedCustom;
         private long clientThreadId;
 
         Script(Minecraft mc) {
@@ -413,6 +414,13 @@ public final class E2eScenario {
                 step("8b Studio entity mode: Baton on a mob, Create", this::stepStudioEntity);
                 step("9  /acoustic list and quota", this::stepCommands);
                 step("10 persistence: save, quit to title, reload", this::stepPersistence);
+                step("12 zone reverb: EFX routing follows the zone preset", this::stepReverb);
+                step("13 layered music: stems, NIGHT/DAY gain ramps, leave", this::stepLayered);
+                step("14 /acoustic play and stop a block binding", this::stepPlayStop);
+                step("15 /acoustic audio gc preview", this::stepAudioGc);
+                step("16 zone pack: export, import at an offset", this::stepPack);
+                step("17 debug HUD lines list the zone", this::stepHud);
+                step("18 custom-audio subtitle text and options", this::stepSubtitles);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
             } catch (Throwable t) {
                 LOG.error("E2E: script crashed", t);
@@ -1919,6 +1927,7 @@ public final class E2eScenario {
             long importMs = (System.nanoTime() - t0) / 1_000_000L;
             AudioSourceRef.Custom custom = last.result();
             uploadedSha = custom.sha256();
+            uploadedCustom = custom;
             info("import DONE in " + importMs + " ms: " + custom);
             Path stored = audioDir().resolve(uploadedSha + ".ogg");
             check(Files.isRegularFile(stored), "server file missing: " + stored);
@@ -2147,6 +2156,555 @@ public final class E2eScenario {
             long playMs = waitClient("the zone to play after reload", 8_000, () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Music"));
             info("zone plays again " + playMs + " ms after re-entering");
             checkLogClean("save/quit/reload");
+        }
+
+        // ---- steps 12-18: reverb, layered music, play/stop, audio gc, packs, debug HUD, subtitles --------------------------
+
+        private static final String ZONE_EDIT_FAILED = "server refused the zone: ";
+
+        private SoundCueProfile loopCue(String name, List<CueClip> clips, PlaybackMode mode) {
+            return new SoundCueProfile(name, clips, mode, 1f, 1f, 0f, 0f, 0, 0, 0, AnalogMapping.NONE);
+        }
+
+        private CueClip musicClip(net.acousticarchitect.core.cue.LayerRule rule) {
+            return new CueClip(new AudioSourceRef.Vanilla(CoreCodec.parseId(MUSIC)), MUSIC_4S, rule);
+        }
+
+        /** A 7x6x7 MUSIC zone around {@code center} with fades of 500 ms, uploaded as the Studio would. */
+        private AcousticZone makeZone(String label, BlockPos center, SoundCueProfile cue,
+                                      net.acousticarchitect.core.zone.ZoneAcoustics acoustics) throws Exception {
+            UUID owner = onClient(() -> mc.player.getUUID());
+            String name = onClient(() -> mc.player.getGameProfile().getName());
+            AcousticZone z = AcousticZone.create(owner, name,
+                            new ZoneShape.Box(center.offset(-3, -1, -3), center.offset(3, 4, 3)))
+                    .withLabel(label).withChannel(Channel.MUSIC).withFades(500, 500).withCue(cue).withAcoustics(acoustics);
+            putZone(z);
+            return z;
+        }
+
+        private void putZone(AcousticZone z) throws Exception {
+            EditResult result = sendEdit(id -> new UpsertZone(id, z));
+            check(result.success(), ZONE_EDIT_FAILED + result.translationKey() + " " + result.args());
+            waitClient("zone '" + z.label() + "' in the client cache", 5_000, () -> {
+                AcousticZone c = ClientZoneCache.get().zone(z.id());
+                return c != null && c.acoustics().equals(z.acoustics()) && c.cue().mode() == z.cue().mode();
+            });
+        }
+
+        private void removeZone(UUID id) throws Exception {
+            EditResult result = sendEdit(req -> new net.acousticarchitect.network.c2s.DeleteZone(req, id));
+            check(result.success(), "server refused to delete zone " + id + ": " + result.translationKey());
+        }
+
+        private void quietly(String what, ThrowingRunnable r) {
+            try {
+                r.run();
+            } catch (Exception e) {
+                info("cleanup (" + what + ") failed: " + e);
+            }
+        }
+
+        private interface ThrowingRunnable {
+            void run() throws Exception;
+        }
+
+        private void enter(BlockPos center) throws Exception {
+            teleport(center.getX() + 0.5, homeY, center.getZ() + 0.5, -90f, 0f);
+        }
+
+        private void leaveToHome() throws Exception {
+            teleport(zoneA.getX() - 10.0, homeY, homeZ, -90f, 12f); // clear of every zone (homeX drifts after step 10)
+        }
+
+        /** Client thread only. */
+        @SuppressWarnings("unchecked")
+        private List<AcousticSoundInstance> instancesFor(UUID sourceId) {
+            try {
+                if (liveField == null) {
+                    liveField = AcousticMixer.class.getDeclaredField("live");
+                    liveField.setAccessible(true);
+                }
+                ObjectArrayList<AcousticSoundInstance> live = (ObjectArrayList<AcousticSoundInstance>) liveField.get(AcousticMixer.get());
+                List<AcousticSoundInstance> out = new ArrayList<>();
+                for (int i = 0; i < live.size(); i++) {
+                    if (live.get(i).source().id().equals(sourceId)) {
+                        out.add(live.get(i));
+                    }
+                }
+                return out;
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        // ---- step 12: reverb ------------------------------------------------------------------------------------------
+
+        private void stepReverb() throws Exception {
+            BlockPos center = home.offset(-40, 0, 0);
+            net.acousticarchitect.core.zone.ZoneAcoustics cave =
+                    new net.acousticarchitect.core.zone.ZoneAcoustics(net.acousticarchitect.core.zone.ReverbPreset.CAVE, 0.5f);
+            AcousticZone z = makeZone("E2E Reverb", center, loopCue("E2E reverb loop", List.of(musicClip(
+                    net.acousticarchitect.core.cue.LayerRule.ALWAYS)), PlaybackMode.LOOP), cave);
+            UUID id = z.id();
+            try {
+                int expect = net.acousticarchitect.client.audio.ReverbRouting.key(
+                        net.acousticarchitect.core.zone.ReverbPreset.CAVE, 0.5f);
+                check(expect != net.acousticarchitect.client.audio.ReverbRouting.DRY, "CAVE at 0.5 packs to DRY");
+                info("expected routing key " + Integer.toHexString(expect) + " (CAVE, send 0.5)");
+                check(onClient(() -> instancesFor(id).isEmpty()), "reverb zone sound before entering");
+                enter(center);
+                waitClient("the reverb zone to play", 8_000, () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Reverb"));
+                long routedMs = waitClient("the sound to be routed to the CAVE reverb", 8_000, () -> {
+                    for (AcousticSoundInstance i : instancesFor(id)) {
+                        if (i.reverbKey() == expect) {
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+                info("reverbKey() == CAVE/0.5 " + routedMs + " ms after the zone played");
+                // The sound thread applies the send asynchronously; its result string says what the device did.
+                waitClient("an EFX result", 5_000, () -> {
+                    String s = AcousticSoundInstance.reverbStatus();
+                    return s.contains("send applied") || s.contains("zone reverb is off");
+                });
+                String status = onClient(AcousticSoundInstance::reverbStatus);
+                boolean efx = status.contains("send applied");
+                info("reverbStatus(): \"" + status + "\" -> " + (efx ? "device has EFX, the source is routed to an auxiliary slot"
+                        : "no usable EFX on this device: clean fallback (sound stays dry, still playing)"));
+                check(playingAndAudible(nowPlaying(), "E2E Reverb"), "the sound stopped playing under reverb routing");
+                if (efx) {
+                    check(!status.contains("AL error"), "EFX reported an error: " + status);
+                }
+                // Same zone, no reverb: the live sound is un-routed.
+                int identityBefore = onClient(() -> System.identityHashCode(instancesFor(id).get(0)));
+                putZone(z.withAcoustics(net.acousticarchitect.core.zone.ZoneAcoustics.NONE));
+                long dryMs = waitClient("the sound to go dry", 6_000, () -> {
+                    List<AcousticSoundInstance> list = instancesFor(id);
+                    for (AcousticSoundInstance i : list) {
+                        if (i.reverbKey() != net.acousticarchitect.client.audio.ReverbRouting.DRY) {
+                            return false;
+                        }
+                    }
+                    return !list.isEmpty();
+                });
+                int identityAfter = onClient(() -> System.identityHashCode(instancesFor(id).get(0)));
+                info("preset NONE: reverbKey() == DRY after " + dryMs + " ms ("
+                        + (identityBefore == identityAfter ? "same sound instance un-routed" : "sound was restarted by the edit") + ")");
+                if (efx) {
+                    waitClient("the send to be cleared", 5_000, () -> AcousticSoundInstance.reverbStatus().contains("cleared"));
+                }
+                // And back on.
+                putZone(z);
+                waitClient("the sound to be routed again", 6_000, () -> {
+                    for (AcousticSoundInstance i : instancesFor(id)) {
+                        if (i.reverbKey() == expect) {
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+                info("preset CAVE again: routed again");
+                checkLogClean("zone reverb");
+            } finally {
+                quietly("leave reverb zone", this::leaveToHome);
+                quietly("delete reverb zone", () -> removeZone(id));
+            }
+        }
+
+        // ---- step 13: layered music -----------------------------------------------------------------------------------
+
+        private void setDayTime(long time) throws Exception {
+            onServer(sv -> {
+                sv.overworld().setDayTime(time);
+                return null;
+            });
+        }
+
+        private AcousticSoundInstance stem(UUID zoneId, net.acousticarchitect.core.cue.LayerRule rule) {
+            for (AcousticSoundInstance i : instancesFor(zoneId)) {
+                if (i.clip().layer() == rule) {
+                    return i;
+                }
+            }
+            return null;
+        }
+
+        private void stepLayered() throws Exception {
+            BlockPos center = home.offset(-40, 0, 20);
+            net.acousticarchitect.core.cue.LayerRule always = net.acousticarchitect.core.cue.LayerRule.ALWAYS;
+            net.acousticarchitect.core.cue.LayerRule night = net.acousticarchitect.core.cue.LayerRule.NIGHT;
+            AcousticZone z = makeZone("E2E Layers", center, loopCue("E2E layers", List.of(musicClip(always), musicClip(night)),
+                    PlaybackMode.LAYERED), net.acousticarchitect.core.zone.ZoneAcoustics.NONE);
+            UUID id = z.id();
+            try {
+                setDayTime(6000L);
+                waitClient("the client to see day", 5_000, () -> !(Math.floorMod(mc.level.getDayTime(), 24000L) >= 13000L
+                        && Math.floorMod(mc.level.getDayTime(), 24000L) < 22000L));
+                enter(center);
+                waitClient("both stems", 10_000, () -> instancesFor(id).size() == 2 && stem(id, always) != null && stem(id, night) != null);
+                int soundA = onClient(() -> stem(id, always).soundId());
+                int soundB = onClient(() -> stem(id, night).soundId());
+                check(soundA == soundB, "stems have different sound ids: " + soundA + " vs " + soundB);
+                info("2 sounds share sound id " + soundA);
+                waitTicks(25);
+                float gainAlways = onClient(() -> stem(id, always).layerGain());
+                float gainNight = onClient(() -> stem(id, night).layerGain());
+                check(onClient(() -> stem(id, always).layerTargetOn()) && gainAlways > 0.99f, "ALWAYS stem is not at full layer gain: " + gainAlways);
+                check(!onClient(() -> stem(id, night).layerTargetOn()) && gainNight < 0.01f, "NIGHT stem is audible by day: " + gainNight);
+                info("day: ALWAYS layer gain " + gainAlways + " (target on), NIGHT layer gain " + gainNight + " (target off)");
+                // Night: the NIGHT stem's target flips and its gain ramps up (1.5 s).
+                setDayTime(18000L);
+                long t0 = System.nanoTime();
+                waitClient("the NIGHT stem's target to turn on", 8_000, () -> stem(id, night).layerTargetOn());
+                info("night: NIGHT stem target on after " + (System.nanoTime() - t0) / 1_000_000L + " ms (time packet <= 1 s, rule check every 10 ticks)");
+                float mid = 0f;
+                long deadline = System.nanoTime() + 6_000_000_000L;
+                float g = 0f;
+                while (System.nanoTime() < deadline) {
+                    g = onClient(() -> stem(id, night).layerGain());
+                    if (g > 0.05f && g < 0.95f) {
+                        mid = g;
+                    }
+                    if (g >= 0.99f) {
+                        break;
+                    }
+                    Thread.sleep(20);
+                }
+                check(g >= 0.99f, "NIGHT stem gain did not ramp to 1 (stuck at " + g + ")");
+                info("NIGHT stem ramped to " + g + (mid > 0f ? " (saw an intermediate gain " + mid + ")" : " (no intermediate sample caught)"));
+                check(onClient(() -> stem(id, always).layerGain()) > 0.99f, "ALWAYS stem dipped at night");
+                // Day again: ramps back to 0.
+                setDayTime(6000L);
+                waitClient("the NIGHT stem's target to turn off", 8_000, () -> !stem(id, night).layerTargetOn());
+                waitClient("the NIGHT stem to fade to 0", 6_000, () -> stem(id, night).layerGain() < 0.01f);
+                info("day again: NIGHT stem faded back to 0");
+                check(playingAndAudible(nowPlaying(), "E2E Layers"), "layered zone stopped playing");
+                // Leaving fades both stems out.
+                leaveToHome();
+                waitClient("both stems to fade out", 8_000, () -> {
+                    List<AcousticSoundInstance> list = instancesFor(id);
+                    for (AcousticSoundInstance i : list) {
+                        if (!i.isFadingOut()) {
+                            return false;
+                        }
+                    }
+                    return true;
+                });
+                waitClient("both stems to be gone", 8_000, () -> instancesFor(id).isEmpty());
+                info("left the zone: both stems faded out and stopped");
+                checkLogClean("layered music");
+            } finally {
+                quietly("time of day", () -> setDayTime(6000L));
+                quietly("leave layered zone", this::leaveToHome);
+                quietly("delete layered zone", () -> removeZone(id));
+            }
+        }
+
+        // ---- step 14: /acoustic play and stop ------------------------------------------------------------------------
+
+        private void stepPlayStop() throws Exception {
+            BlockPos pos = home.offset(0, 0, -6);
+            onServer(sv -> {
+                sv.overworld().setBlock(pos, Blocks.STONE.defaultBlockState(), 3);
+                return null;
+            });
+            AcousticBinding b = binding("E2E Play", new BindingTarget.Block(pos.asLong()), BindingTrigger.BLOCK_INTERACT.bit(),
+                    PlaybackMode.LOOP, MUSIC, MUSIC_4S, 2400, AnalogMapping.NONE);
+            UUID id = b.id();
+            try {
+                upsert(b);
+                waitClient("the binding in the client cache", 5_000, () -> ClientZoneCache.get().bindings().at(pos.asLong()) != null);
+                check(cues(id, BindingTrigger.BLOCK_INTERACT) == 0, "cue before /acoustic play");
+                List<String> out = runCommand("acoustic play " + id);
+                info("play> " + out);
+                check(out.toString().contains("play.done"), "no success message from /acoustic play: " + out);
+                waitCueFor(id, BindingTrigger.BLOCK_INTERACT, 1, "/acoustic play", 5_000);
+                long liveMs = waitClient("the cue to be playing", 6_000, () -> !instancesFor(id).isEmpty());
+                info("binding cue playing " + liveMs + " ms after the cue arrived (LOOP, cooldown is 2400 ticks)");
+                // Within the cooldown: the command still plays it.
+                out = runCommand("acoustic play " + id);
+                check(out.toString().contains("play.done"), "second /acoustic play failed: " + out);
+                waitCueFor(id, BindingTrigger.BLOCK_INTERACT, 2, "/acoustic play within the cooldown", 5_000);
+                int stopsBefore = sink.stopsOf(id);
+                out = runCommand("acoustic stop " + id);
+                info("stop> " + out);
+                check(out.toString().contains("stop.done"), "no success message from /acoustic stop: " + out);
+                long t0 = System.nanoTime();
+                while (sink.stopsOf(id) <= stopsBefore) {
+                    check((System.nanoTime() - t0) < 5_000_000_000L, "the client never got StopBindingCue");
+                    Thread.sleep(10);
+                }
+                long goneMs = waitClient("the cue to stop", 8_000, () -> instancesFor(id).isEmpty());
+                info("StopBindingCue received; sound gone " + goneMs + " ms after the stop was seen");
+                out = runCommand("acoustic play 00000000-0000-0000-0000-00000000e2e1");
+                check(out.toString().contains("play.unknown"), "unknown id did not fail cleanly: " + out);
+                info("unknown id> " + out);
+                checkLogClean("/acoustic play and stop");
+            } finally {
+                quietly("delete play binding", () -> deleteBinding(id));
+                quietly("remove stone", () -> onServer(sv -> {
+                    sv.overworld().setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+                    return null;
+                }));
+            }
+        }
+
+        // ---- step 15: /acoustic audio gc (preview only) --------------------------------------------------------------
+
+        private void stepAudioGc() throws Exception {
+            check(uploadedSha != null && bakedSha != null, "step 7 did not leave an uploaded and a baked clip");
+            Object[] expected = onServer(sv -> {
+                AudioService audio = AudioService.current();
+                List<net.acousticarchitect.core.cue.SoundCueProfile> cues = new ArrayList<>();
+                for (ServerLevel level : sv.getAllLevels()) {
+                    AcousticSavedData data = AcousticSavedData.get(level);
+                    for (AcousticZone zone : data.zones().values()) {
+                        cues.add(zone.cue());
+                    }
+                    for (AcousticBinding binding : data.bindings().values()) {
+                        cues.add(binding.cue());
+                    }
+                }
+                java.util.Set<String> referenced = net.acousticarchitect.server.audio.AudioGc.referencedHashes(cues);
+                List<String> doomed = net.acousticarchitect.server.audio.AudioGc.unreferenced(audio.storedHashes(), referenced,
+                        audio.activeUploadHashes());
+                return new Object[] {doomed, referenced};
+            });
+            @SuppressWarnings("unchecked")
+            List<String> doomed = (List<String>) expected[0];
+            @SuppressWarnings("unchecked")
+            java.util.Set<String> referenced = (java.util.Set<String>) expected[1];
+            info("independent count: " + doomed.size() + " unreferenced stored file(s); referenced hashes: " + referenced.size());
+            check(doomed.contains(uploadedSha) == !referenced.contains(uploadedSha), "uploaded clip bookkeeping inconsistent");
+            check(doomed.contains(bakedSha) == !referenced.contains(bakedSha), "baked clip bookkeeping inconsistent");
+            List<String> out = runCommand("acoustic audio gc");
+            for (String line : out) {
+                info("gc> " + line);
+            }
+            String all = String.join("\n", out);
+            if (doomed.isEmpty()) {
+                check(all.contains("audio.gc.none"), "expected the 'none' message: " + all);
+            } else {
+                check(all.contains("audio.gc.preview(" + doomed.size() + ","), "preview does not report " + doomed.size() + " file(s): " + all);
+                check(all.contains("audio.gc.confirm"), "preview has no confirm hint: " + all);
+                check(all.contains(doomed.get(0).substring(0, 8)), "preview does not list " + doomed.get(0).substring(0, 8));
+                for (String sha : doomed) {
+                    boolean exists = Files.isRegularFile(audioDir().resolve(sha + ".ogg")) || Files.isRegularFile(audioDir().resolve(sha + ".wav"));
+                    check(exists, "the preview deleted " + sha);
+                }
+            }
+            checkLogClean("/acoustic audio gc");
+        }
+
+        // ---- step 16: zone packs --------------------------------------------------------------------------------------
+
+        private void stepPack() throws Exception {
+            BlockPos center = home.offset(0, 0, 40);
+            AcousticZone z = makeZone("E2E Pack", center, loopCue("E2E pack loop", List.of(musicClip(
+                    net.acousticarchitect.core.cue.LayerRule.ALWAYS)), PlaybackMode.LOOP),
+                    new net.acousticarchitect.core.zone.ZoneAcoustics(net.acousticarchitect.core.zone.ReverbPreset.HALL, 0.3f));
+            UUID origId = z.id();
+            Path zip = onServer(sv -> sv.getWorldPath(LevelResource.ROOT).resolve("acoustic_architect").resolve("packs")
+                    .resolve("e2e_pack.zip"));
+            java.util.Set<UUID> zonesBefore = new java.util.HashSet<>();
+            java.util.Set<UUID> bindingsBefore = new java.util.HashSet<>();
+            try {
+                Files.deleteIfExists(zip);
+                enter(center);
+                BlockPos origin = onServer(sv -> player(sv).blockPosition());
+                List<String> out = runCommand("acoustic export e2e_pack 16");
+                info("export> " + out);
+                waitServer("the pack zip", 15_000, sv -> Files.isRegularFile(zip));
+                long size = Files.size(zip);
+                check(size > 0, "empty pack file");
+                info("pack written: " + zip.getFileName() + ", " + size + " bytes, origin " + origin);
+                onServer(sv -> {
+                    AcousticSavedData d = AcousticSavedData.get(sv.overworld());
+                    for (AcousticZone q : d.zones().values()) {
+                        zonesBefore.add(q.id());
+                    }
+                    for (AcousticBinding q : d.bindings().values()) {
+                        bindingsBefore.add(q.id());
+                    }
+                    return null;
+                });
+                BlockPos dest = origin.offset(30, 0, 0);
+                out = runCommand("acoustic import e2e_pack " + dest.getX() + " " + dest.getY() + " " + dest.getZ());
+                info("import> " + out);
+                waitServer("an imported copy of the zone", 15_000, sv -> {
+                    for (AcousticZone q : AcousticSavedData.get(sv.overworld()).zones().values()) {
+                        if (!zonesBefore.contains(q.id()) && q.label().equals("E2E Pack")) {
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+                AcousticZone copy = onServer(sv -> {
+                    for (AcousticZone q : AcousticSavedData.get(sv.overworld()).zones().values()) {
+                        if (!zonesBefore.contains(q.id()) && q.label().equals("E2E Pack")) {
+                            return q;
+                        }
+                    }
+                    return null;
+                });
+                check(!copy.id().equals(origId), "the copy kept the original id");
+                ZoneShape.Box ob = (ZoneShape.Box) z.shape();
+                check(copy.shape() instanceof ZoneShape.Box, "the copy is not a box: " + copy.shape());
+                ZoneShape.Box cb = (ZoneShape.Box) copy.shape();
+                check(cb.min().equals(ob.min().offset(30, 0, 0)) && cb.max().equals(ob.max().offset(30, 0, 0)),
+                        "copy at " + cb.min() + ".." + cb.max() + ", wanted " + ob.min().offset(30, 0, 0) + ".." + ob.max().offset(30, 0, 0));
+                check(copy.acoustics().equals(z.acoustics()) && copy.cue().mode() == PlaybackMode.LOOP && copy.channel() == Channel.MUSIC,
+                        "the copy lost its settings: " + copy);
+                info("copy " + copy.id() + " at " + cb.min() + ".." + cb.max() + " (original " + ob.min() + ".." + ob.max() + "), same cue and reverb");
+                long clientMs = waitClient("both zones in the client cache", 8_000, () -> ClientZoneCache.get().zone(copy.id()) != null
+                        && ClientZoneCache.get().zone(origId) != null);
+                info("client cache has both after " + clientMs + " ms");
+                int newBindings = onServer(sv -> {
+                    int n = 0;
+                    for (AcousticBinding q : AcousticSavedData.get(sv.overworld()).bindings().values()) {
+                        n += bindingsBefore.contains(q.id()) ? 0 : 1;
+                    }
+                    return n;
+                });
+                info("import also placed " + newBindings + " binding(s) (entity-rule bindings of the dimension travel with a pack)");
+                checkLogClean("zone pack export/import");
+            } finally {
+                quietly("leave pack zone", this::leaveToHome);
+                quietly("delete imported zones and bindings", () -> {
+                    List<UUID> newZones = new ArrayList<>();
+                    List<UUID> newBindings = new ArrayList<>();
+                    onServer(sv -> {
+                        AcousticSavedData d = AcousticSavedData.get(sv.overworld());
+                        for (AcousticZone q : d.zones().values()) {
+                            if (!zonesBefore.contains(q.id()) && q.label().equals("E2E Pack")) {
+                                newZones.add(q.id());
+                            }
+                        }
+                        if (!zonesBefore.isEmpty()) {
+                            for (AcousticBinding q : d.bindings().values()) {
+                                if (!bindingsBefore.contains(q.id())) {
+                                    newBindings.add(q.id());
+                                }
+                            }
+                        }
+                        return null;
+                    });
+                    for (UUID n : newZones) {
+                        removeZone(n);
+                    }
+                    for (UUID n : newBindings) {
+                        deleteBinding(n);
+                    }
+                });
+                quietly("delete the original pack zone", () -> removeZone(origId));
+                quietly("delete the pack file", () -> Files.deleteIfExists(zip));
+            }
+            check(onServer(sv -> AcousticSavedData.get(sv.overworld()).getZone(origId) == null), "the pack test zone is still on the server");
+        }
+
+        // ---- step 17: debug HUD ---------------------------------------------------------------------------------------
+
+        private void stepHud() throws Exception {
+            boolean was = onClient(() -> AAConfig.CLIENT.debugHud.get());
+            try {
+                double cx = (zoneA.getX() + zoneB.getX() + 1) / 2.0;
+                teleport(cx, homeY, homeZ + 0.5, -90f, 0f);
+                waitClient("the zone to play", 8_000, () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Music"));
+                onClientRun(() -> AAConfig.CLIENT.debugHud.set(false));
+                waitTicks(4);
+                check(!onClient(net.acousticarchitect.client.hud.AcousticDebugHud::isVisible), "HUD visible with debugHud off");
+                onClientRun(() -> AAConfig.CLIENT.debugHud.set(true));
+                waitClient("the HUD to become visible", 5_000, net.acousticarchitect.client.hud.AcousticDebugHud::isVisible);
+                String[] lines = onClient(net.acousticarchitect.client.hud.AcousticDebugHud::currentLines);
+                for (String line : lines) {
+                    info("hud> " + line);
+                }
+                check(lines.length >= 4, "HUD built only " + lines.length + " line(s)");
+                boolean zoneListed = false;
+                boolean playingListed = false;
+                for (String line : lines) {
+                    zoneListed |= line.contains("E2E Music");
+                    playingListed |= line.contains("E2E loop");
+                }
+                check(zoneListed, "the HUD lines do not list the zone 'E2E Music'");
+                check(playingListed, "the HUD lines do not list the playing cue 'E2E loop'");
+                for (String line : lines) {
+                    check(!line.contains("hud.acoustic_architect"), "an untranslated key in the HUD: " + line);
+                }
+                // Away from every zone the zone row is gone.
+                leaveToHome();
+                try {
+                    waitClient("the zone to stop", 8_000, () -> !playing(AcousticMixer.get().nowPlaying(), "E2E Music"));
+                } catch (AssertionError e) {
+                    info("diag: player " + onClient(() -> mc.player.position()) + " home " + homeX + "," + homeZ
+                            + " nowPlaying " + onClient(() -> AcousticMixer.get().nowPlaying()) + " inside "
+                            + onClient(() -> AcousticMixer.get().insideCount()));
+                    throw e;
+                }
+                String[] away = onClient(net.acousticarchitect.client.hud.AcousticDebugHud::currentLines);
+                for (String line : away) {
+                    check(!line.contains("E2E Music"), "the HUD still lists the zone after leaving: " + line);
+                }
+                info("after leaving, the HUD has " + away.length + " lines and no 'E2E Music'");
+                checkLogClean("debug HUD");
+            } finally {
+                quietly("restore debugHud", () -> onClientRun(() -> AAConfig.CLIENT.debugHud.set(was)));
+            }
+        }
+
+        // ---- step 18: subtitles ---------------------------------------------------------------------------------------
+
+        private void stepSubtitles() throws Exception {
+            check(uploadedCustom != null, "no custom clip from step 7");
+            BlockPos center = home.offset(-40, 0, -20);
+            String cueName = "E2E subs cue";
+            AcousticZone z = makeZone("E2E Subs", center, loopCue(cueName, List.of(new CueClip(uploadedCustom, ClipRange.FULL)),
+                    PlaybackMode.LOOP), net.acousticarchitect.core.zone.ZoneAcoustics.NONE);
+            UUID id = z.id();
+            boolean subsWas = onClient(() -> mc.options.showSubtitles().get());
+            boolean customWas = onClient(() -> AAConfig.CLIENT.customSubtitles.get());
+            try {
+                enter(center);
+                waitClient("the custom clip to play", 15_000, () -> !instancesFor(id).isEmpty());
+                String expected = net.acousticarchitect.client.audio.SubtitleText.choose(uploadedCustom.displayName(), cueName);
+                check(expected != null, "no subtitle text for the clip");
+                info("clip display name '" + uploadedCustom.displayName() + "' -> expected subtitle '" + expected + "'");
+                onClientRun(() -> {
+                    mc.options.showSubtitles().set(true);
+                    AAConfig.CLIENT.customSubtitles.set(true);
+                });
+                String shown = onClient(() -> {
+                    var events = instancesFor(id).get(0).resolve(mc.getSoundManager());
+                    return events == null || events.getSubtitle() == null ? null : events.getSubtitle().getString();
+                });
+                check(expected.equals(shown), "subtitle with Subtitles on is '" + shown + "', wanted '" + expected + "'");
+                info("Subtitles on: resolve() subtitle '" + shown + "'");
+                onClientRun(() -> AAConfig.CLIENT.customSubtitles.set(false));
+                String modOff = onClient(() -> {
+                    var events = instancesFor(id).get(0).resolve(mc.getSoundManager());
+                    return events == null || events.getSubtitle() == null ? null : events.getSubtitle().getString();
+                });
+                check(modOff == null, "subtitle still shown with customSubtitles off: " + modOff);
+                onClientRun(() -> {
+                    AAConfig.CLIENT.customSubtitles.set(true);
+                    mc.options.showSubtitles().set(false);
+                });
+                String gameOff = onClient(() -> {
+                    var events = instancesFor(id).get(0).resolve(mc.getSoundManager());
+                    return events == null || events.getSubtitle() == null ? null : events.getSubtitle().getString();
+                });
+                check(gameOff == null, "subtitle still shown with Subtitles off: " + gameOff);
+                info("customSubtitles off and game Subtitles off: no subtitle");
+                checkLogClean("subtitles");
+            } finally {
+                quietly("restore subtitle options", () -> onClientRun(() -> {
+                    mc.options.showSubtitles().set(subsWas);
+                    AAConfig.CLIENT.customSubtitles.set(customWas);
+                }));
+                quietly("leave subtitle zone", this::leaveToHome);
+                quietly("delete subtitle zone", () -> removeZone(id));
+            }
         }
 
         // ---- step 11: mandate verify ------------------------------------------------------------------------------------
