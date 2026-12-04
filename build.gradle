@@ -39,6 +39,12 @@ legacyForge {
             if (project.hasProperty('audioSmoke')) {
                 systemProperty 'acoustic_architect.audioSmoke', 'true'
             }
+            // Dev only: `-Pe2e=<absolute dir>` runs net.acousticarchitect.client.dev.E2eScenario (a scripted single-player
+            // session that writes <dir>/e2e-results.txt plus screenshots), then quits.
+            if (project.hasProperty('e2e')) {
+                systemProperty 'acoustic_architect.e2e', project.property('e2e').toString()
+                systemProperty 'acoustic_architect.e2e.fixtures', file('src/test/resources/fixtures').absolutePath
+            }
         }
         server {
             server()

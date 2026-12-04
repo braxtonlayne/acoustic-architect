@@ -130,4 +130,12 @@ class ClientZoneCacheTest {
         assertTrue(hits > 0);
         assertTrue(allocated < 2048, "allocated " + allocated + " bytes over 100k checks");
     }
+
+    @Test
+    void muteCancellationCounterCounts() {
+        long before = ClientZoneCache.muteCancellations();
+        ClientZoneCache.noteMuteCancelled();
+        ClientZoneCache.noteMuteCancelled();
+        assertEquals(before + 2, ClientZoneCache.muteCancellations());
+    }
 }
