@@ -44,3 +44,4 @@ repo/
 dist/
 .gate-gradle*.log
 logs/
+.lwjgl/
