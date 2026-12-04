@@ -1,0 +1,184 @@
+package net.acousticarchitect.client.hud;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.management.ThreadMXBean;
+import java.lang.management.ManagementFactory;
+import java.util.List;
+import java.util.UUID;
+import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.ShapeType;
+import org.junit.jupiter.api.Test;
+
+class AcousticHudModelTest {
+    private static final UUID ZONE_A = new UUID(1, 1);
+    private static final UUID ZONE_B = new UUID(2, 2);
+    private static final UUID ZONE_C = new UUID(3, 3);
+
+    /** Plain text so the tests can read the output. */
+    private static final AcousticHudModel.Text TEXT = new AcousticHudModel.Text() {
+        @Override
+        public String title() {
+            return "TITLE";
+        }
+
+        @Override
+        public String channelHeader(Channel channel) {
+            return "[" + channel + "]";
+        }
+
+        @Override
+        public String noZones() {
+            return "no zones";
+        }
+
+        @Override
+        public String zoneLine(String label, int priority, String shape, boolean winner) {
+            return (winner ? "*" : "-") + label + " p" + priority + " " + shape;
+        }
+
+        @Override
+        public String nothingPlaying() {
+            return "idle";
+        }
+
+        @Override
+        public String playingLine(String cueName, String clipName, int volumePercent, boolean fading) {
+            return "play " + cueName + "/" + clipName + " " + volumePercent + "%" + (fading ? " fading" : "");
+        }
+
+        @Override
+        public String shape(ShapeType type) {
+            return type.name().toLowerCase();
+        }
+    };
+
+    private static AcousticHudModel.ZoneEntry zone(UUID id, String label, int priority, Channel channel) {
+        return new AcousticHudModel.ZoneEntry(id, label, priority, ShapeType.BOX, channel);
+    }
+
+    private static AcousticHudModel.PlayingEntry playing(UUID source, Channel channel, float volume, boolean fading) {
+        return new AcousticHudModel.PlayingEntry(source, channel, "cue", "clip.ogg", volume, fading);
+    }
+
+    @Test
+    void emptyPanelHasTitleAndEveryChannelBlock() {
+        List<String> lines = AcousticHudModel.build(List.of(), List.of(), TEXT);
+        assertEquals(List.of(
+                "TITLE",
+                "[MUSIC]", "no zones", "idle",
+                "[AMBIENT]", "no zones", "idle",
+                "[SFX]", "no zones", "idle"), lines);
+    }
+
+    @Test
+    void zonesAreListedUnderTheirChannelByPriorityThenLabel() {
+        List<AcousticHudModel.ZoneEntry> zones = List.of(
+                zone(ZONE_A, "low", 1, Channel.MUSIC),
+                zone(ZONE_B, "beta", 9, Channel.MUSIC),
+                zone(ZONE_C, "alpha", 9, Channel.MUSIC),
+                zone(UUID.randomUUID(), "ambient", 50, Channel.AMBIENT));
+        List<String> lines = AcousticHudModel.build(zones, List.of(), TEXT);
+        assertEquals(List.of(
+                "TITLE",
+                "[MUSIC]", "-alpha p9 box", "-beta p9 box", "-low p1 box", "idle",
+                "[AMBIENT]", "-ambient p50 box", "idle",
+                "[SFX]", "no zones", "idle"), lines);
+    }
+
+    @Test
+    void audibleZoneIsMarkedAndFadingOrOtherChannelDoNotWin() {
+        List<AcousticHudModel.ZoneEntry> zones = List.of(
+                zone(ZONE_A, "hall", 10, Channel.MUSIC),
+                zone(ZONE_B, "cave", 5, Channel.MUSIC),
+                zone(ZONE_C, "field", 3, Channel.AMBIENT));
+        List<AcousticHudModel.PlayingEntry> playing = List.of(
+                playing(ZONE_A, Channel.MUSIC, 0.5f, true),    // hall is fading out: not the winner
+                playing(ZONE_B, Channel.AMBIENT, 0.8f, false), // cave's sound is on the wrong channel
+                playing(ZONE_C, Channel.AMBIENT, 0.25f, false));
+        List<String> lines = AcousticHudModel.build(zones, playing, TEXT);
+        assertEquals(List.of(
+                "TITLE",
+                "[MUSIC]", "-hall p10 box", "-cave p5 box", "play cue/clip.ogg 50% fading",
+                "[AMBIENT]", "*field p3 box", "play cue/clip.ogg 80%", "play cue/clip.ogg 25%",
+                "[SFX]", "no zones", "idle"), lines);
+    }
+
+    @Test
+    void winnerIsMarkedWhenItsSoundIsAudible() {
+        List<AcousticHudModel.ZoneEntry> zones = List.of(
+                zone(ZONE_A, "hall", 10, Channel.MUSIC),
+                zone(ZONE_B, "cave", 5, Channel.MUSIC));
+        List<AcousticHudModel.PlayingEntry> playing = List.of(playing(ZONE_A, Channel.MUSIC, 1f, false));
+        List<String> lines = AcousticHudModel.build(zones, playing, TEXT);
+        assertEquals("*hall p10 box", lines.get(2));
+        assertEquals("-cave p5 box", lines.get(3));
+        assertEquals("play cue/clip.ogg 100%", lines.get(4));
+    }
+
+    @Test
+    void fadingPlayingLineIsFlagged() {
+        List<AcousticHudModel.PlayingEntry> playing = List.of(playing(ZONE_A, Channel.SFX, 0.4f, true));
+        List<String> lines = AcousticHudModel.build(List.of(), playing, TEXT);
+        assertEquals("play cue/clip.ogg 40% fading", lines.get(lines.size() - 1));
+    }
+
+    @Test
+    void volumePercentRoundsToWholePercent() {
+        assertEquals(0, AcousticHudModel.volumePercent(0f));
+        assertEquals(50, AcousticHudModel.volumePercent(0.5f));
+        assertEquals(80, AcousticHudModel.volumePercent(0.8f));
+        assertEquals(100, AcousticHudModel.volumePercent(1f));
+        assertEquals(200, AcousticHudModel.volumePercent(2f));
+    }
+
+    @Test
+    void fingerprintIsStableForSameInputsAndChangesWithState() {
+        long base = fingerprintOf(7L, 80, false, ZONE_A);
+        assertEquals(base, fingerprintOf(7L, 80, false, ZONE_A));
+        assertNotEquals(base, fingerprintOf(8L, 80, false, ZONE_A), "zone revision");
+        assertNotEquals(base, fingerprintOf(7L, 79, false, ZONE_A), "volume");
+        assertNotEquals(base, fingerprintOf(7L, 80, true, ZONE_A), "fading");
+        assertNotEquals(base, fingerprintOf(7L, 80, false, ZONE_B), "source");
+    }
+
+    @Test
+    void fingerprintFoldingAllocatesNothingOnceWarm() {
+        ThreadMXBean bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+        assertTrue(bean.isThreadAllocatedMemorySupported());
+        bean.setThreadAllocatedMemoryEnabled(true);
+        long tid = Thread.currentThread().getId();
+        long sink = 0;
+        for (int i = 0; i < 10_000; i++) {
+            sink = foldOnce(sink, i);
+        }
+        long before = bean.getThreadAllocatedBytes(tid);
+        for (int i = 0; i < 100_000; i++) {
+            sink = foldOnce(sink, i);
+        }
+        long allocated = bean.getThreadAllocatedBytes(tid) - before;
+        assertTrue(allocated < 4096, "steady-state fingerprint allocated " + allocated + " bytes");
+        assertNotEquals(0L, sink);
+    }
+
+    private static long foldOnce(long h, int i) {
+        long r = AcousticHudModel.mix(h, i);
+        r = AcousticHudModel.mix(r, AcousticHudModel.volumePercent(i * 0.001f));
+        return AcousticHudModel.mix(r, i & 1);
+    }
+
+    /** Fingerprint of a one-zone, one-sound state, folded the same way the adapter does. */
+    private static long fingerprintOf(long revision, int volumePercent, boolean fading, UUID source) {
+        long h = AcousticHudModel.mix(AcousticHudModel.SEED, revision);
+        h = AcousticHudModel.mix(h, 1);
+        h = AcousticHudModel.mix(h, source.getMostSignificantBits());
+        h = AcousticHudModel.mix(h, source.getLeastSignificantBits());
+        h = AcousticHudModel.mix(h, 1);
+        h = AcousticHudModel.mix(h, source.getMostSignificantBits());
+        h = AcousticHudModel.mix(h, source.getLeastSignificantBits());
+        h = AcousticHudModel.mix(h, volumePercent);
+        return AcousticHudModel.mix(h, fading ? 1 : 0);
+    }
+}

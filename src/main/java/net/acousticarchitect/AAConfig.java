@@ -75,10 +75,13 @@ public final class AAConfig {
         public final ForgeConfigSpec.BooleanValue customSubtitles;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> mutedCreators;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> mutedZones;
+        public final ForgeConfigSpec.BooleanValue debugHud;
 
         Client(ForgeConfigSpec.Builder b) {
             masterVolume = b.comment("Master volume for all Acoustic Architect audio (multiplied with the vanilla category sliders).")
                     .defineInRange("masterVolume", 1.0, 0.0, 1.0);
+            debugHud = b.comment("Show the acoustic debug panel (zones you are in, the winner per channel, what is playing). Also toggled by the Debug HUD key in Controls.")
+                    .define("debugHud", false);
             maxClientCacheMB = b.comment("Size of the downloaded custom audio cache (.minecraft/cache/acoustic_architect).")
                     .defineInRange("maxClientCacheMB", 512, 16, 16_384);
             syncPreloadRadius = b.comment("Download custom audio for zones within this many blocks.")
