@@ -59,6 +59,8 @@ public final class UiPreviewScreen extends AAScreen {
 
     private enum AnalogMapping { NONE, PITCH, VOLUME }
 
+    private enum Reverb { NONE, AUTO, SMALL_ROOM, STONE_ROOM, HALL, CAVE, CHAPEL, UNDERWATER }
+
     private static final class SoundEntry {
         final String name, meta;
         final Category category;
@@ -161,6 +163,8 @@ public final class UiPreviewScreen extends AAScreen {
     private SpatialMode spatialMode = SpatialMode.POSITIONAL_3D;
     private float rolloff = 48f;
     private boolean occlusion = true;
+    private Reverb reverb = Reverb.STONE_ROOM;
+    private float reverbMix = 0.4f;
     private TimeOfDay timeOfDay = TimeOfDay.ANY;
     private Weather weather = Weather.ANY;
     private int maxSkyLight = 15, maxBlockLight = 15;
@@ -449,6 +453,9 @@ public final class UiPreviewScreen extends AAScreen {
         if (e == SpatialMode.POSITIONAL_3D) {
             return "3D Positional";
         }
+        if (e == Reverb.AUTO) {
+            return "Auto (from room size)";
+        }
         if (e == TimeOfDay.DAWN_DUSK) {
             return "Dawn & Dusk";
         }
@@ -560,6 +567,27 @@ public final class UiPreviewScreen extends AAScreen {
             t.active = spatialMode == SpatialMode.POSITIONAL_3D;
             return t;
         });
+
+        if (inspectorTab == 0) {
+            form.section("Acoustics");
+            form.add((x, y, w) -> AADropdown.ofEnum(x, y, w, Component.literal("Reverb"), Reverb.class,
+                    e -> Component.literal(prettyEnum(e)), reverb, v -> {
+                        reverb = v;
+                        if (v != Reverb.NONE && reverbMix <= 0f) {
+                            reverbMix = 0.4f;
+                        }
+                        requestRebuild();
+                    }).tooltip(Component.literal("The kind of space this zone sounds like; Auto picks one from the "
+                    + "size of the room. Needs a sound device with EFX: without it sounds stay dry.")));
+            form.add((x, y, w) -> {
+                AASlider s = new AASlider(x, y, w, Component.literal("Reverb mix"), 0f, 1f, 0.01f, reverbMix,
+                        AASlider.percent(), v -> reverbMix = v).defaultValue(0.4f).tooltip(Component.literal(
+                        "How much of each sound is sent to the reverb, from 0% (dry) to 100%. Needs a sound device "
+                        + "with EFX: without it sounds stay dry."));
+                s.active = reverb != Reverb.NONE;
+                return s;
+            });
+        }
 
         form.section("Conditions");
         form.add(choice("Time", TimeOfDay.class, timeOfDay, v -> timeOfDay = v));

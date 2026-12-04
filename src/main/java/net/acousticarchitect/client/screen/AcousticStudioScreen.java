@@ -61,8 +61,10 @@ import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.ReverbPreset;
 import net.acousticarchitect.core.zone.ShapeType;
 import net.acousticarchitect.core.zone.SpatialMode;
+import net.acousticarchitect.core.zone.ZoneAcoustics;
 import net.acousticarchitect.core.zone.ZoneShape;
 import net.acousticarchitect.core.zone.ZoneTrigger;
 import net.acousticarchitect.network.AANetwork;
@@ -526,6 +528,8 @@ public final class AcousticStudioScreen extends AAScreen {
     private AAButton deleteButton, applyButton, unmuteButton;
     @Nullable
     private AAToggle suppressMusicToggle;
+    @Nullable
+    private AASlider reverbMixSlider;
     private final List<Runnable> refreshers = new ArrayList<>();
     private int browserListWidth, browserListHeight, playingTextWidth, importTextWidth, titleRoom;
     private int footerTextLeft, footerTextRight;
@@ -1423,6 +1427,7 @@ public final class AcousticStudioScreen extends AAScreen {
         deleteButton = null;
         applyButton = null;
         suppressMusicToggle = null;
+        reverbMixSlider = null;
         if (context.mode() == Mode.LIBRARY) {
             hintLines = f.split(tr("inspector.library_hint"), Math.max(40, p.w - 24));
             return;
@@ -1548,6 +1553,9 @@ public final class AcousticStudioScreen extends AAScreen {
         }
         fillCue(form, f);
         fillRouting(form);
+        if (state.kind == Kind.ZONE) {
+            fillAcoustics(form, f);
+        }
         fillConditions(form);
         fillVanillaAudio(form);
         return form.finish();
@@ -1757,6 +1765,34 @@ public final class AcousticStudioScreen extends AAScreen {
                     check(tr("inspector.occlusion"), tip("inspector.occlusion"), state.occlusion,
                             on -> state.occlusion = on)));
         }
+    }
+
+    /** The zone's reverb: a preset and how much of each sound is sent to it. */
+    private void fillAcoustics(Form form, Font f) {
+        form.section(tr("inspector.section.acoustics"));
+        Component caption = tr("inspector.reverb");
+        int autoNeeds = f.width(enumName(ReverbPreset.AUTO)) + 6 + f.width(caption);
+        form.add((x, y, w) -> {
+            // "Auto (from room size)" where the column shows it whole beside the caption, plain "Auto" where not.
+            boolean roomy = autoNeeds <= w - 14 - AAIcon.SIZE;
+            return AADropdown.ofEnum(x, y, w, caption, ReverbPreset.class,
+                    preset -> preset == ReverbPreset.AUTO && !roomy ? tr("inspector.reverb.auto") : enumName(preset),
+                    state.reverbPreset, preset -> {
+                        state.setReverbPreset(preset);
+                        if (reverbMixSlider != null) {
+                            // Picking a reverb while the mix is 0 starts it at the default level.
+                            reverbMixSlider.setValue(state.reverbMix);
+                        }
+                        changed();
+                    }).tooltip(tip("inspector.reverb"));
+        });
+        form.add(enabledWhen(() -> state.reverbPreset != ReverbPreset.NONE, (x, y, w) -> {
+            AASlider mix = new AASlider(x, y, w, tr("inspector.reverb_mix"), 0f, 1f, 0.01f, state.reverbMix,
+                    AASlider.percent(), v -> state.reverbMix = v).defaultValue(ZoneAcoustics.DEFAULT_MIX)
+                    .tooltip(tip("inspector.reverb_mix"));
+            reverbMixSlider = mix;
+            return mix;
+        }));
     }
 
     private void fillConditions(Form form) {
