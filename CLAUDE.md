@@ -100,3 +100,13 @@ warnings from our code and no stubbed methods, TODOs or placeholder logic.
 - `client.AudioFetcher` — custom audio on this client: `cached(sha)`, `request(sha)`, `isDownloading(sha)`.
   Implemented by the network layer, installed with `AudioFetcher.install`, used by the mixer and Studio.
 - `client.ClientSelection` — Baton PosA/PosB and selected zone (static, client thread).
+- `client.studio.ClipEditors` — Studio audio contract: `open(source, range)` → `ClipEditor` (a `WaveformModel` plus
+  load state, preview transport, normalize, bake+upload) and `importer()` → `AudioImporter` (file dialog, drag-and-drop,
+  validate/hash/upload with progress). Implemented in `client.studio.impl`, consumed by `client.screen`.
+
+## Network/server notes (wave B)
+- Upload chunks are 32 000 bytes (a serverbound custom payload is capped at 32 767). Download chunks are 32 768.
+- Client-side network state for screens: `network.client.ClientNetState` (`settings()`, `library()`,
+  `libraryRevision()`, `newRequest(callback)` for EditResult, `addUploadListener`).
+- Door/lever/button/plate triggers come from `VanillaGameEvent` (those blocks never fire NeighborNotify).
+- Every sound goes through Minecraft's streaming channel pool (~8 channels). Keep concurrent cues low.
