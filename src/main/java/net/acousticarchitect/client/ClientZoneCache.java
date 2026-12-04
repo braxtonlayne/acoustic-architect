@@ -47,8 +47,19 @@ public final class ClientZoneCache {
     /** Zones that mute vanilla sound: silence zones, and zones with muteVanillaSound. */
     private int silenceZoneCount;
     private long revision;
+    private static long muteCancellations;
 
     private ClientZoneCache() {
+    }
+
+    /** Called by the sound-engine mixin each time it cancels a vanilla sound (a plain counter; client thread). */
+    public static void noteMuteCancelled() {
+        muteCancellations++;
+    }
+
+    /** How many vanilla sounds the mute mixin has cancelled since the game started (diagnostics, end-to-end test). */
+    public static long muteCancellations() {
+        return muteCancellations;
     }
 
     public static ClientZoneCache get() {

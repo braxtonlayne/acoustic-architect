@@ -23,6 +23,7 @@ public abstract class SoundEngineMixin {
         }
         if (ClientZoneCache.get().shouldMuteVanilla(sound.getX(), sound.getY(), sound.getZ(),
                 sound.getSource().ordinal())) {
+            ClientZoneCache.noteMuteCancelled();
             ci.cancel();
         }
     }
