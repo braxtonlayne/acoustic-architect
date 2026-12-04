@@ -1,0 +1,113 @@
+{
+  "id": "flood_room",
+  "icon": "minecraft:bricks",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:spruce_planks",
+    "camera": { "yaw": 30, "pitch": 32, "zoom": 1.0 },
+    "fill": [
+      { "from": [1, 1, 1], "to": [7, 3, 7], "block": "minecraft:stone_bricks" },
+      { "from": [2, 1, 2], "to": [6, 3, 6], "block": "minecraft:air" },
+      { "from": [1, 4, 1], "to": [7, 4, 7], "block": "minecraft:glass" }
+    ],
+    "blocks": [
+      { "pos": [4, 1, 3], "block": "minecraft:jukebox" },
+      { "pos": [2, 1, 2], "block": "minecraft:bookshelf" },
+      { "pos": [2, 2, 2], "block": "minecraft:bookshelf" },
+      { "pos": [4, 1, 7], "block": "minecraft:oak_door", "state": { "half": "lower", "facing": "south" } },
+      { "pos": [4, 2, 7], "block": "minecraft:oak_door", "state": { "half": "upper", "facing": "south" } }
+    ]
+  },
+  "steps": [
+    {
+      "text": "idea",
+      "duration": 110,
+      "actions": [
+        { "type": "highlight_room", "at": 10, "from": [2, 1, 2], "to": [6, 3, 6], "seed": [4, 1, 5], "color": "music" },
+        { "type": "callout", "at": 60, "point": [4.5, 3.5, 2.5], "text": "room", "color": "music" }
+      ]
+    },
+    {
+      "text": "walls",
+      "duration": 110,
+      "actions": [
+        { "type": "callout", "at": 5, "point": [1.5, 2.5, 4.5], "text": "wall", "color": "accent" },
+        { "type": "callout", "at": 20, "point": [4.5, 2.0, 7.5], "text": "door", "color": "accent" },
+        { "type": "callout", "at": 35, "point": [6.5, 4.5, 2.5], "text": "roof", "color": "accent" }
+      ]
+    },
+    {
+      "text": "open_studio",
+      "duration": 110,
+      "actions": [
+        { "type": "entity", "at": 0, "entity": "player", "point": [4.5, 1.0, 5.2] },
+        { "type": "item", "at": 5, "point": [4.5, 5.8, 5.2], "item": "acoustic_architect:tuning_baton", "click": "sneak_right" },
+        {
+          "type": "studio", "at": 30, "title": "screen.acoustic_architect.inspector.section.zone",
+          "rows": [
+            { "kind": "tab", "label": "screen.acoustic_architect.inspector.tab.zone" },
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.shape", "value": "screen.acoustic_architect.enum.shape_type.flood_room" }
+          ],
+          "pointer": 1
+        }
+      ]
+    },
+    {
+      "text": "fill",
+      "duration": 110,
+      "actions": [
+        { "type": "entity", "at": 0, "entity": "player", "point": [4.5, 1.0, 5.2] },
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.shape",
+          "rows": [
+            { "kind": "button", "label": "screen.acoustic_architect.inspector.flood.here" },
+            { "kind": "button", "label": "screen.acoustic_architect.inspector.create" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "walk",
+      "duration": 140,
+      "actions": [
+        { "type": "camera", "at": 0, "for": 25, "yaw": 15 },
+        { "type": "highlight_room", "at": 0, "from": [2, 1, 2], "to": [6, 3, 6], "seed": [4, 1, 5], "color": "music", "id": "room", "keep": true },
+        { "type": "blockstate", "at": 15, "pos": [4, 1, 7], "state": { "open": "true" } },
+        { "type": "blockstate", "at": 15, "pos": [4, 2, 7], "state": { "open": "true" } },
+        { "type": "entity", "at": 20, "walk": 60, "entity": "player", "point": [4.5, 1.0, 8.4], "to": [4.5, 1.0, 5.0] },
+        { "type": "sound", "at": 60, "point": [4.5, 2.0, 4.5], "channel": "music", "fade": "in", "play": "minecraft:block.note_block.harp" }
+      ]
+    },
+    {
+      "text": "leak",
+      "duration": 120,
+      "actions": [
+        { "type": "clear", "at": 0, "target": "room" },
+        { "type": "blockstate", "at": 0, "pos": [4, 1, 7], "state": { "open": "false" } },
+        { "type": "blockstate", "at": 0, "pos": [4, 2, 7], "state": { "open": "false" } },
+        { "type": "camera", "at": 0, "for": 25, "yaw": 55 },
+        { "type": "remove", "at": 25, "pos": [7, 2, 4] },
+        { "type": "highlight_box", "at": 40, "from": [7, 2, 4], "to": [7, 2, 4], "color": "silence" },
+        { "type": "callout", "at": 50, "point": [7.5, 2.5, 4.5], "text": "hole", "color": "silence" },
+        { "type": "callout", "at": 75, "point": [4.5, 3.5, 2.5], "text": "cap", "color": "silence" }
+      ]
+    },
+    {
+      "text": "refill",
+      "duration": 130,
+      "actions": [
+        { "type": "place", "at": 5, "pos": [7, 2, 4], "block": "minecraft:stone_bricks" },
+        {
+          "type": "studio", "at": 20, "title": "screen.acoustic_architect.inspector.section.shape",
+          "rows": [
+            { "kind": "toggle", "label": "screen.acoustic_architect.inspector.flood.refill", "value": "screen.acoustic_architect.tutorial.toggle.on" },
+            { "kind": "button", "label": "screen.acoustic_architect.inspector.apply" }
+          ],
+          "pointer": 0
+        },
+        { "type": "highlight_room", "at": 60, "from": [2, 1, 2], "to": [6, 3, 6], "seed": [4, 1, 5], "color": "music" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "id": "zone_triggers",
+  "icon": "minecraft:tripwire_hook",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:grass_block",
+    "camera": { "yaw": 35, "pitch": 28, "zoom": 1.0 },
+    "blocks": [
+      { "pos": [4, 1, 4], "block": "minecraft:jukebox" }
+    ]
+  },
+  "steps": [
+    {
+      "text": "three",
+      "duration": 100,
+      "actions": [
+        { "type": "highlight_box", "at": 5, "from": [2, 1, 2], "to": [6, 3, 6], "color": "music" },
+        {
+          "type": "studio", "at": 20, "title": "screen.acoustic_architect.inspector.section.triggers",
+          "rows": [
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.zone_trigger.on_enter" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.zone_trigger.on_exit" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.zone_trigger.while_inside", "value": "screen.acoustic_architect.tutorial.toggle.on" }
+          ],
+          "pointer": 2
+        }
+      ]
+    },
+    {
+      "text": "while_inside",
+      "duration": 130,
+      "actions": [
+        { "type": "highlight_box", "at": 0, "from": [2, 1, 2], "to": [6, 3, 6], "color": "music" },
+        { "type": "entity", "at": 5, "walk": 60, "entity": "player", "point": [0.6, 1.0, 7.8], "to": [3.5, 1.0, 5.3] },
+        { "type": "sound", "at": 45, "for": 80, "point": [4.5, 2.0, 4.5], "channel": "music", "fade": "in", "play": "minecraft:block.note_block.harp" },
+        { "type": "callout", "at": 60, "point": [4.5, 3.4, 2.5], "text": "keeps_playing", "color": "music" }
+      ]
+    },
+    {
+      "text": "on_enter",
+      "duration": 130,
+      "actions": [
+        { "type": "highlight_box", "at": 0, "from": [2, 1, 2], "to": [6, 3, 6], "color": "event" },
+        { "type": "entity", "at": 5, "walk": 60, "entity": "player", "point": [0.6, 1.0, 7.8], "to": [3.5, 1.0, 5.3] },
+        { "type": "sound", "at": 50, "for": 30, "point": [2.5, 1.5, 6.5], "channel": "music", "play": "minecraft:block.note_block.chime" },
+        { "type": "callout", "at": 55, "point": [2.5, 2.4, 6.5], "text": "plays_once", "color": "event" }
+      ]
+    },
+    {
+      "text": "on_exit",
+      "duration": 130,
+      "actions": [
+        { "type": "highlight_box", "at": 0, "from": [2, 1, 2], "to": [6, 3, 6], "color": "event" },
+        { "type": "entity", "at": 5, "walk": 60, "entity": "player", "point": [3.5, 1.0, 5.3], "to": [0.6, 1.0, 7.8] },
+        { "type": "sound", "at": 60, "for": 30, "point": [4.5, 2.0, 4.5], "channel": "music", "play": "minecraft:block.note_block.bell" },
+        { "type": "callout", "at": 65, "point": [4.5, 3.4, 4.5], "text": "plays_once", "color": "event" }
+      ]
+    },
+    {
+      "text": "which",
+      "duration": 130,
+      "actions": [
+        { "type": "item", "at": 5, "point": [1.5, 2.2, 4.5], "item": "minecraft:bell" },
+        { "type": "callout", "at": 12, "point": [1.5, 2.9, 4.5], "text": "sting", "color": "event" },
+        { "type": "sound", "at": 30, "for": 30, "point": [1.5, 1.5, 4.5], "channel": "sfx", "play": "minecraft:block.note_block.bell" },
+        { "type": "item", "at": 50, "point": [7.0, 2.2, 4.5], "item": "minecraft:music_disc_cat" },
+        { "type": "callout", "at": 57, "point": [7.0, 2.9, 4.5], "text": "loop", "color": "music" },
+        { "type": "sound", "at": 70, "for": 55, "point": [7.0, 1.5, 4.5], "channel": "music" }
+      ]
+    },
+    {
+      "text": "colours",
+      "duration": 120,
+      "actions": [
+        { "type": "highlight_box", "at": 5, "from": [0, 1, 1], "to": [3, 3, 4], "color": "music" },
+        { "type": "callout", "at": 12, "point": [1.5, 3.0, 2.5], "text": "only_inside", "color": "music" },
+        { "type": "highlight_box", "at": 30, "from": [5, 1, 1], "to": [8, 3, 4], "color": "event" },
+        { "type": "callout", "at": 37, "point": [6.5, 3.0, 2.5], "text": "has_sting", "color": "event" },
+        { "type": "item", "at": 55, "point": [4.5, 3.2, 6.0], "item": "acoustic_architect:tuning_baton" }
+      ]
+    }
+  ]
+}
