@@ -110,3 +110,11 @@ warnings from our code and no stubbed methods, TODOs or placeholder logic.
   `libraryRevision()`, `newRequest(callback)` for EditResult, `addUploadListener`).
 - Door/lever/button/plate triggers come from `VanillaGameEvent` (those blocks never fire NeighborNotify).
 - Every sound goes through Minecraft's streaming channel pool (~8 channels). Keep concurrent cues low.
+
+## Tutorial (`/acousticarchitect tutorial`)
+- Chapters are data: `assets/acoustic_architect/tutorial/<id>.json` + an entry in `tutorial/index.json` + `tutorial.acoustic_architect.<id>.*`
+  lang keys. The format and every action are documented in `docs/TUTORIAL_FORMAT.md`; `TutorialContentTest` validates all
+  chapters. Pure code in `net.acousticarchitect.tutorial`, the screen in `client.tutorial`.
+- Block/item/entity/sound ids only resolve in game: e2e step 19 walks every chapter (an `only.txt` in the e2e output dir
+  with step numbers, e.g. `1` and `19`, runs just those steps).
+- When a feature changes, update its chapter.

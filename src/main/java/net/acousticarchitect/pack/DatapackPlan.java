@@ -1,5 +1,6 @@
 package net.acousticarchitect.pack;
 
+import net.acousticarchitect.core.CoreCodec;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -18,7 +19,7 @@ import net.minecraft.resources.ResourceLocation;
  * ({@code UUID.nameUUIDFromBytes("<ns>:<path>#<index>")}), so a reload updates entries in place.
  */
 public final class DatapackPlan {
-    public static final ResourceLocation DEFAULT_DIMENSION = new ResourceLocation("minecraft", "overworld");
+    public static final ResourceLocation DEFAULT_DIMENSION = CoreCodec.parseId("minecraft:overworld");
 
     /** What one dimension should contain. */
     public record Desired(Map<UUID, AcousticZone> zones, Map<UUID, AcousticBinding> bindings) {
