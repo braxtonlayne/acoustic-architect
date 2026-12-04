@@ -72,6 +72,7 @@ public final class AAConfig {
         public final ForgeConfigSpec.DoubleValue masterVolume;
         public final ForgeConfigSpec.IntValue maxClientCacheMB;
         public final ForgeConfigSpec.IntValue syncPreloadRadius;
+        public final ForgeConfigSpec.BooleanValue customSubtitles;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> mutedCreators;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> mutedZones;
 
@@ -82,6 +83,8 @@ public final class AAConfig {
                     .defineInRange("maxClientCacheMB", 512, 16, 16_384);
             syncPreloadRadius = b.comment("Download custom audio for zones within this many blocks.")
                     .defineInRange("syncPreloadRadius", 96, 16, 512);
+            customSubtitles = b.comment("Show custom audio cues in the vanilla subtitle overlay (needs Subtitles on in the accessibility options).")
+                    .define("customSubtitles", true);
             mutedCreators = b.comment("Player UUIDs whose zones and triggers you never hear (anti-grief blocklist).")
                     .defineListAllowEmpty("mutedCreators", List.of(), AAConfig::isUuidString);
             mutedZones = b.comment("Zone/binding UUIDs you never hear.")

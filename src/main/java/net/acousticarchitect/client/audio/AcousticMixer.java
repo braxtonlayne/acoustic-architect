@@ -28,10 +28,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.sounds.SoundManager;
+import net.acousticarchitect.core.cue.ClipRange;
+import net.acousticarchitect.core.cue.PlaybackMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -69,6 +73,8 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     private final MixerPlanner planner = new MixerPlanner(this, mutes, System.nanoTime());
     private final ClientConditions conditions = new ClientConditions();
     private final RandomSource random = RandomSource.create();
+    private final RandomSource preloadRandom = RandomSource.create();
+    private final PreloadPlanner preloadPlanner = new PreloadPlanner();
     private final ObjectArrayList<AcousticZone> zoneScratch = new ObjectArrayList<>();
     private final ObjectArrayList<CueSource> insideScratch = new ObjectArrayList<>();
     private final Object2ObjectOpenHashMap<UUID, CueSource> sourceCache = new Object2ObjectOpenHashMap<>();
@@ -209,6 +215,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         }
         if (tick % KNOWN_CACHED_RESET_TICKS == 1) {
             knownCached.clear();
+            preloadPlanner.reset();
         }
     }
 
@@ -516,7 +523,11 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
 
     // ---------------------------------------------------------------------------------------------- preload
 
-    /** Spec 4.3: ask for custom audio of zones near the player so it is on disk before it is needed. */
+    /**
+     * Spec 4.3: ask for custom audio of zones near the player so it is on disk before it is needed, and decode the
+     * vanilla clips of nearby zones and block bindings that would play as static sounds, so their first play does not
+     * stream. The vanilla part is skipped (one comparison) while nothing changed; see {@link PreloadPlanner}.
+     */
     private void preload(Minecraft mc) {
         Camera camera = mc.gameRenderer.getMainCamera();
         if (!camera.isInitialized()) {
@@ -529,7 +540,8 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         } catch (IllegalStateException e) {
             return;
         }
-        ClientZoneCache.get().zones().collectNear(c.x, c.y, c.z, AAConfig.CLIENT.syncPreloadRadius.get(), zoneScratch);
+        int radius = AAConfig.CLIENT.syncPreloadRadius.get();
+        ClientZoneCache.get().zones().collectNear(c.x, c.y, c.z, radius, zoneScratch);
         for (int i = 0; i < zoneScratch.size(); i++) {
             List<CueClip> clips = zoneScratch.get(i).cue().clips();
             for (int j = 0; j < clips.size(); j++) {
@@ -542,7 +554,70 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
                 }
             }
         }
+        long cell = ChunkPos.asLong(Mth.floor(c.x) >> 4, Mth.floor(c.z) >> 4);
+        long revision = ClientZoneCache.get().revision();
+        if (preloadPlanner.needsScan(revision, cell)) {
+            preloadPlanner.beginPass(revision, cell);
+            for (int i = 0; i < zoneScratch.size(); i++) {
+                AcousticZone zone = zoneScratch.get(i);
+                preloadVanilla(mc, zone.cue(), zone.spatialMode());
+            }
+            double r2 = (double) radius * radius;
+            for (AcousticBinding b : ClientZoneCache.get().bindings().values()) {
+                if (b.target() instanceof BindingTarget.Block block) {
+                    double dx = block.x() + 0.5 - c.x;
+                    double dy = block.y() + 0.5 - c.y;
+                    double dz = block.z() + 0.5 - c.z;
+                    if (dx * dx + dy * dy + dz * dz <= r2) {
+                        preloadVanilla(mc, b.cue(), b.spatialMode());
+                    }
+                }
+            }
+        }
         zoneScratch.clear();
+    }
+
+    /** Decodes the vanilla clips of one cue that play as static sounds, within the pass's budget. */
+    private void preloadVanilla(Minecraft mc, SoundCueProfile cue, SpatialMode spatial) {
+        if (cue.mode() == PlaybackMode.LOOP) {
+            return; // loops stream
+        }
+        boolean mono = spatial == SpatialMode.POSITIONAL_3D;
+        float gain = StaticPcmPolicy.quantizeGain(VolumeSplit.pcmGain(cue.volume()));
+        List<CueClip> clips = cue.clips();
+        for (int i = 0; i < clips.size(); i++) {
+            CueClip clip = clips.get(i);
+            if (!(clip.source() instanceof AudioSourceRef.Vanilla)) {
+                continue;
+            }
+            long id = PreloadPlanner.id(clip.hashCode(), mono, gain);
+            if (!preloadPlanner.wantsAttempt(id)) {
+                continue;
+            }
+            AudioResolver.Located located = AudioResolver.locate(clip.source(), mc.getSoundManager(), preloadRandom);
+            if (located.status() != AudioResolver.Status.READY) {
+                preloadPlanner.giveUp(id);
+                continue;
+            }
+            AudioHeader header = StaticPcmCache.get().header(located);
+            if (header == null) {
+                preloadPlanner.noteAttempt(id); // still being probed (or unreadable): look again next pass
+                continue;
+            }
+            ClipRange range = clip.range();
+            if (!StaticPcmPolicy.isStatic(false, range.startSample(), range.endSample(), header)) {
+                preloadPlanner.giveUp(id);
+                continue;
+            }
+            if (!preloadPlanner.takeDecode()) {
+                return; // budget used up; the rest follows next pass
+            }
+            preloadPlanner.noteAttempt(id);
+            StaticClipKey key = new StaticClipKey(located.identity(), range.startSample(), range.endSample(),
+                    range.normalizeGainDb(), range.edgeFadeMs(), mono, gain);
+            long frames = StaticPcmPolicy.clippedFrames(range.startSample(), range.endSample(), header);
+            StaticPcmCache.get().acquire(key, located, range, StaticPcmPolicy.pcmBytes(frames, header.channels(), mono));
+        }
     }
 
     // ---------------------------------------------------------------------------------------------- diagnostics
