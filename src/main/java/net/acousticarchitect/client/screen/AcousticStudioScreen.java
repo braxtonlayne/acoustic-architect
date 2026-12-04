@@ -1345,7 +1345,7 @@ public final class AcousticStudioScreen extends AAScreen {
             // The clip was switched (or the Studio closed) while baking: the slice is in the library, nothing more.
             return;
         }
-        state.setSelectedClip(new CueClip(baked.source(), baked.range()));
+        state.setSelectedClip(new CueClip(baked.source(), baked.range(), state.clip().layer()));
         openEditor();
         requestRebuild();
     }

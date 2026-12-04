@@ -33,6 +33,8 @@ import net.acousticarchitect.core.zone.Channel;
  *       entry (a random clip, never the same twice in a row); ONCE_PER_PLAYER_SESSION is ONE_SHOT remembered until
  *       {@link #resetSession}; SHUFFLE_PLAYLIST plays every clip in a random order (no clip twice in a row, also across
  *       reshuffles) with a silent gap of {@code minGapTicks..maxGapTicks} between clips.</li>
+ *   <li>LAYERED plans like LOOP (one playback, one sound id); the executor starts all of its stems under that id and
+ *       reports the end once, when the last stem is gone.</li>
  *   <li>Muted creators/zones are treated as not there; {@code cooldownTicks} limits how often a source can start an
  *       event.</li>
  * </ul>
@@ -348,7 +350,7 @@ public final class MixerPlanner {
         p.src = src;
         p.event = true;
         p.sting = sting;
-        p.loop = !sting && src.binding() && mode == PlaybackMode.LOOP;
+        p.loop = !sting && src.binding() && mode.loops();
         p.firstClip = true;
         p.born = tick;
         p.seq = ++seq;
@@ -482,7 +484,7 @@ public final class MixerPlanner {
         p.clipIndex = pickClip(p);
         p.fadeInTicks = p.firstClip ? FadeEnvelope.msToTicks(src.fadeInMs()) : 0;
         if (!p.event) {
-            p.loop = src.cue().mode() == PlaybackMode.LOOP;
+            p.loop = src.cue().mode().loops();
         }
         p.soundId = nextSoundId++;
         StartResult result = listener.start(p);
@@ -512,7 +514,7 @@ public final class MixerPlanner {
             return 0;
         }
         PlaybackMode mode = p.src.cue().mode();
-        if (mode == PlaybackMode.LOOP) {
+        if (mode.loops()) {
             return 0;
         }
         if (mode == PlaybackMode.SHUFFLE_PLAYLIST && !p.event) {
@@ -595,7 +597,7 @@ public final class MixerPlanner {
         }
         PlaybackMode mode = p.src.cue().mode();
         switch (mode) {
-            case LOOP -> {
+            case LOOP, LAYERED -> {
                 p.active = false;
                 p.retryAt = tick + FAILED_RETRY_TICKS; // a loop only ends abnormally (device change, stream error)
             }

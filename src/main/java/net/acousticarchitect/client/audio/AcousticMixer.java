@@ -35,6 +35,9 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -46,7 +49,8 @@ import net.minecraftforge.common.ForgeConfigSpec;
  * for playback. Client thread only; ticked from {@link AcousticAudioClientEvents} once per client tick.
  *
  * <p>Cadence: zone presence every 2 ticks (camera position against {@code ClientZoneCache}), occlusion rays and
- * reverb routing every 4 ticks, entity proximity every 10, config refresh every 20, custom-audio preload every 40.
+ * reverb routing every 4 ticks, entity proximity and LAYERED stem rules every 10, config refresh every 20, custom-audio
+ * preload every 40.
  * Everything on those paths reuses its buffers; the only allocations are when a sound starts (the instance) and the
  * diagnostics snapshot.
  *
@@ -87,6 +91,9 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     private final ObjectArrayList<UUID> proximityActive = new ObjectArrayList<>();
     private final LevelSolids solids = new LevelSolids();
     private final ObjectOpenHashSet<String> warnedMissing = new ObjectOpenHashSet<>();
+    private final LayerState layers = new LayerState();
+    private final AudioResolver.Located[] stemAudio = new AudioResolver.Located[SoundCueProfile.MAX_LAYERS];
+    private final AcousticSoundInstance[] stems = new AcousticSoundInstance[SoundCueProfile.MAX_LAYERS];
 
     private long tick;
     @Nullable
@@ -155,6 +162,12 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         if (tick % OCCLUSION_INTERVAL == 0 && !live.isEmpty()) {
             occlusion(mc, level);
             routeReverb();
+        }
+        if (player.hurtTime > 0) {
+            layers.noteHurt(tick);
+        }
+        if (tick % LayerState.INTERVAL_TICKS == 0 && !live.isEmpty()) {
+            updateLayers(level, player);
         }
         if (tick % PROXIMITY_INTERVAL == 0 && (ClientZoneCache.get().bindings().hasEntityBindings()
                 || !proximityActive.isEmpty())) {
@@ -240,6 +253,9 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
 
     @Override
     public MixerPlanner.StartResult start(MixerPlanner.Playback p) {
+        if (p.src().cue().mode() == PlaybackMode.LAYERED) {
+            return startLayered(p);
+        }
         AcousticSoundInstance inst = begin(p.src(), p.clipIndex(), p.soundId(), p.loop(), p.fadeInTicks(),
                 p.pitchOverride(), p.volumeOverride(), p.x(), p.y(), p.z(), p.entityId(), p.trigger(), true);
         return inst == null ? lastFailure : MixerPlanner.StartResult.STARTED;
@@ -249,13 +265,12 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     public void stop(int soundId, int fadeOutTicks) {
         for (int i = 0; i < live.size(); i++) {
             AcousticSoundInstance inst = live.get(i);
-            if (inst.soundId() == soundId) {
+            if (inst.soundId() == soundId) { // every stem of a LAYERED playback shares the id: all fade together
                 if (fadeOutTicks <= 0) {
                     inst.stopNow();
                 } else {
                     inst.beginStop(fadeOutTicks);
                 }
-                return;
             }
         }
     }
@@ -271,22 +286,8 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         Minecraft mc = Minecraft.getInstance();
         SoundCueProfile cue = src.cue();
         CueClip clip = cue.clips().get(Math.min(Math.max(clipIndex, 0), cue.clips().size() - 1));
-        AudioResolver.Located located;
-        try {
-            located = AudioResolver.locate(clip.source(), mc.getSoundManager(), random);
-        } catch (IllegalStateException e) {
-            lastFailure = MixerPlanner.StartResult.FAILED; // the audio fetcher is not installed yet
-            return null;
-        }
-        if (located.status() == AudioResolver.Status.PENDING) {
-            lastFailure = MixerPlanner.StartResult.PENDING;
-            return null;
-        }
-        if (located.status() == AudioResolver.Status.MISSING) {
-            if (warnedMissing.add(clip.source().toString())) {
-                AcousticArchitect.LOG.warn("No playable audio for {} in '{}'", clip.source(), src.label());
-            }
-            lastFailure = MixerPlanner.StartResult.FAILED;
+        AudioResolver.Located located = locate(mc, src, clip);
+        if (located == null) {
             return null;
         }
         boolean analogVolume = !Float.isNaN(volumeOverride);
@@ -306,7 +307,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         SoundSource category = SoundCategories.forCue(src.channel(), trigger);
         AcousticSoundInstance inst = new AcousticSoundInstance(src, soundId, clip, located, category, x, y, z,
                 entityId, loop, requested, maxVolume, pitch, fadeInTicks, allowStatic);
-        if (!inst.isStatic() && !reserveStream(src.priority())) {
+        if (!inst.isStatic() && !reserveStreams(src.priority(), 1)) {
             lastFailure = MixerPlanner.StartResult.PENDING; // every streaming slot is taken; ask again shortly
             return null;
         }
@@ -322,29 +323,245 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         return inst;
     }
 
+    /** Finds the audio of one clip; null (with {@link #lastFailure} set) while it downloads or when it is missing. */
+    @Nullable
+    private AudioResolver.Located locate(Minecraft mc, CueSource src, CueClip clip) {
+        AudioResolver.Located located;
+        try {
+            located = AudioResolver.locate(clip.source(), mc.getSoundManager(), random);
+        } catch (IllegalStateException e) {
+            lastFailure = MixerPlanner.StartResult.FAILED; // the audio fetcher is not installed yet
+            return null;
+        }
+        if (located.status() == AudioResolver.Status.PENDING) {
+            lastFailure = MixerPlanner.StartResult.PENDING;
+            return null;
+        }
+        if (located.status() == AudioResolver.Status.MISSING) {
+            if (warnedMissing.add(clip.source().toString())) {
+                AcousticArchitect.LOG.warn("No playable audio for {} in '{}'", clip.source(), src.label());
+            }
+            lastFailure = MixerPlanner.StartResult.FAILED;
+            return null;
+        }
+        return located;
+    }
+
     /**
-     * True when a streaming sound of priority {@code priority} may start: fewer than {@link #STREAM_CAP} streaming
-     * sounds are live (fading-out ones do not count). Otherwise the lowest-priority streaming sound, if it ranks below
-     * the newcomer, is faded out to make room for the retry, and false is returned.
+     * Starts every stem of a LAYERED playback in the same tick, all sharing the playback's sound id (so {@link #stop}
+     * fades them together and the planner hears of the end once, when the last stem is gone), with one volume and one
+     * pitch so they stay in step. Stems loop their own clip range: equal ranges stay aligned across loops, stems of
+     * different lengths each loop on their own. A stem whose audio is missing is left out; while any stem is still
+     * downloading nothing starts (PENDING), so the stems never start apart. Each stem starts at its layer rule's gain
+     * and is retargeted by {@link #updateLayers} every {@link LayerState#INTERVAL_TICKS} ticks.
      */
-    private boolean reserveStream(int priority) {
+    private MixerPlanner.StartResult startLayered(MixerPlanner.Playback p) {
+        Minecraft mc = Minecraft.getInstance();
+        CueSource src = p.src();
+        SoundCueProfile cue = src.cue();
+        int n = Math.min(cue.clips().size(), SoundCueProfile.MAX_LAYERS);
+        int playable = 0;
+        for (int i = 0; i < n; i++) {
+            AudioResolver.Located located = locate(mc, src, cue.clips().get(i));
+            if (located == null && lastFailure == MixerPlanner.StartResult.PENDING) {
+                clearStems();
+                return MixerPlanner.StartResult.PENDING;
+            }
+            stemAudio[i] = located;
+            if (located != null) {
+                playable++;
+            }
+        }
+        if (playable == 0) {
+            clearStems();
+            return MixerPlanner.StartResult.FAILED;
+        }
+        boolean analogVolume = !Float.isNaN(p.volumeOverride());
+        float requested = analogVolume ? p.volumeOverride()
+                : Jitter.volume(cue.volume(), cue.volumeVariance(), random.nextFloat());
+        float maxVolume = analogVolume ? cue.volume() : requested;
+        float pitch = Float.isNaN(p.pitchOverride())
+                ? Jitter.pitch(cue.basePitch(), cue.pitchVariance(), random.nextFloat()) : p.pitchOverride();
+        double x = 0;
+        double y = 0;
+        double z = 0;
+        if (src.spatialMode() == SpatialMode.POSITIONAL_3D) {
+            x = src.binding() ? p.x() : src.centerX();
+            y = src.binding() ? p.y() : src.centerY();
+            z = src.binding() ? p.z() : src.centerZ();
+        }
+        SoundSource category = SoundCategories.forCue(src.channel(), p.trigger());
         int streaming = 0;
-        AcousticSoundInstance victim = null;
-        for (int i = 0; i < live.size(); i++) {
-            AcousticSoundInstance inst = live.get(i);
-            if (inst.isStatic() || inst.isFadingOut() || inst.isStopped()) {
+        for (int i = 0; i < n; i++) {
+            if (stemAudio[i] != null) {
+                AcousticSoundInstance inst = new AcousticSoundInstance(src, p.soundId(), cue.clips().get(i),
+                        stemAudio[i], category, x, y, z, p.entityId(), p.loop(), requested, maxVolume, pitch,
+                        p.fadeInTicks(), true);
+                stems[i] = inst;
+                if (!inst.isStatic()) {
+                    streaming++;
+                }
+            }
+        }
+        if (streaming > 0 && !reserveStreams(src.priority(), streaming)) {
+            clearStems();
+            return MixerPlanner.StartResult.PENDING; // not enough streaming slots yet; ask again shortly
+        }
+        LocalPlayer player = mc.player;
+        if (mc.level != null && player != null) {
+            refreshLayerWorld(mc.level, player);
+        }
+        SoundManager sounds = mc.getSoundManager();
+        int started = 0;
+        for (int i = 0; i < n; i++) {
+            AcousticSoundInstance inst = stems[i];
+            if (inst == null) {
                 continue;
             }
-            streaming++;
-            if (victim == null || inst.source().priority() < victim.source().priority()) {
-                victim = inst;
+            inst.snapLayer(layers.isActive(inst.clip().layer()));
+            sounds.play(inst);
+            if (sounds.isActive(inst)) {
+                live.add(inst);
+                routeReverb(inst);
+                started++;
+            } else {
+                inst.stopNow();
             }
         }
-        if (streaming < STREAM_CAP) {
+        clearStems();
+        if (started == 0) {
+            lastFailure = MixerPlanner.StartResult.FAILED;
+            return MixerPlanner.StartResult.FAILED;
+        }
+        return MixerPlanner.StartResult.STARTED;
+    }
+
+    private void clearStems() {
+        for (int i = 0; i < SoundCueProfile.MAX_LAYERS; i++) {
+            stemAudio[i] = null;
+            stems[i] = null;
+        }
+    }
+
+    /** True for a stem of a LAYERED zone or binding playback (previews play one clip at full layer gain). */
+    private static boolean isStem(AcousticSoundInstance inst) {
+        return inst.soundId() > 0 && inst.source().cue().mode() == PlaybackMode.LAYERED;
+    }
+
+    /** True while some live sound still carries {@code soundId} (another stem of the same LAYERED playback). */
+    private boolean hasSound(int soundId) {
+        for (int i = 0; i < live.size(); i++) {
+            if (live.get(i).soundId() == soundId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * True when {@code needed} streaming sounds of priority {@code priority} may start: at most {@link #STREAM_CAP}
+     * streaming sounds would then be live (fading-out ones do not count). Otherwise, if enough lower-ranked streaming
+     * sounds exist, the lowest-priority ones are faded out to make room for the retry (all stems of a LAYERED victim
+     * at once), and false is returned.
+     */
+    private boolean reserveStreams(int priority, int needed) {
+        int streaming = 0;
+        int lower = 0;
+        for (int i = 0; i < live.size(); i++) {
+            AcousticSoundInstance inst = live.get(i);
+            if (isStreaming(inst)) {
+                streaming++;
+                if (inst.source().priority() < priority) {
+                    lower++;
+                }
+            }
+        }
+        int excess = streaming + needed - STREAM_CAP;
+        if (excess <= 0) {
             return true;
         }
-        if (victim != null && victim.source().priority() < priority) {
-            victim.beginStop(STREAM_PREEMPT_FADE_TICKS);
+        if (excess > lower) {
+            return false;
+        }
+        while (excess > 0) {
+            AcousticSoundInstance victim = null;
+            for (int i = 0; i < live.size(); i++) {
+                AcousticSoundInstance inst = live.get(i);
+                if (isStreaming(inst) && inst.source().priority() < priority
+                        && (victim == null || inst.source().priority() < victim.source().priority())) {
+                    victim = inst;
+                }
+            }
+            if (victim == null) {
+                break;
+            }
+            int id = victim.soundId();
+            for (int i = 0; i < live.size(); i++) {
+                AcousticSoundInstance inst = live.get(i);
+                if (inst == victim || (id > 0 && inst.soundId() == id && isStreaming(inst))) {
+                    inst.beginStop(STREAM_PREEMPT_FADE_TICKS);
+                    excess--;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isStreaming(AcousticSoundInstance inst) {
+        return !inst.isStatic() && !inst.isFadingOut() && !inst.isStopped();
+    }
+
+    // ---------------------------------------------------------------------------------------------- layers
+
+    /** LAYERED world state: time, weather and water at the player (cheap; combat is set by {@link #updateLayers}). */
+    private void refreshLayerWorld(ClientLevel level, LocalPlayer player) {
+        layers.setWorld(level.getDayTime(), level.isRaining() || level.isThundering(),
+                player.isUnderWater());
+    }
+
+    /**
+     * Every {@link LayerState#INTERVAL_TICKS} ticks while a LAYERED stem plays: refreshes the layer state and fades
+     * each stem toward its rule. The entity scan for combat runs only when a live stem has a combat rule.
+     */
+    private void updateLayers(ClientLevel level, LocalPlayer player) {
+        boolean any = false;
+        boolean combatRule = false;
+        for (int i = 0; i < live.size(); i++) {
+            AcousticSoundInstance inst = live.get(i);
+            if (isStem(inst)) {
+                any = true;
+                combatRule |= LayerState.needsCombat(inst.clip().layer());
+            }
+        }
+        if (!any) {
+            return;
+        }
+        refreshLayerWorld(level, player);
+        layers.setCombat(tick, combatRule && hostileAttacking(level, player));
+        for (int i = 0; i < live.size(); i++) {
+            AcousticSoundInstance inst = live.get(i);
+            if (isStem(inst)) {
+                inst.setLayerTarget(layers.isActive(inst.clip().layer()));
+            }
+        }
+    }
+
+    /**
+     * True if a hostile mob within {@link LayerState#COMBAT_RADIUS} is after the player. Mob targets are server-side,
+     * so this uses what the client sees: the mob's synced aggressive flag (set by melee and ranged attack goals), a
+     * swelling creeper, or a target that happens to be known (singleplayer-only mobs that sync it).
+     */
+    private static boolean hostileAttacking(ClientLevel level, LocalPlayer player) {
+        double r2 = LayerState.COMBAT_RADIUS * LayerState.COMBAT_RADIUS;
+        for (Entity entity : level.entitiesForRendering()) {
+            if (!(entity instanceof Enemy) || !(entity instanceof Mob mob) || !mob.isAlive()
+                    || mob.distanceToSqr(player) > r2) {
+                continue;
+            }
+            if (mob.isAggressive() || mob.getTarget() == player
+                    || (mob instanceof Creeper creeper && creeper.getSwellDir() > 0)) {
+                return true;
+            }
         }
         return false;
     }
@@ -362,7 +579,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
             }
             if (inst.isStopped() || !sounds.isActive(inst)) {
                 live.remove(i);
-                if (inst.soundId() > 0) {
+                if (inst.soundId() > 0 && !hasSound(inst.soundId())) { // the last stem of a LAYERED playback
                     planner.soundFinished(inst.soundId(), tick);
                 }
             }
@@ -613,7 +830,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
 
     /** Decodes the vanilla clips of one cue that play as static sounds, within the pass's budget. */
     private void preloadVanilla(Minecraft mc, SoundCueProfile cue, SpatialMode spatial) {
-        if (cue.mode() == PlaybackMode.LOOP) {
+        if (cue.mode().loops()) {
             return; // loops stream
         }
         boolean mono = spatial == SpatialMode.POSITIONAL_3D;

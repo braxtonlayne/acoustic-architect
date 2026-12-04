@@ -18,6 +18,11 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
     public static final int MAX_CLIPS = 32;
     public static final int MAX_COOLDOWN_TICKS = 72000;
     public static final int MAX_GAP_TICKS = 12000;
+    /**
+     * Most stems a {@link PlaybackMode#LAYERED} cue keeps: all of them stream at once, and the client has only ~8
+     * streaming channels (the mixer keeps at most 4 for itself), so extra clips are dropped by {@link #sanitized()}.
+     */
+    public static final int MAX_LAYERS = 4;
 
     /** One vanilla harp note, one shot, unmodified. */
     public static final SoundCueProfile DEFAULT = new SoundCueProfile("Default",
@@ -36,7 +41,7 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
     }
 
     public SoundCueProfile sanitized() {
-        int n = Math.min(clips.size(), MAX_CLIPS);
+        int n = Math.min(clips.size(), mode == PlaybackMode.LAYERED ? MAX_LAYERS : MAX_CLIPS);
         List<CueClip> out = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
             out.add(clips.get(i).sanitized());

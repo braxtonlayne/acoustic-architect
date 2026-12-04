@@ -18,6 +18,7 @@ import java.util.Locale;
 import net.acousticarchitect.client.studio.AudioImporter;
 import net.acousticarchitect.core.binding.BindingTrigger;
 import net.acousticarchitect.core.cue.AnalogMapping;
+import net.acousticarchitect.core.cue.LayerRule;
 import net.acousticarchitect.core.cue.PlaybackMode;
 import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
@@ -63,6 +64,7 @@ class StudioLangTest {
         shown.addAll(List.of(ShapeType.values()));
         shown.addAll(List.of(SpatialMode.values()));
         shown.addAll(List.of(PlaybackMode.values()));
+        shown.addAll(List.of(LayerRule.values()));
         shown.addAll(List.of(TimeOfDay.values()));
         shown.addAll(List.of(Weather.values()));
         shown.addAll(List.of(AnalogMapping.values()));

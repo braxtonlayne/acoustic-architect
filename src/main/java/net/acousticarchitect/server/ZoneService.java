@@ -551,7 +551,8 @@ public final class ZoneService {
                 LibraryIndex.Entry entry = stored ? audio.libraryEntry(custom.sha256()) : null;
                 if (entry != null) {
                     clips.add(new CueClip(new AudioSourceRef.Custom(custom.sha256(), entry.displayName(),
-                            entry.format(), entry.sampleRate(), entry.channels(), entry.totalFrames()), clip.range()));
+                            entry.format(), entry.sampleRate(), entry.channels(), entry.totalFrames()), clip.range(),
+                            clip.layer()));
                     continue;
                 }
             }

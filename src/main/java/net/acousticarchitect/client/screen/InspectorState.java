@@ -12,6 +12,7 @@ import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.cue.ClipRange;
 import net.acousticarchitect.core.cue.Conditions;
 import net.acousticarchitect.core.cue.CueClip;
+import net.acousticarchitect.core.cue.LayerRule;
 import net.acousticarchitect.core.cue.PlaybackMode;
 import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.cue.TimeOfDay;
@@ -396,18 +397,23 @@ public final class InspectorState {
 
     /** Replaces the selected clip's sound, starting from the whole file. */
     public void setSelectedSource(AudioSourceRef source) {
-        clips.set(selectedClip, new CueClip(source, ClipRange.FULL));
+        clips.set(selectedClip, new CueClip(source, ClipRange.FULL, clips.get(selectedClip).layer()));
     }
 
     public void setSelectedClip(CueClip clip) {
         clips.set(selectedClip, clip);
     }
 
+    /** Sets when the selected clip is audible in a LAYERED cue (other modes ignore it). */
+    public void setSelectedLayer(LayerRule layer) {
+        clips.set(selectedClip, clips.get(selectedClip).withLayer(layer));
+    }
+
     /** Stores the clipper's handles into the selected clip. */
     public void setSelectedRange(ClipRange range) {
         CueClip current = clips.get(selectedClip);
         if (!current.range().equals(range)) {
-            clips.set(selectedClip, new CueClip(current.source(), range));
+            clips.set(selectedClip, current.withRange(range));
         }
     }
 
