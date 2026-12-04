@@ -104,4 +104,24 @@ class QuotaLedgerTest {
         assertThrows(IllegalArgumentException.class, () -> ledger.claim(BOB, s, 6));
         assertThrows(IllegalArgumentException.class, () -> ledger.check(null, s, 1, 10));
     }
+
+    @Test
+    void releaseRefundsEveryHolderAndForgetsTheFile() {
+        QuotaLedger ledger = new QuotaLedger();
+        String a = sha("a");
+        String b = sha("b");
+        ledger.claim(ALICE, a, 100);
+        ledger.claim(BOB, a, 100);
+        ledger.claim(ALICE, b, 40);
+        assertEquals(Set.of(a, b), ledger.claimedFiles());
+        assertEquals(Set.of(ALICE, BOB), ledger.release(a));
+        assertEquals(40, ledger.usage(ALICE));
+        assertEquals(0, ledger.usage(BOB));
+        assertEquals(Set.of(b), ledger.claimedFiles());
+        assertFalse(ledger.isReferenced(a));
+        assertEquals(0, ledger.sizeOf(a));
+        assertEquals(Set.of(b), ledger.filesOf(ALICE));
+        assertTrue(ledger.release(a).isEmpty());
+        assertTrue(ledger.filesOf(BOB).isEmpty());
+    }
 }

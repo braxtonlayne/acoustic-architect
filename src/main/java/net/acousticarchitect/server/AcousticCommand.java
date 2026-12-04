@@ -5,10 +5,27 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import net.acousticarchitect.core.binding.BindingTrigger;
+import net.acousticarchitect.network.AANetwork;
+import net.acousticarchitect.network.s2c.PlayBindingCue;
+import net.acousticarchitect.network.s2c.StopBindingCue;
+import net.acousticarchitect.server.audio.AudioGc;
+import net.acousticarchitect.server.audio.LibraryIndex;
+import net.acousticarchitect.server.trigger.CueSender;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.coordinates.Vec3Argument;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import net.acousticarchitect.AAConfig;
 import net.acousticarchitect.AcousticArchitect;
 import net.acousticarchitect.core.binding.AcousticBinding;
@@ -35,7 +52,8 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 /**
- * {@code /acoustic}: {@code list [radius]}, {@code delete <id>}, {@code quota [player]} and
+ * {@code /acoustic}: {@code list [radius]}, {@code delete <id>}, {@code quota [player]}, {@code play}, {@code stop},
+ * {@code audio list|gc [confirm]} and
  * {@code purge player <player>}. All text is translatable under {@code commands.acoustic_architect.*}.
  */
 @Mod.EventBusSubscriber(modid = AcousticArchitect.MOD_ID)
@@ -71,7 +89,234 @@ public final class AcousticCommand {
                         .requires(source -> source.hasPermission(Perms.OP_LEVEL))
                         .then(Commands.literal("player")
                                 .then(Commands.argument("player", GameProfileArgument.gameProfile())
-                                        .executes(ctx -> purge(ctx))))));
+                                        .executes(ctx -> purge(ctx)))))
+                .then(Commands.literal("play")
+                        .requires(source -> source.hasPermission(Perms.OP_LEVEL))
+                        .then(Commands.argument("binding", UuidArgument.uuid())
+                                .suggests(BINDING_IDS)
+                                .executes(ctx -> play(ctx, null, null))
+                                .then(Commands.argument("targets", EntityArgument.players())
+                                        .executes(ctx -> play(ctx, EntityArgument.getPlayers(ctx, "targets"), null))
+                                        .then(Commands.argument("pos", Vec3Argument.vec3())
+                                                .executes(ctx -> play(ctx, EntityArgument.getPlayers(ctx, "targets"),
+                                                        Vec3Argument.getVec3(ctx, "pos")))))))
+                .then(Commands.literal("stop")
+                        .requires(source -> source.hasPermission(Perms.OP_LEVEL))
+                        .then(Commands.argument("binding", UuidArgument.uuid())
+                                .suggests(BINDING_IDS)
+                                .executes(ctx -> stop(ctx, null))
+                                .then(Commands.argument("targets", EntityArgument.players())
+                                        .executes(ctx -> stop(ctx, EntityArgument.getPlayers(ctx, "targets"))))))
+                .then(Commands.literal("audio")
+                        .requires(source -> source.hasPermission(Perms.OP_LEVEL))
+                        .then(Commands.literal("list")
+                                .executes(ctx -> audioList(ctx.getSource(), null))
+                                .then(Commands.argument("player", GameProfileArgument.gameProfile())
+                                        .executes(ctx -> audioListOf(ctx))))
+                        .then(Commands.literal("gc")
+                                .executes(ctx -> audioGc(ctx.getSource(), false))
+                                .then(Commands.literal("confirm")
+                                        .executes(ctx -> audioGc(ctx.getSource(), true))))));
+    }
+
+    // ---- play / stop ----
+
+    private static final int MAX_SUGGESTIONS = 50;
+
+    /** Suggests ids of bindings in the source's dimension (prefix-matched, capped), labelled with their names. */
+    private static final SuggestionProvider<CommandSourceStack> BINDING_IDS = (ctx, builder) -> {
+        String typed = builder.getRemaining();
+        int added = 0;
+        for (AcousticBinding b : AcousticSavedData.get(ctx.getSource().getLevel()).bindings().values()) {
+            String id = b.id().toString();
+            if (CommandArgs.matchesPrefix(id, typed)) {
+                builder.suggest(id, Component.literal(b.label()));
+                if (++added >= MAX_SUGGESTIONS) {
+                    break;
+                }
+            }
+        }
+        return builder.buildFuture();
+    };
+
+    /**
+     * Fires a binding's cue as if its trigger happened, ignoring the cooldown. Without {@code targets} it goes to
+     * whoever {@link CueSender#play} would reach in the binding's dimension.
+     */
+    private static int play(CommandContext<CommandSourceStack> ctx, Collection<ServerPlayer> targets, Vec3 at) {
+        CommandSourceStack source = ctx.getSource();
+        UUID id = UuidArgument.getUuid(ctx, "binding");
+        ServerLevel level = null;
+        AcousticBinding binding = null;
+        for (ServerLevel candidate : source.getServer().getAllLevels()) {
+            binding = AcousticSavedData.get(candidate).getBinding(id);
+            if (binding != null) {
+                level = candidate;
+                break;
+            }
+        }
+        if (binding == null) {
+            source.sendFailure(Component.translatable("commands.acoustic_architect.play.unknown", id.toString()));
+            return 0;
+        }
+        BindingTrigger trigger = CommandArgs.pickTrigger(binding.triggersMask());
+        int entityId = -1;
+        Vec3 pos = at;
+        if (binding.target() instanceof BindingTarget.Entity entityTarget) {
+            Entity entity = level.getEntity(entityTarget.uuid());
+            if (entity != null) {
+                entityId = entity.getId();
+                if (pos == null) {
+                    pos = entity.position();
+                }
+            }
+        }
+        if (pos == null && binding.target() instanceof BindingTarget.Block block) {
+            pos = new Vec3(block.x() + 0.5, block.y() + 0.5, block.z() + 0.5);
+        }
+        if (pos == null) {
+            pos = source.getPosition();
+        }
+        int analog = CommandArgs.analogPower(trigger);
+        if (targets == null) {
+            CueSender.play(level, binding, trigger, pos.x, pos.y, pos.z, entityId, analog);
+            source.sendSuccess(() -> Component.translatable("commands.acoustic_architect.play.done",
+                    shortId(id)), true);
+            return 1;
+        }
+        PlayBindingCue message = new PlayBindingCue(binding, trigger, pos.x, pos.y, pos.z, entityId, analog);
+        for (ServerPlayer target : targets) {
+            AANetwork.sendTo(target, message);
+        }
+        int count = targets.size();
+        source.sendSuccess(() -> Component.translatable("commands.acoustic_architect.play.done_targets",
+                shortId(id), count), true);
+        return count;
+    }
+
+    private static int stop(CommandContext<CommandSourceStack> ctx, Collection<ServerPlayer> targets) {
+        CommandSourceStack source = ctx.getSource();
+        UUID id = UuidArgument.getUuid(ctx, "binding");
+        if (targets == null) {
+            for (ServerLevel level : source.getServer().getAllLevels()) {
+                CueSender.stop(level, id);
+            }
+            source.sendSuccess(() -> Component.translatable("commands.acoustic_architect.stop.done", shortId(id)), true);
+            return 1;
+        }
+        StopBindingCue message = new StopBindingCue(id);
+        for (ServerPlayer target : targets) {
+            AANetwork.sendTo(target, message);
+        }
+        int count = targets.size();
+        source.sendSuccess(() -> Component.translatable("commands.acoustic_architect.stop.done_targets",
+                shortId(id), count), true);
+        return count;
+    }
+
+    // ---- audio list / gc ----
+
+    /** Cues of every zone and binding in every dimension. */
+    private static List<SoundCueProfile> allCues(MinecraftServer server) {
+        List<SoundCueProfile> cues = new ArrayList<>();
+        for (ServerLevel level : server.getAllLevels()) {
+            AcousticSavedData data = AcousticSavedData.get(level);
+            for (AcousticZone zone : data.zones().values()) {
+                cues.add(zone.cue());
+            }
+            for (AcousticBinding binding : data.bindings().values()) {
+                cues.add(binding.cue());
+            }
+        }
+        return cues;
+    }
+
+    private static int audioListOf(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        int count = 0;
+        for (GameProfile profile : GameProfileArgument.getGameProfiles(ctx, "player")) {
+            count += audioList(ctx.getSource(), profile);
+        }
+        return count;
+    }
+
+    private static int audioList(CommandSourceStack source, GameProfile only) {
+        AudioService audio = AudioService.current();
+        if (audio == null) {
+            source.sendFailure(Component.translatable("commands.acoustic_architect.quota.unavailable"));
+            return 0;
+        }
+        Map<String, Integer> refs = AudioGc.referenceCounts(allCues(source.getServer()));
+        Set<String> mine = only == null ? null : audio.claimedBy(only.getId());
+        List<LibraryIndex.Entry> entries = new ArrayList<>();
+        for (LibraryIndex.Entry e : audio.libraryEntries()) {
+            if (mine == null || mine.contains(e.sha256())) {
+                entries.add(e);
+            }
+        }
+        source.sendSuccess(() -> Component.translatable("commands.acoustic_architect.audio.list.header",
+                entries.size()), false);
+        int shown = 0;
+        for (LibraryIndex.Entry e : entries) {
+            if (shown++ >= MAX_LISTED) {
+                int more = entries.size() - MAX_LISTED;
+                source.sendSuccess(() -> Component.translatable("commands.acoustic_architect.list.more", more), false);
+                break;
+            }
+            int used = refs.getOrDefault(e.sha256(), 0);
+            MutableComponent line = Component.translatable("commands.acoustic_architect.audio.list.entry",
+                    CommandArgs.shortHash(e.sha256()), e.displayName(), e.ownerName(), megabytes(e.sizeBytes()), used);
+            line.withStyle(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                    Component.literal(e.sha256()))));
+            source.sendSuccess(() -> line, false);
+        }
+        return entries.size();
+    }
+
+    private static int audioGc(CommandSourceStack source, boolean confirm) {
+        AudioService audio = AudioService.current();
+        if (audio == null) {
+            source.sendFailure(Component.translatable("commands.acoustic_architect.quota.unavailable"));
+            return 0;
+        }
+        // Recomputed on every run, including confirm, so anything referenced since the preview is kept.
+        List<String> doomed = AudioGc.unreferenced(audio.storedHashes(),
+                AudioGc.referencedHashes(allCues(source.getServer())), audio.activeUploadHashes());
+        if (doomed.isEmpty()) {
+            source.sendSuccess(() -> Component.translatable("commands.acoustic_architect.audio.gc.none"), false);
+            return 0;
+        }
+        if (!confirm) {
+            long bytes = 0;
+            int shown = 0;
+            for (String sha : doomed) {
+                bytes += audio.sizeOf(sha);
+                if (shown++ < MAX_LISTED) {
+                    LibraryIndex.Entry e = audio.libraryEntry(sha);
+                    Component line = Component.translatable("commands.acoustic_architect.audio.gc.entry",
+                            CommandArgs.shortHash(sha), e == null ? "?" : e.displayName(),
+                            e == null ? "?" : e.ownerName(), megabytes(audio.sizeOf(sha)));
+                    source.sendSuccess(() -> line, false);
+                }
+            }
+            if (doomed.size() > MAX_LISTED) {
+                int more = doomed.size() - MAX_LISTED;
+                source.sendSuccess(() -> Component.translatable("commands.acoustic_architect.list.more", more), false);
+            }
+            int count = doomed.size();
+            String size = megabytes(bytes);
+            source.sendSuccess(() -> Component.translatable("commands.acoustic_architect.audio.gc.preview", count,
+                    size).append(" ").append(Component.translatable("commands.acoustic_architect.audio.gc.confirm")
+                    .withStyle(style -> style.withColor(ChatFormatting.RED).withUnderlined(true)
+                            .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND,
+                                    "/acoustic audio gc confirm")))), false);
+            return count;
+        }
+        audio.deleteFiles(doomed, result -> {
+            Component message = Component.translatable("commands.acoustic_architect.audio.gc.done", result.deleted(),
+                    megabytes(result.freedBytes()), result.failed());
+            source.sendSuccess(() -> message, true);
+        });
+        return doomed.size();
     }
 
     // ---- list ----

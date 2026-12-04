@@ -340,6 +340,15 @@ public final class UploadService {
         return !sessions.isEmpty();
     }
 
+    /** Hashes of the uploads in progress (a copy), so garbage collection leaves them alone. */
+    public java.util.Set<String> activeHashes() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (Session s : sessions.values()) {
+            out.add(s.sha256);
+        }
+        return out;
+    }
+
     /** Forget everything about a player who left. */
     public void disconnect(UUID player) {
         sessions.remove(player);

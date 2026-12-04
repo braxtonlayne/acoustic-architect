@@ -115,6 +115,11 @@
   so FTB Chunks, Flan, Open Parties & Claims block edits in others' claims. Only the owner or OP ≥ 2 may edit/delete.
 - `/acoustic list [radius]` (click-to-teleport, click-to-delete), `/acoustic purge player <player>`,
   `/acoustic quota <player>`.
+- OP (level 2, command blocks work): `/acoustic play <bindingId> [targets] [pos]` fires a binding cue as BLOCK_INTERACT (or its
+  first trigger), ignoring the cooldown; without targets it reaches the players `CueSender.play` would; `pos` defaults to
+  the binding target. `/acoustic stop <bindingId> [targets]`. `/acoustic audio list [player]` shows stored clips (hash,
+  name, uploader, size, zones/bindings using it). `/acoustic audio gc` previews, `gc confirm` deletes stored clips that no
+  zone/binding in any dimension references and no upload is writing; claims are refunded, files deleted off-thread.
 
 ## 8. Phases (compile + test after each)
 1. Core data & spatial indexing (+ JUnit: containment for all shapes, priority sorting, NBT and ByteBuf round-trips).
