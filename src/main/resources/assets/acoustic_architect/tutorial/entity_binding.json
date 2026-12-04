@@ -1,0 +1,88 @@
+{
+  "id": "entity_binding",
+  "icon": "minecraft:zombie_head",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:grass_block",
+    "camera": { "yaw": 30, "pitch": 30, "zoom": 1.1 }
+  },
+  "steps": [
+    {
+      "text": "aim",
+      "duration": 100,
+      "actions": [
+        { "type": "entity", "at": 0, "point": [4.5, 1.0, 4.5], "entity": "minecraft:zombie", "yaw": 0 },
+        { "type": "item", "at": 5, "point": [4.5, 3.4, 4.5], "item": "acoustic_architect:tuning_baton", "click": "sneak_right" },
+        {
+          "type": "studio", "at": 30, "title": "screen.acoustic_architect.inspector.section.entity",
+          "rows": [
+            { "kind": "tab", "label": "screen.acoustic_architect.inspector.tab.entity" },
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.scope", "value": "screen.acoustic_architect.enum.entity_scope.this_mob" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "triggers",
+      "duration": 100,
+      "actions": [
+        { "type": "entity", "at": 0, "point": [4.5, 1.0, 4.5], "entity": "minecraft:zombie", "yaw": 0 },
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.triggers",
+          "rows": [
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.entity_aggro", "value": "screen.acoustic_architect.tutorial.toggle.on" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.entity_hurt", "value": "screen.acoustic_architect.tutorial.toggle.on" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.entity_death", "value": "screen.acoustic_architect.tutorial.toggle.on" }
+          ],
+          "pointer": 1
+        }
+      ]
+    },
+    {
+      "text": "aggro",
+      "duration": 120,
+      "actions": [
+        { "type": "entity", "at": 0, "point": [7.5, 1.0, 7.5], "entity": "player", "yaw": 180 },
+        { "type": "entity", "at": 0, "point": [2.5, 1.0, 2.5], "to": [5.5, 1.0, 5.5], "walk": 75, "entity": "minecraft:zombie" },
+        { "type": "sound", "at": 5, "for": 30, "point": [2.5, 1.8, 2.5], "channel": "sfx", "play": "minecraft:entity.zombie.ambient" },
+        { "type": "sound", "at": 30, "for": 30, "point": [3.5, 1.8, 3.5], "channel": "sfx" },
+        { "type": "sound", "at": 55, "for": 30, "point": [4.5, 1.8, 4.5], "channel": "sfx" },
+        { "type": "sound", "at": 80, "for": 30, "point": [5.5, 1.8, 5.5], "channel": "sfx" },
+        { "type": "callout", "at": 85, "for": 30, "point": [5.5, 2.4, 5.5], "text": "follows", "color": "event" }
+      ]
+    },
+    {
+      "text": "hurt",
+      "duration": 100,
+      "actions": [
+        { "type": "entity", "at": 0, "point": [5.5, 1.0, 5.5], "entity": "minecraft:zombie", "yaw": 0 },
+        { "type": "item", "at": 5, "for": 70, "point": [5.5, 3.4, 5.5], "item": "minecraft:iron_sword", "click": "left" },
+        { "type": "sound", "at": 30, "for": 50, "point": [5.5, 1.8, 5.5], "channel": "sfx", "play": "minecraft:entity.zombie.hurt" },
+        { "type": "callout", "at": 34, "for": 50, "point": [5.5, 2.4, 5.5], "text": "screen.acoustic_architect.enum.binding_trigger.entity_hurt", "color": "event" }
+      ]
+    },
+    {
+      "text": "death",
+      "duration": 100,
+      "actions": [
+        { "type": "sound", "at": 10, "for": 80, "point": [5.5, 1.2, 5.5], "channel": "sfx", "play": "minecraft:entity.zombie.death" },
+        { "type": "callout", "at": 14, "for": 76, "point": [5.5, 1.5, 5.5], "text": "screen.acoustic_architect.enum.binding_trigger.entity_death", "color": "silence" }
+      ]
+    },
+    {
+      "text": "loops",
+      "duration": 100,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.loop" },
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.one_shot" }
+          ],
+          "pointer": 0
+        }
+      ]
+    }
+  ]
+}

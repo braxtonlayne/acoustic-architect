@@ -1,0 +1,110 @@
+{
+  "id": "block_triggers",
+  "icon": "minecraft:note_block",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:smooth_stone",
+    "camera": { "yaw": 18, "pitch": 26, "zoom": 1.1 },
+    "fill": [
+      { "from": [0, 1, 1], "to": [8, 3, 1], "block": "minecraft:stone_bricks" }
+    ],
+    "blocks": [
+      { "pos": [1, 1, 2], "block": "minecraft:note_block" },
+      { "pos": [3, 1, 2], "block": "minecraft:barrel", "state": { "facing": "up" } },
+      { "pos": [5, 2, 2], "block": "minecraft:lever", "state": { "face": "wall", "facing": "south" } },
+      { "pos": [7, 2, 2], "block": "minecraft:stone_button", "state": { "face": "wall", "facing": "south" } },
+      { "pos": [4, 1, 5], "block": "minecraft:stone_pressure_plate" }
+    ]
+  },
+  "steps": [
+    {
+      "text": "aim",
+      "duration": 100,
+      "actions": [
+        { "type": "item", "at": 5, "point": [1.5, 3.0, 2.8], "item": "acoustic_architect:tuning_baton", "click": "sneak_right" },
+        { "type": "highlight_box", "at": 25, "from": [1, 1, 2], "to": [1, 1, 2], "color": "event" },
+        {
+          "type": "studio", "at": 35, "title": "screen.acoustic_architect.inspector.section.triggers",
+          "rows": [
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.block_interact", "value": "screen.acoustic_architect.tutorial.toggle.on" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "note",
+      "duration": 90,
+      "actions": [
+        { "type": "highlight_box", "at": 0, "from": [1, 1, 2], "to": [1, 1, 2], "color": "event" },
+        { "type": "sound", "at": 20, "for": 60, "point": [1.5, 1.5, 2.5], "channel": "sfx", "play": "minecraft:block.note_block.harp" },
+        { "type": "callout", "at": 24, "point": [1.5, 2.0, 2.5], "text": "screen.acoustic_architect.enum.binding_trigger.block_interact", "color": "event" }
+      ]
+    },
+    {
+      "text": "chest",
+      "duration": 110,
+      "actions": [
+        { "type": "highlight_box", "at": 5, "from": [3, 1, 2], "to": [3, 1, 2], "color": "event" },
+        {
+          "type": "studio", "at": 15, "title": "screen.acoustic_architect.inspector.section.triggers",
+          "rows": [
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.block_open", "value": "screen.acoustic_architect.tutorial.toggle.on" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.block_close" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.block_interact" }
+          ],
+          "pointer": 0
+        },
+        { "type": "sound", "at": 60, "for": 45, "point": [3.5, 1.5, 2.5], "channel": "sfx", "play": "minecraft:block.barrel.open" },
+        { "type": "callout", "at": 64, "point": [3.5, 2.0, 2.5], "text": "screen.acoustic_architect.enum.binding_trigger.block_open", "color": "event" }
+      ]
+    },
+    {
+      "text": "lever",
+      "duration": 120,
+      "actions": [
+        { "type": "highlight_box", "at": 0, "from": [5, 2, 2], "to": [5, 2, 2], "color": "event" },
+        { "type": "blockstate", "at": 20, "pos": [5, 2, 2], "state": { "powered": "true" } },
+        { "type": "sound", "at": 20, "for": 40, "point": [5.5, 2.5, 2.5], "channel": "sfx", "play": "minecraft:block.lever.click" },
+        { "type": "callout", "at": 24, "for": 36, "point": [5.5, 2.5, 2.5], "text": "flip_on", "color": "event" },
+        { "type": "blockstate", "at": 70, "pos": [5, 2, 2], "state": { "powered": "false" } },
+        { "type": "sound", "at": 70, "for": 40, "point": [5.5, 2.5, 2.5], "channel": "sfx", "play": "minecraft:block.lever.click" },
+        { "type": "callout", "at": 74, "for": 36, "point": [5.5, 2.5, 2.5], "text": "flip_off", "color": "event" }
+      ]
+    },
+    {
+      "text": "button",
+      "duration": 110,
+      "actions": [
+        { "type": "highlight_box", "at": 0, "from": [7, 2, 2], "to": [7, 2, 2], "color": "event" },
+        { "type": "blockstate", "at": 20, "pos": [7, 2, 2], "state": { "powered": "true" } },
+        { "type": "sound", "at": 20, "for": 40, "point": [7.5, 2.5, 2.5], "channel": "sfx", "play": "minecraft:block.stone_button.click_on" },
+        { "type": "callout", "at": 24, "for": 36, "point": [7.5, 2.5, 2.5], "text": "pressed", "color": "event" },
+        { "type": "blockstate", "at": 65, "pos": [7, 2, 2], "state": { "powered": "false" } },
+        { "type": "callout", "at": 69, "for": 36, "point": [7.5, 2.5, 2.5], "text": "released", "color": "silence" }
+      ]
+    },
+    {
+      "text": "plate",
+      "duration": 130,
+      "actions": [
+        { "type": "highlight_box", "at": 0, "from": [4, 1, 5], "to": [4, 1, 5], "color": "event" },
+        { "type": "entity", "at": 0, "point": [4.5, 1.0, 7.5], "to": [4.5, 1.0, 5.5], "walk": 40, "entity": "player" },
+        { "type": "blockstate", "at": 45, "pos": [4, 1, 5], "state": { "powered": "true" } },
+        { "type": "sound", "at": 45, "for": 60, "point": [4.5, 1.2, 5.5], "channel": "sfx", "play": "minecraft:block.stone_pressure_plate.click_on" },
+        { "type": "callout", "at": 50, "point": [4.5, 1.2, 5.5], "text": "screen.acoustic_architect.enum.binding_trigger.block_step", "color": "event" }
+      ]
+    },
+    {
+      "text": "defaults",
+      "duration": 130,
+      "actions": [
+        { "type": "callout", "at": 5, "point": [1.5, 2.0, 2.5], "text": "screen.acoustic_architect.enum.binding_trigger.block_interact", "color": "event" },
+        { "type": "callout", "at": 20, "point": [3.5, 2.0, 2.5], "text": "screen.acoustic_architect.enum.binding_trigger.block_open", "color": "event" },
+        { "type": "callout", "at": 35, "point": [5.5, 2.5, 2.5], "text": "screen.acoustic_architect.enum.binding_trigger.block_interact", "color": "event" },
+        { "type": "callout", "at": 50, "point": [7.5, 2.5, 2.5], "text": "screen.acoustic_architect.enum.binding_trigger.block_interact", "color": "event" },
+        { "type": "callout", "at": 65, "point": [4.5, 1.2, 5.5], "text": "screen.acoustic_architect.enum.binding_trigger.block_step", "color": "event" }
+      ]
+    }
+  ]
+}
