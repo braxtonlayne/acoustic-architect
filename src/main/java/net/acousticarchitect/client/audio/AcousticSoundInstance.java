@@ -67,6 +67,9 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     /** Resolves to the subtitle of a custom-audio cue (its display name); null for vanilla sources or no name. */
     @Nullable
     private final WeighedSoundEvents subtitleEvents;
+    /** The vanilla sound event a Vanilla-sourced cue plays; its own subtitle is shown. Null for custom audio. */
+    @Nullable
+    private final ResourceLocation vanillaEvent;
     @Nullable
     private final StaticPcmCache.Entry staticEntry;
     private final FadeEnvelope envelope = new FadeEnvelope();
@@ -128,6 +131,7 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         String subtitle = clip.source() instanceof AudioSourceRef.Custom custom
                 ? SubtitleText.choose(custom.displayName(), src.cue().cueName()) : null;
         this.subtitleEvents = subtitle == null ? null : new SubtitleEvents(subtitle);
+        this.vanillaEvent = clip.source() instanceof AudioSourceRef.Vanilla vanilla ? vanilla.location() : null;
         if (mono) {
             this.x = x;
             this.y = y;
@@ -172,18 +176,37 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     @Override
     public WeighedSoundEvents resolve(SoundManager manager) {
         this.sound = streamSound;
-        if (subtitleEvents != null && AAConfig.CLIENT.customSubtitles.get() && Minecraft.getInstance().options.showSubtitles().get()) {
-            if (relative) {
-                // The sound engine ignores a relative sound's position, but the subtitle overlay points an arrow at it:
-                // put it on the listener so no arrow shows.
-                Vec3 at = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
-                this.x = at.x;
-                this.y = at.y;
-                this.z = at.z;
-            }
-            return subtitleEvents;
+        WeighedSoundEvents events = subtitleSource(manager);
+        if (events == null) {
+            return WEIGHED;
         }
-        return WEIGHED;
+        if (relative) {
+            // The sound engine ignores a relative sound's position, but the subtitle overlay points an arrow at it:
+            // put it on the listener so no arrow shows.
+            Vec3 at = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+            this.x = at.x;
+            this.y = at.y;
+            this.z = at.z;
+        }
+        return events;
+    }
+
+    /**
+     * The sound events whose subtitle this instance shows, or null for none. Custom audio uses its own name; a Vanilla
+     * cue reuses the vanilla event's events (and so its subtitle, if vanilla has one for it). The lookup is a map read
+     * that returns the registry's existing object, so nothing is allocated per play.
+     */
+    @Nullable
+    private WeighedSoundEvents subtitleSource(SoundManager manager) {
+        if (subtitleEvents != null) {
+            return SubtitleText.enabled(Minecraft.getInstance().options.showSubtitles().get(), true,
+                    AAConfig.CLIENT.customSubtitles.get()) ? subtitleEvents : null;
+        }
+        if (vanillaEvent != null) {
+            return SubtitleText.enabled(Minecraft.getInstance().options.showSubtitles().get(), false, false)
+                    ? manager.getSoundEvent(vanillaEvent) : null;
+        }
+        return null;
     }
 
     /** The sound events of one instance whose subtitle is a literal name (no translation key to mis-format). */
