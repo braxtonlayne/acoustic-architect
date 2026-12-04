@@ -27,6 +27,14 @@ legacyForge {
     runs {
         client {
             client()
+            // Dev-only UI preview (client.ui.preview): -PuiPreview adds the F9 key and /aa_ui_preview;
+            // -PuiShots=<absolute dir> screenshots the preview at several sizes into that dir and quits.
+            if (project.hasProperty('uiPreview') || project.hasProperty('uiShots')) {
+                systemProperty 'acoustic_architect.uiPreview', 'true'
+            }
+            if (project.hasProperty('uiShots')) {
+                systemProperty 'acoustic_architect.uiShots', project.property('uiShots').toString()
+            }
         }
         server {
             server()
