@@ -128,9 +128,20 @@ final class PlannerFixtures {
             stops.add(new Stop(soundId, fadeOutTicks));
         }
 
+        record Replace(int soundId, CueSource src) {
+        }
+
+        final List<Replace> replaced = new ArrayList<>();
+
+        @Override
+        public void sourceReplaced(int soundId, CueSource src) {
+            replaced.add(new Replace(soundId, src));
+        }
+
         void clear() {
             starts.clear();
             stops.clear();
+            replaced.clear();
         }
 
         Start lastStart() {

@@ -107,6 +107,39 @@ class MixerPlannerTest {
     }
 
     @Test
+    void anEditThatKeepsWhatPlaysHandsOverTheSourceWithoutRestarting() {
+        CueSource zone = PlannerFixtures.zone(1, Channel.MUSIC, 50, PlaybackMode.LOOP, WHILE, 0, 1000);
+        update(zone);
+        int sound = rec.lastStart().soundId();
+        rec.clear();
+        // An edit replaces the zone object (new reverb, new label) but nothing that changes what plays.
+        CueSource edited = new CueSource(new Object(), zone.id(), zone.ownerUuid(), "renamed owner", "renamed",
+                zone.binding(), zone.channel(), zone.priority(), zone.fadeInMs(), zone.fadeOutMs(),
+                zone.suppressVanillaMusic(), zone.spatialMode(), zone.attenuationDistance(), zone.occlusion(),
+                zone.cue(), zone.conditions(), zone.enter(), zone.exit(), zone.whileInside(), zone.centerX(),
+                zone.centerY(), zone.centerZ());
+        assertTrue(zone.playsLike(edited));
+        update(edited);
+        assertEquals(List.of(), rec.starts, "no restart");
+        assertEquals(List.of(), rec.stops, "no fade-out");
+        assertEquals(List.of(new Recorder.Replace(sound, edited)), rec.replaced);
+        rec.clear();
+        update(edited);
+        assertEquals(List.of(), rec.replaced, "handed over once");
+
+        // An edit that changes what plays (here the priority) still restarts the sound.
+        CueSource louder = new CueSource(new Object(), zone.id(), zone.ownerUuid(), zone.ownerName(), zone.label(),
+                zone.binding(), zone.channel(), 60, zone.fadeInMs(), zone.fadeOutMs(), zone.suppressVanillaMusic(),
+                zone.spatialMode(), zone.attenuationDistance(), zone.occlusion(), zone.cue(), zone.conditions(),
+                zone.enter(), zone.exit(), zone.whileInside(), zone.centerX(), zone.centerY(), zone.centerZ());
+        assertFalse(edited.playsLike(louder));
+        update(louder);
+        assertEquals(List.of(new Recorder.Stop(sound, 20)), rec.stops);
+        assertEquals(1, rec.starts.size());
+        assertEquals(List.of(), rec.replaced);
+    }
+
+    @Test
     void leavingAZoneFadesItOutOverItsFadeOut() {
         CueSource zone = PlannerFixtures.zone(1, Channel.AMBIENT, 50, PlaybackMode.LOOP, WHILE, 0, 1500);
         update(zone);
@@ -415,8 +448,9 @@ class MixerPlannerTest {
     void editedZonesRestartWithACrossfade() {
         CueSource v1 = PlannerFixtures.zone(1, Channel.MUSIC, 50, PlaybackMode.LOOP, WHILE, 0, 500);
         CueSource v2 = new CueSource(new Object(), v1.id(), v1.ownerUuid(), v1.ownerName(), v1.label(), false,
-                v1.channel(), v1.priority(), 0, 500, false, v1.spatialMode(), 16f, false, v1.cue(), v1.conditions(),
-                false, false, true, 0, 0, 0);
+                v1.channel(), v1.priority(), 250, 500, false, v1.spatialMode(), 16f, false, v1.cue(), v1.conditions(),
+                false, false, true, 0, 0, 0); // a new fade-in changes how it plays
+        assertFalse(v1.playsLike(v2));
         update(v1);
         rec.clear();
         update(v2);

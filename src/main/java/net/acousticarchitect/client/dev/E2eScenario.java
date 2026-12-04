@@ -2291,6 +2291,7 @@ public final class E2eScenario {
                 int identityAfter = onClient(() -> System.identityHashCode(instancesFor(id).get(0)));
                 info("preset NONE: reverbKey() == DRY after " + dryMs + " ms ("
                         + (identityBefore == identityAfter ? "same sound instance un-routed" : "sound was restarted by the edit") + ")");
+                check(identityBefore == identityAfter, "changing only the reverb restarted the sound");
                 if (efx) {
                     waitClient("the send to be cleared", 5_000, () -> AcousticSoundInstance.reverbStatus().contains("cleared"));
                 }
@@ -2304,7 +2305,9 @@ public final class E2eScenario {
                     }
                     return false;
                 });
-                info("preset CAVE again: routed again");
+                check(onClient(() -> System.identityHashCode(instancesFor(id).get(0))) == identityBefore,
+                        "turning the reverb back on restarted the sound");
+                info("preset CAVE again: the same sound is routed again, no restart");
                 checkLogClean("zone reverb");
             } finally {
                 quietly("leave reverb zone", this::leaveToHome);

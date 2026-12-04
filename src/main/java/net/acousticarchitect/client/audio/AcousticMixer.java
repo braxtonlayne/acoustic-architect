@@ -261,6 +261,18 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         return inst == null ? lastFailure : MixerPlanner.StartResult.STARTED;
     }
 
+    /** An edit changed only the zone's reverb, label or owner name: keep the sound and re-route its reverb now. */
+    @Override
+    public void sourceReplaced(int soundId, CueSource src) {
+        for (int i = 0; i < live.size(); i++) {
+            AcousticSoundInstance inst = live.get(i);
+            if (inst.soundId() == soundId && !inst.isStopped()) { // every stem of a LAYERED playback
+                inst.replaceSource(src);
+                routeReverb(inst);
+            }
+        }
+    }
+
     @Override
     public void stop(int soundId, int fadeOutTicks) {
         for (int i = 0; i < live.size(); i++) {

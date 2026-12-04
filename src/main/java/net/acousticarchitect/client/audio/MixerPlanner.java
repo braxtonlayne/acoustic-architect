@@ -68,6 +68,13 @@ public final class MixerPlanner {
 
         /** Fade the sound out over {@code fadeOutTicks} and stop it. The sound id is not reused. */
         void stop(int soundId, int fadeOutTicks);
+
+        /**
+         * A zone was edited in a way that does not change what plays (for example only its reverb or label): the sound
+         * {@code soundId} keeps playing and should take {@code src} as its source from now on.
+         */
+        default void sourceReplaced(int soundId, CueSource src) {
+        }
     }
 
     /** One playback slot: a continuous zone or an event. Pooled; do not keep references. */
@@ -274,8 +281,15 @@ public final class MixerPlanner {
             }
             Playback p = continuous.get(src.id());
             if (p != null && p.src.origin() != src.origin()) {
-                removeContinuous(p);
-                p = null;
+                if (p.src.playsLike(src)) {
+                    // Only the reverb, label or owner name changed: keep playing, hand the sound the new source.
+                    if (p.soundId >= 0) {
+                        listener.sourceReplaced(p.soundId, src);
+                    }
+                } else {
+                    removeContinuous(p);
+                    p = null;
+                }
             }
             if (p == null) {
                 p = obtain();

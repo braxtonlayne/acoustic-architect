@@ -56,7 +56,8 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     private static final float OCCLUSION_APPLY_DELTA = 0.02f;
     private static volatile float masterVolume = 1f;
 
-    private final CueSource src;
+    /** Replaced in place when its zone is edited without changing what plays (see {@link #replaceSource}). */
+    private CueSource src;
     private final CueClip clip;
     private final AudioResolver.Located located;
     private final int soundId;
@@ -396,6 +397,16 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
 
     public CueSource source() {
         return src;
+    }
+
+    /**
+     * Takes the source of the same zone after an edit that does not change what plays ({@link CueSource#playsLike}):
+     * the new origin carries the new reverb, which the mixer routes next.
+     */
+    public void replaceSource(CueSource replacement) {
+        if (src.playsLike(replacement)) {
+            src = replacement;
+        }
     }
 
     public int soundId() {

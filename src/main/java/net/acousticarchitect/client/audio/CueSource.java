@@ -39,6 +39,23 @@ public record CueSource(Object origin, UUID id, UUID ownerUuid, String ownerName
                 (s.minX() + s.maxX() + 1) * 0.5, (s.minY() + s.maxY() + 1) * 0.5, (s.minZ() + s.maxZ() + 1) * 0.5);
     }
 
+    /**
+     * True when {@code other} would play exactly what this source plays, so an edit from one to the other need not
+     * restart the sound: everything but the origin object (where the reverb lives), the label and the owner's name
+     * matches. Only called after an edit replaced the origin, so the record comparisons here are off the hot path.
+     */
+    public boolean playsLike(CueSource other) {
+        return id.equals(other.id) && ownerUuid.equals(other.ownerUuid) && binding == other.binding
+                && channel == other.channel && priority == other.priority && fadeInMs == other.fadeInMs
+                && fadeOutMs == other.fadeOutMs && suppressVanillaMusic == other.suppressVanillaMusic
+                && spatialMode == other.spatialMode
+                && Float.compare(attenuationDistance, other.attenuationDistance) == 0
+                && occlusion == other.occlusion && cue.equals(other.cue) && conditions.equals(other.conditions)
+                && enter == other.enter && exit == other.exit && whileInside == other.whileInside
+                && Double.compare(centerX, other.centerX) == 0 && Double.compare(centerY, other.centerY) == 0
+                && Double.compare(centerZ, other.centerZ) == 0;
+    }
+
     /** Bindings never suppress vanilla music and have no occlusion; they play where the trigger fired. */
     public static CueSource of(AcousticBinding b) {
         return new CueSource(b, b.id(), b.ownerUuid(), b.ownerName(), b.label(), true, b.channel(), b.priority(),
