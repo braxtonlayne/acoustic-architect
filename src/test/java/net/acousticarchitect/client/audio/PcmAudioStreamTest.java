@@ -188,4 +188,44 @@ class PcmAudioStreamTest {
         assertFalse(normal.loopBeforeStart());
         assertEquals(900, normal.effectiveLoopStart());
     }
+
+    @Test
+    void recentBytesSumTheLastBuffersHandedOut() throws Exception {
+        long frames = 30_000;
+        try (PcmAudioStream s = new PcmAudioStream(stereoFixture(ClipSpec.range(0, frames)))) {
+            assertEquals(0, s.recentBytes(0));
+            assertEquals(-1, s.recentBytes(1), "nothing read yet");
+            int[] sizes = new int[16];
+            int reads = 0;
+            ByteBuffer b;
+            while ((b = s.read(16384)) != null) {
+                sizes[reads++] = b.remaining();
+                long expected = 0;
+                for (int n = 1; n <= Math.min(reads, PcmAudioStream.RECENT_READS); n++) {
+                    expected += sizes[reads - n];
+                    assertEquals(expected, s.recentBytes(n), n + " buffers after " + reads + " reads");
+                }
+                assertEquals(-1, s.recentBytes(Math.min(reads, PcmAudioStream.RECENT_READS) + 1));
+            }
+            // 120000 bytes in 16384-byte buffers: 7 full ones and a short tail, which is counted at its real size
+            assertEquals(8, reads);
+            assertEquals(frames * 4 - 7 * 16384, s.recentBytes(1));
+            assertEquals(frames * 4, s.recentBytes(8));
+            assertEquals(-1, s.recentBytes(-1));
+        }
+    }
+
+    @Test
+    void recentBytesKeepWorkingAfterTheRingWraps() throws Exception {
+        ClipSpec spec = new ClipSpec(0, 50_000, 0, true, false, 1f, 0);
+        try (PcmAudioStream s = new PcmAudioStream(stereoFixture(spec))) {
+            for (int i = 0; i < 37; i++) {
+                assertNotNull(s.read(4096 + 4 * (i % 5)));
+            }
+            // the last four reads were i = 33..36
+            assertEquals(4 * 4096L + 4 * (3 + 4 + 0 + 1), s.recentBytes(4));
+            assertEquals(s.bytesStreamed() - 29 * 4096L - 4 * (5 * (0 + 1 + 2 + 3 + 4) + 0 + 1 + 2 + 3),
+                    s.recentBytes(8));
+        }
+    }
 }

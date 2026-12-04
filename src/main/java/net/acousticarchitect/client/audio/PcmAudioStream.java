@@ -20,6 +20,9 @@ import org.lwjgl.system.MemoryUtil;
  * thread); the counters are volatile for diagnostics.
  */
 public final class PcmAudioStream implements AudioStream {
+    /** How many buffer sizes {@link #recentBytes} remembers: twice what the engine keeps queued. Power of two. */
+    public static final int RECENT_READS = 8;
+
     private final PcmSource source;
     private final PcmLimiter limiter;
     private final AudioFormat format;
@@ -29,6 +32,9 @@ public final class PcmAudioStream implements AudioStream {
     private ByteBuffer out;
     private volatile boolean eof;
     private volatile long bytesStreamed;
+    /** Sizes in bytes of the last {@link #RECENT_READS} buffers handed out (a ring; reading thread only). */
+    private final int[] recentReads = new int[RECENT_READS];
+    private int readCount;
     private volatile float peak;
     private volatile boolean closed;
     @Nullable
@@ -92,6 +98,7 @@ public final class PcmAudioStream implements AudioStream {
         buf.clear();
         PcmLimiter.toPcm16(scratch, samples, buf);
         buf.flip();
+        recentReads[readCount++ & (RECENT_READS - 1)] = samples * 2;
         bytesStreamed += (long) samples * 2L;
         if (source.isEof()) {
             eof = true;
@@ -107,6 +114,22 @@ public final class PcmAudioStream implements AudioStream {
     /** Total PCM bytes handed to OpenAL so far. */
     public long bytesStreamed() {
         return bytesStreamed;
+    }
+
+    /**
+     * Bytes in the last {@code buffers} buffers handed out, i.e. the audio sitting in an OpenAL queue of that many
+     * buffers; {@code -1} when that is more than was read or remembered. Call on the thread that reads the stream
+     * (the sound thread), where it is consistent with {@link #bytesStreamed}. Never allocates.
+     */
+    public long recentBytes(int buffers) {
+        if (buffers < 0 || buffers > RECENT_READS || buffers > readCount) {
+            return -1L;
+        }
+        long sum = 0L;
+        for (int i = 1; i <= buffers; i++) {
+            sum += recentReads[(readCount - i) & (RECENT_READS - 1)];
+        }
+        return sum;
     }
 
     /** Largest absolute sample (after the limiter) handed out so far, as a linear value. */
