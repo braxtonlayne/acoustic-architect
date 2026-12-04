@@ -13,24 +13,22 @@ public final class ZoneMesh {
     final OverlayVertices lines = new OverlayVertices();
     final OverlayVertices faces = new OverlayVertices();
     private AcousticZone zone;
-    private long revision = Long.MIN_VALUE;
     private double originX;
     private double originY;
     private double originZ;
     private AABB bounds = new AABB(0, 0, 0, 0, 0, 0);
 
-    /** True if this mesh was built from exactly this zone object at this cache revision. */
-    boolean isCurrent(AcousticZone candidate, long candidateRevision) {
-        return zone == candidate && revision == candidateRevision;
+    /** True if this mesh was built from exactly this zone object. */
+    boolean isCurrent(AcousticZone candidate) {
+        return zone == candidate;
     }
 
     /**
      * Regenerates the geometry for a zone. Zone records are immutable, so a changed zone is always a new object; the
      * identity check in {@link #isCurrent} therefore stands in for comparing a zone hash.
      */
-    void rebuild(AcousticZone newZone, long newRevision) {
+    void rebuild(AcousticZone newZone) {
         zone = newZone;
-        revision = newRevision;
         lines.clear();
         faces.clear();
         ZoneShape shape = newZone.shape();

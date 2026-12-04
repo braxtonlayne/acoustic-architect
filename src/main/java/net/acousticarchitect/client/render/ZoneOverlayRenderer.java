@@ -124,7 +124,7 @@ public final class ZoneOverlayRenderer {
         Matrix4f view = pose.last().pose();
         for (int i = 0; i < NEAR.size(); i++) {
             AcousticZone zone = NEAR.get(i);
-            ZoneMesh mesh = MESHES.meshFor(zone, revision);
+            ZoneMesh mesh = MESHES.meshFor(zone);
             if (!frustum.isVisible(mesh.bounds())) {
                 continue;
             }

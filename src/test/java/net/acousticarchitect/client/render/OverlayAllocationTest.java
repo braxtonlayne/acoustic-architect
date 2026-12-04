@@ -26,20 +26,19 @@ class OverlayAllocationTest {
         ZoneShape.FloodRoom room = OverlayGeometryTest.room(3, 2, 2,
                 0, 0, 0, 1, 0, 0, 2, 1, 1, 0, 1, 0);
         AcousticZone zone = AcousticZone.create(new UUID(3L, 4L), "tester", room);
-        long revision = 7L;
         ZoneMeshCache cache = new ZoneMeshCache();
 
         // warm up: builds the mesh once and lets the JIT compile both paths
         int sink = 0;
         for (int i = 0; i < 1_000; i++) {
-            sink += cache.meshFor(zone, revision).faces().vertexCount();
+            sink += cache.meshFor(zone).faces().vertexCount();
             sink += OverlayStyle.colourFor(zone, (i & 1) == 0);
         }
         assertTrue(sink != 0);
 
         long before = allocated();
         for (int i = 0; i < ITERATIONS; i++) {
-            ZoneMesh mesh = cache.meshFor(zone, revision);
+            ZoneMesh mesh = cache.meshFor(zone);
             sink += mesh.faces().vertexCount();
             sink += OverlayStyle.colourFor(zone, (i & 1) == 0);
         }
@@ -58,11 +57,11 @@ class OverlayAllocationTest {
         ZoneMeshCache cache = new ZoneMeshCache();
         int sink = 0;
         for (int i = 0; i < 1_000; i++) {
-            sink += cache.meshFor(zone, 1L).lines().vertexCount();
+            sink += cache.meshFor(zone).lines().vertexCount();
         }
         long before = allocated();
         for (int i = 0; i < ITERATIONS; i++) {
-            sink += cache.meshFor(zone, 1L).lines().vertexCount();
+            sink += cache.meshFor(zone).lines().vertexCount();
         }
         long after = allocated();
         assertTrue(after - before < SLACK_BYTES, "allocated " + (after - before) + " bytes");
@@ -70,27 +69,27 @@ class OverlayAllocationTest {
     }
 
     @Test
-    void revisionChangeRebuildsTheMesh() {
+    void sameZoneObjectKeepsItsMesh() {
         ZoneShape.FloodRoom room = OverlayGeometryTest.room(1, 1, 1, 0, 0, 0);
         AcousticZone zone = AcousticZone.create(new UUID(7L, 8L), "tester", room);
         ZoneMeshCache cache = new ZoneMeshCache();
-        ZoneMesh first = cache.meshFor(zone, 1L);
+        ZoneMesh first = cache.meshFor(zone);
         assertEquals(24, first.faces().vertexCount());
-        ZoneMesh again = cache.meshFor(zone, 2L);
-        assertTrue(first == again, "the same mesh object is reused and refreshed in place");
+        ZoneMesh again = cache.meshFor(zone);
+        assertTrue(first == again, "the same mesh object is reused");
         assertEquals(1, cache.size());
-        assertEquals(24, again.faces().vertexCount(), "rebuilt geometry is the same size for the same zone");
+        assertEquals(24, again.faces().vertexCount(), "geometry is unchanged for the same zone");
     }
 
     @Test
-    void replacedZoneObjectRebuildsEvenAtSameRevision() {
+    void replacedZoneObjectRebuildsTheMesh() {
         ZoneShape.FloodRoom small = OverlayGeometryTest.room(1, 1, 1, 0, 0, 0);
         ZoneShape.FloodRoom wide = OverlayGeometryTest.room(2, 1, 1, 0, 0, 0, 1, 0, 0);
         UUID id = new UUID(9L, 10L);
         AcousticZone before = AcousticZone.create(id, "tester", small);
         AcousticZone after = before.withShape(wide);
         ZoneMeshCache cache = new ZoneMeshCache();
-        assertEquals(24, cache.meshFor(before, 1L).faces().vertexCount());
-        assertEquals(40, cache.meshFor(after, 1L).faces().vertexCount());
+        assertEquals(24, cache.meshFor(before).faces().vertexCount());
+        assertEquals(40, cache.meshFor(after).faces().vertexCount());
     }
 }
