@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "acoustic_architect:item/tuning_baton"
+  }
+}
