@@ -1195,17 +1195,22 @@ public final class E2eScenario {
                         + ", DEATH cue fired on the kill (cooldowns are per trigger)");
                 info("the killing blow also hurt: HURT cues went from " + hurtBeforeKill + " to "
                         + cues(hurtB.id(), BindingTrigger.ENTITY_HURT) + " (still inside the cooldown)");
-                // The 4 s clip must still be audible about 2 s after the cue arrived.
+                // By now four 4 s hurt sounds may hold every streaming slot (STREAM_CAP), so the equal-priority death
+                // sound can wait for one to end before it starts. Wait for it to start, then it must play on for 2 s.
+                long startWait = waitClient("the death sound to start", 1_500,
+                        () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Death"));
+                long started = System.nanoTime();
+                info("the death sound started " + startWait + " ms after the wait began (it may queue for a stream slot)");
                 long audibleFor = 0;
-                long deadline = arrived + 2_500_000_000L;
+                long deadline = started + 2_500_000_000L;
                 while (System.nanoTime() < deadline) {
                     if (!playingAndAudible(nowPlaying(), "E2E Death")) {
                         break;
                     }
-                    audibleFor = (System.nanoTime() - arrived) / 1_000_000L;
+                    audibleFor = (System.nanoTime() - started) / 1_000_000L;
                     Thread.sleep(50);
                 }
-                info("the death sound was audible for at least " + audibleFor + " ms after its cue arrived (clip is 4000 ms)");
+                info("the death sound was audible for at least " + audibleFor + " ms after it started (clip is 4000 ms)");
                 check(audibleFor >= 2_000, "the death sound was cut off after " + audibleFor + " ms (clip is 4000 ms)");
                 // The dead mob's bindings are dropped on the server and the client.
                 waitServer("the dead mob's bindings to be dropped", 3_000,
