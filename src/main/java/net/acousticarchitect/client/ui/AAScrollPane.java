@@ -67,6 +67,18 @@ public class AAScrollPane extends AbstractWidget implements ContainerEventHandle
         scroll = ScrollMath.clamp(scroll, contentHeight, height);
     }
 
+    /** How far the content is scrolled, to carry over when the pane is rebuilt. */
+    public double scrollOffset() {
+        return scrollTarget;
+    }
+
+    /** Jumps to a scroll position (clamped); call after {@link #setContentHeight}. */
+    public void setScrollOffset(double offset) {
+        scrollTarget = ScrollMath.clamp(offset, contentHeight, height);
+        scroll = scrollTarget;
+        appliedOffset = Integer.MIN_VALUE;
+    }
+
     /** Width available to content: the pane's width less the scrollbar gutter when the content overflows. */
     public int contentWidth() {
         return width - (scrollable() ? AATheme.SCROLLBAR_W + 3 : 0);

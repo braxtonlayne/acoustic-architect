@@ -1,0 +1,2251 @@
+package net.acousticarchitect.client.screen;
+
+import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
+import it.unimi.dsi.fastutil.floats.FloatConsumer;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import javax.annotation.Nullable;
+import net.acousticarchitect.AAConfig;
+import net.acousticarchitect.AcousticArchitect;
+import net.acousticarchitect.client.ClientSelection;
+import net.acousticarchitect.client.ClientZoneCache;
+import net.acousticarchitect.client.audio.AcousticMixer;
+import net.acousticarchitect.client.audio.AcousticSoundInstance;
+import net.acousticarchitect.client.audio.CueSource;
+import net.acousticarchitect.client.audio.NowPlaying;
+import net.acousticarchitect.client.screen.InspectorState.EntityScope;
+import net.acousticarchitect.client.screen.InspectorState.Kind;
+import net.acousticarchitect.client.screen.StudioContext.Mode;
+import net.acousticarchitect.client.studio.AudioImporter;
+import net.acousticarchitect.client.studio.ClipEditor;
+import net.acousticarchitect.client.studio.ClipEditors;
+import net.acousticarchitect.client.studio.StudioException;
+import net.acousticarchitect.client.ui.AAButton;
+import net.acousticarchitect.client.ui.AADropdown;
+import net.acousticarchitect.client.ui.AAIcon;
+import net.acousticarchitect.client.ui.AALabel;
+import net.acousticarchitect.client.ui.AANumberField;
+import net.acousticarchitect.client.ui.AAScreen;
+import net.acousticarchitect.client.ui.AAScrollList;
+import net.acousticarchitect.client.ui.AAScrollPane;
+import net.acousticarchitect.client.ui.AASlider;
+import net.acousticarchitect.client.ui.AATabBar;
+import net.acousticarchitect.client.ui.AATextBuf;
+import net.acousticarchitect.client.ui.AATextField;
+import net.acousticarchitect.client.ui.AATheme;
+import net.acousticarchitect.client.ui.AAToast;
+import net.acousticarchitect.client.ui.AAToggle;
+import net.acousticarchitect.client.ui.AATooltip;
+import net.acousticarchitect.client.ui.StudioLayout;
+import net.acousticarchitect.client.ui.TransportBar;
+import net.acousticarchitect.client.ui.WaveformModel;
+import net.acousticarchitect.client.ui.WaveformView;
+import net.acousticarchitect.core.binding.AcousticBinding;
+import net.acousticarchitect.core.binding.BindingTrigger;
+import net.acousticarchitect.core.cue.AnalogMapping;
+import net.acousticarchitect.core.cue.AudioSourceRef;
+import net.acousticarchitect.core.cue.ClipRange;
+import net.acousticarchitect.core.cue.Conditions;
+import net.acousticarchitect.core.cue.CueClip;
+import net.acousticarchitect.core.cue.PlaybackMode;
+import net.acousticarchitect.core.cue.SoundCueProfile;
+import net.acousticarchitect.core.cue.TimeOfDay;
+import net.acousticarchitect.core.cue.Weather;
+import net.acousticarchitect.core.zone.AcousticZone;
+import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.ShapeType;
+import net.acousticarchitect.core.zone.SpatialMode;
+import net.acousticarchitect.core.zone.ZoneShape;
+import net.acousticarchitect.core.zone.ZoneTrigger;
+import net.acousticarchitect.network.AANetwork;
+import net.acousticarchitect.network.c2s.CreateFloodRoom;
+import net.acousticarchitect.network.c2s.DeleteBinding;
+import net.acousticarchitect.network.c2s.DeleteZone;
+import net.acousticarchitect.network.c2s.RequestLibrary;
+import net.acousticarchitect.network.c2s.UpsertBinding;
+import net.acousticarchitect.network.c2s.UpsertZone;
+import net.acousticarchitect.network.client.ClientNetState;
+import net.acousticarchitect.network.s2c.EditResult;
+import net.acousticarchitect.network.s2c.LibraryList;
+import net.acousticarchitect.network.s2c.ServerSettings;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraftforge.registries.ForgeRegistries;
+
+/**
+ * The Acoustic Architect Studio: source browser, waveform clipper, zone/binding inspector and the "Now Playing"
+ * drawer, on live data. Opened by the Tuning Baton through {@link StudioOpener}. Nothing here blocks the client
+ * thread: audio work belongs to {@link ClipEditors}, edits go to the server as packets and come back as
+ * {@link EditResult}s, and everything drawn per frame is text that was laid out when it last changed.
+ */
+public final class AcousticStudioScreen extends AAScreen {
+    private static final UUID PREVIEW_ID = UUID.fromString("5b3c0f3e-7f1a-4c53-9d57-acc0571c0001");
+    private static final int SEARCH_DEBOUNCE_TICKS = 5, EDITOR_DEBOUNCE_TICKS = 3, NOW_PLAYING_TICKS = 10;
+    private static final int DELETE_CONFIRM_TICKS = 60, APPLY_TIMEOUT_TICKS = 100;
+    private static final int TAB_VANILLA = 0, TAB_LIBRARY = 1, TAB_IMPORT = 2;
+    private static final String MINE = "mine", OTHERS = "others";
+    private static final String[] DIGITS = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
+
+    /** Which library clips to list. */
+    private enum LibraryFilter { ALL, MINE }
+
+    // ---- rows ---------------------------------------------------------------------------------------------------
+
+    /** One sound in the Vanilla or Library list. */
+    private static final class SourceRow implements SoundCatalog.Entry {
+        final AudioSourceRef ref;
+        final String name, search, category, meta;
+        final boolean own;
+        String shown = "", shownMeta = "";
+
+        SourceRow(AudioSourceRef ref, String name, String search, String category, String meta, boolean own) {
+            this.ref = ref;
+            this.name = name;
+            this.search = search;
+            this.category = category;
+            this.meta = meta;
+            this.own = own;
+        }
+
+        @Override
+        public String searchText() {
+            return search;
+        }
+
+        @Override
+        public String category() {
+            return category;
+        }
+    }
+
+    /** One file being imported. */
+    private static final class ImportRow {
+        final String fileName;
+        AudioImporter.Stage stage = AudioImporter.Stage.READING;
+        float progress = -1f;
+        String shownName = "", status = "";
+        int statusColor = AATheme.TEXT_MUTED;
+
+        ImportRow(String fileName) {
+            this.fileName = fileName;
+        }
+
+        boolean finished() {
+            return stage == AudioImporter.Stage.DONE || stage == AudioImporter.Stage.FAILED;
+        }
+    }
+
+    /** One sound in the Now Playing drawer. */
+    private static final class PlayingRow {
+        final NowPlaying playing;
+        final String shownLabel, shownDetail;
+        final int color;
+
+        PlayingRow(NowPlaying playing, String shownLabel, String shownDetail, int color) {
+            this.playing = playing;
+            this.shownLabel = shownLabel;
+            this.shownDetail = shownDetail;
+            this.color = color;
+        }
+    }
+
+    /** The waveform view's model: whatever clip editor is open right now, or an empty clip while there is none. */
+    private static final class ModelProxy implements WaveformModel {
+        @Nullable
+        ClipEditor target;
+        /** Set when a handle moved, so the screen stores the range into the cue on its next tick. */
+        boolean rangeDirty;
+
+        @Override
+        public int sampleRate() {
+            return target == null ? 44100 : Math.max(1, target.sampleRate());
+        }
+
+        @Override
+        public long totalFrames() {
+            return target == null ? 0L : target.totalFrames();
+        }
+
+        @Override
+        public int channels() {
+            return target == null ? 2 : target.channels();
+        }
+
+        @Override
+        public void requestPeaks(long from, long to, int buckets) {
+            if (target != null) {
+                target.requestPeaks(from, to, buckets);
+            }
+        }
+
+        @Nullable
+        @Override
+        public float[] peaks() {
+            return target == null ? null : target.peaks();
+        }
+
+        @Override
+        public long peaksFrom() {
+            return target == null ? 0L : target.peaksFrom();
+        }
+
+        @Override
+        public long peaksTo() {
+            return target == null ? 0L : target.peaksTo();
+        }
+
+        @Override
+        public int peaksVersion() {
+            return target == null ? 0 : target.peaksVersion();
+        }
+
+        @Override
+        public long startFrame() {
+            return target == null ? 0L : target.startFrame();
+        }
+
+        @Override
+        public long loopFrame() {
+            return target == null ? 0L : target.loopFrame();
+        }
+
+        @Override
+        public long endFrame() {
+            return target == null ? 0L : target.endFrame();
+        }
+
+        @Override
+        public void setStartFrame(long frame) {
+            if (target != null) {
+                target.setStartFrame(frame);
+                rangeDirty = true;
+            }
+        }
+
+        @Override
+        public void setLoopFrame(long frame) {
+            if (target != null) {
+                target.setLoopFrame(frame);
+                rangeDirty = true;
+            }
+        }
+
+        @Override
+        public void setEndFrame(long frame) {
+            if (target != null) {
+                target.setEndFrame(frame);
+                rangeDirty = true;
+            }
+        }
+
+        @Override
+        public long playheadFrame() {
+            return target == null ? 0L : target.playheadFrame();
+        }
+
+        @Override
+        public void seek(long frame) {
+            if (target != null) {
+                target.seek(frame);
+            }
+        }
+
+        @Override
+        public boolean isPlaying() {
+            return target != null && target.isPlaying();
+        }
+    }
+
+    /**
+     * The cue volume slider, 0..200 %. Above 100 % the limiter holds peaks at -0.5 dBFS, so the sound gets denser
+     * rather than louder: the strip along the bottom marks that range and lights up while the value is in it.
+     */
+    private static final class VolumeSlider extends AASlider {
+        VolumeSlider(int x, int y, int width, Component label, float value, FloatConsumer onChange) {
+            super(x, y, width, label, 0f, 2f, 0.01f, value, AASlider.percent(), onChange);
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            super.renderWidget(g, mouseX, mouseY, partialTick);
+            int x0 = getX() + 1, x1 = getX() + width - 1;
+            int mark = x0 + (x1 - x0) / 2;
+            boolean limited = value() > 1f;
+            int color = !active ? AATheme.TEXT_DISABLED : limited ? AATheme.WARN : AATheme.withAlpha(AATheme.WARN, 0x66);
+            AATheme.rect(g, mark, getY() + height - 3, x1, getY() + height - 1, color);
+            AATheme.rect(g, mark, getY() + height - 5, mark + 1, getY() + height - 1, color);
+        }
+    }
+
+    /** One cell of the inspector form: makes a control for the box it is given. */
+    @FunctionalInterface
+    private interface Cell {
+        AbstractWidget make(int x, int y, int w);
+    }
+
+    /** Flows controls into as many equal columns as the pane has room for. */
+    private static final class Form {
+        final AAScrollPane pane;
+        final int width, cols, colW;
+        final boolean editable;
+        int y, col;
+
+        Form(AAScrollPane pane, int width, boolean editable) {
+            this.pane = pane;
+            this.width = width;
+            this.editable = editable;
+            this.cols = width >= 440 ? 3 : width >= 250 ? 2 : 1;
+            this.colW = (width - (cols - 1) * 8) / cols;
+        }
+
+        void section(Component title) {
+            newline();
+            if (y > 0) {
+                y += 4;
+            }
+            pane.add(new AALabel(0, y, width, title, AALabel.Kind.SECTION));
+            y += 14;
+        }
+
+        void add(Cell cell) {
+            place(cell.make(col * (colW + 8), y, colW));
+            if (++col == cols) {
+                newline();
+            }
+        }
+
+        /** A control that takes the whole width of the form. */
+        void wide(Cell cell) {
+            newline();
+            place(cell.make(0, y, width));
+            y += AATheme.CTRL_H + AATheme.GAP;
+        }
+
+        /** Somebody else's zone or binding is shown with every control greyed out. */
+        private void place(AbstractWidget widget) {
+            if (!editable && !(widget instanceof AALabel)) {
+                widget.active = false;
+            }
+            pane.add(widget);
+        }
+
+        void newline() {
+            if (col > 0) {
+                col = 0;
+                y += AATheme.CTRL_H + AATheme.GAP;
+            }
+        }
+
+        int finish() {
+            newline();
+            return Math.max(0, y - AATheme.GAP);
+        }
+    }
+
+    /** Swallows clicks on the floating drawer's empty areas so they do not reach the panel under it. */
+    private static final class Blocker extends AbstractWidget {
+        Blocker(StudioLayout.Rect r) {
+            super(r.x, r.y, r.w, r.h, Component.empty());
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            // Draws nothing: the drawer's chrome is painted by the screen.
+        }
+
+        @Override
+        public void playDownSound(net.minecraft.client.sounds.SoundManager handler) {
+            // Silent.
+        }
+
+        @Nullable
+        @Override
+        public net.minecraft.client.gui.ComponentPath nextFocusPath(
+                net.minecraft.client.gui.navigation.FocusNavigationEvent event) {
+            return null;
+        }
+
+        @Override
+        protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput output) {
+            // Nothing to narrate.
+        }
+    }
+
+    // ---- state that survives a resize ---------------------------------------------------------------------------
+
+    private final StudioContext context;
+    private final InspectorState state = new InspectorState();
+    private final StudioLayout layout = new StudioLayout();
+    private final ModelProxy model = new ModelProxy();
+    private final UUID playerUuid;
+    private final String playerName;
+    private boolean isNew;
+    @Nullable
+    private AcousticZone baseZone;
+    @Nullable
+    private AcousticBinding baseBinding;
+    private boolean started, closed;
+    private int ticks;
+    private boolean rebuildWanted;
+
+    // Browser.
+    private int browserTab = TAB_VANILLA;
+    private final List<SourceRow> vanillaAll = new ArrayList<>();
+    private final List<String> categoryOptions = new ArrayList<>();
+    private final List<SourceRow> libraryAll = new ArrayList<>();
+    private final List<SourceRow> shown = new ArrayList<>();
+    private final List<ImportRow> importRows = new ArrayList<>();
+    private String vanillaCategory = SoundCatalog.ALL;
+    private String vanillaSearch = "", librarySearch = "";
+    private LibraryFilter libraryFilter = LibraryFilter.ALL;
+    private long seenLibraryRevision = -1L;
+    private int searchDueTick = -1;
+    @Nullable
+    private AudioImporter importer;
+
+    // Clipper.
+    @Nullable
+    private ClipEditor editor;
+    private boolean hasClip;
+    private boolean audioMissing;
+    private int editorDueTick = -1;
+    private float storedGain;
+    @Nullable
+    private ClipEditor.LoadState seenEditorState;
+    @Nullable
+    private String failedKey;
+    private String failedText = "";
+    @Nullable
+    private AcousticSoundInstance previewSound;
+    @Nullable
+    private AudioSourceRef previewRef;
+
+    // Inspector.
+    private int deleteArmedUntil = -1;
+    private int applySentAt = -1;
+    private boolean unsaved;
+    private double inspectorScroll;
+
+    // Drawer.
+    @Nullable
+    private Boolean drawerChoice;
+    private final List<PlayingRow> playingRows = new ArrayList<>();
+    private int mutedCreators = -1, mutedZones = -1;
+
+    // ---- per-layout ---------------------------------------------------------------------------------------------
+
+    @Nullable
+    private WaveformView waveform;
+    @Nullable
+    private TransportBar transport;
+    @Nullable
+    private AAScrollPane inspectorPane;
+    @Nullable
+    private AAScrollList<SourceRow> sourceList;
+    @Nullable
+    private AAScrollList<ImportRow> importList;
+    @Nullable
+    private AAScrollList<PlayingRow> playingList;
+    @Nullable
+    private AAButton deleteButton, applyButton, unmuteButton;
+    @Nullable
+    private AAToggle suppressMusicToggle;
+    private final List<Runnable> refreshers = new ArrayList<>();
+    private int browserListWidth, browserListHeight, playingTextWidth, importTextWidth, titleRoom;
+    private int footerTextLeft, footerTextRight;
+    private boolean canAppend, canEdit = true;
+
+    // Text laid out when it last changed, so nothing is formatted or measured while drawing.
+    private String brand = "", studioWord = "", subject = "", browserFooter = "", drawerFooter = "";
+    private String cueTitle = "", cueBadges = "", zoneSummary = "", unsavedText = "", nowPlayingTitle = "";
+    private String dropLine1 = "", dropLine2 = "", bakingLabel = "", readOnlyText = "";
+    private int brandWidth, studioWidth, cueTitleWidth, cueBadgesWidth, zoneSummaryWidth, unsavedWidth;
+    private int dropLine1Width, dropLine2Width, readOnlyWidth;
+    private float quotaFraction;
+    private List<FormattedCharSequence> hintLines = List.of();
+    private final String[] stageText = new String[AudioImporter.Stage.values().length];
+    private final AATextBuf bakeText = new AATextBuf(40);
+    private int bakePercent = -1;
+    private final AATooltip previewTip = AATooltip.of(tip("preview"));
+    private final AATooltip addClipTip = AATooltip.of(tip("playlist.add_source"));
+    private final AATooltip ownClipTip = AATooltip.of(tip("library.own"));
+    private final AATooltip muteCreatorTip = AATooltip.of(tip("mute_creator"));
+    private final AATooltip muteZoneTip = AATooltip.of(tip("mute_zone"));
+    private final AATooltip unsavedTip = AATooltip.of(tip("unsaved"));
+
+    public AcousticStudioScreen(StudioContext context) {
+        super(tr("title"));
+        this.context = context;
+        LocalPlayer player = Minecraft.getInstance().player;
+        playerUuid = player != null ? player.getUUID() : new UUID(0L, 0L);
+        playerName = player != null ? player.getGameProfile().getName() : "";
+        isNew = context.isNew();
+        baseZone = context.zone();
+        baseBinding = context.binding();
+        state.floodOrigin = context.floodOrigin();
+        state.entityUuid = context.entityUuid();
+        state.entityType = context.entityType();
+        state.entityName = context.entityName();
+        loadBase();
+        hasClip = context.mode() != Mode.LIBRARY;
+        if (hasClip) {
+            editorDueTick = 0;
+        }
+        buildVanillaCatalog();
+    }
+
+    // ---- small helpers ------------------------------------------------------------------------------------------
+
+    private static MutableComponent tr(String key, Object... args) {
+        return Component.translatable(StudioKeys.SCREEN + key, args);
+    }
+
+    private static MutableComponent tip(String key, Object... args) {
+        return Component.translatable(StudioKeys.TOOLTIP + key, args);
+    }
+
+    private static String str(String key, Object... args) {
+        return I18n.get(StudioKeys.SCREEN + key, args);
+    }
+
+    private static Component enumName(Enum<?> value) {
+        return Component.translatable(StudioKeys.enumKey(value));
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    private boolean drawerOpen() {
+        return drawerChoice != null ? drawerChoice : width >= StudioLayout.DOCK_MIN_W;
+    }
+
+    /** Rebuilds the widgets at the start of the next frame, never in the middle of dispatching a click. */
+    private void requestRebuild() {
+        rebuildWanted = true;
+    }
+
+    private void loadBase() {
+        BlockPos origin = state.floodOrigin;
+        if (baseZone != null) {
+            state.load(baseZone);
+            if (!(baseZone.shape() instanceof ZoneShape.FloodRoom)) {
+                state.floodOrigin = origin;
+            }
+        } else if (baseBinding != null) {
+            state.load(baseBinding);
+        }
+    }
+
+    /** Sends a packet if this client is connected to a server that has the mod. */
+    private static void send(Object message) {
+        ClientPacketListener connection = Minecraft.getInstance().getConnection();
+        if (connection != null && AANetwork.CHANNEL.isRemotePresent(connection.getConnection())) {
+            AANetwork.sendToServer(message);
+        }
+    }
+
+    private static boolean connected() {
+        ClientPacketListener connection = Minecraft.getInstance().getConnection();
+        return connection != null && AANetwork.CHANNEL.isRemotePresent(connection.getConnection());
+    }
+
+    @Nullable
+    private static AudioImporter resolveImporter() {
+        try {
+            return ClipEditors.importer();
+        } catch (IllegalStateException e) {
+            return null;
+        }
+    }
+
+    private static String sourceName(AudioSourceRef source) {
+        if (source instanceof AudioSourceRef.Custom custom) {
+            return custom.displayName();
+        }
+        ResourceLocation id = ((AudioSourceRef.Vanilla) source).location();
+        return SoundCatalog.displayName(id.getNamespace(), id.getPath());
+    }
+
+    private static String duration(long frames, int sampleRate) {
+        long seconds = frames / Math.max(1, sampleRate);
+        long s = seconds % 60L;
+        return seconds / 60L + (s < 10L ? ":0" : ":") + s;
+    }
+
+    private static String megabytes(long bytes) {
+        return String.format(Locale.ROOT, "%.1f", bytes / 1048576.0);
+    }
+
+    // ---- catalogs -----------------------------------------------------------------------------------------------
+
+    private void buildVanillaCatalog() {
+        List<String> paths = new ArrayList<>();
+        for (ResourceLocation id : ForgeRegistries.SOUND_EVENTS.getKeys()) {
+            if (AcousticArchitect.MOD_ID.equals(id.getNamespace())) {
+                continue;
+            }
+            String name = SoundCatalog.displayName(id.getNamespace(), id.getPath());
+            vanillaAll.add(new SourceRow(new AudioSourceRef.Vanilla(id), name, name.toLowerCase(Locale.ROOT),
+                    SoundCatalog.categoryOf(id.getPath()), "", false));
+            paths.add(id.getPath());
+        }
+        vanillaAll.sort((a, b) -> a.name.compareTo(b.name));
+        categoryOptions.add(SoundCatalog.ALL);
+        categoryOptions.addAll(SoundCatalog.categories(paths));
+    }
+
+    private void rebuildLibrary() {
+        seenLibraryRevision = ClientNetState.libraryRevision();
+        libraryAll.clear();
+        for (LibraryList.Entry e : ClientNetState.library()) {
+            AudioSourceRef.Custom ref;
+            try {
+                ref = new AudioSourceRef.Custom(e.sha256(), e.displayName(), e.format(), e.sampleRate(), e.channels(),
+                        e.totalFrames());
+            } catch (IllegalArgumentException bad) {
+                continue;
+            }
+            String meta = e.ownerName() + "  " + duration(e.totalFrames(), e.sampleRate()) + "  "
+                    + e.format().extension().toUpperCase(Locale.ROOT);
+            libraryAll.add(new SourceRow(ref, e.displayName(),
+                    (e.displayName() + " " + e.ownerName()).toLowerCase(Locale.ROOT), e.own() ? MINE : OTHERS, meta,
+                    e.own()));
+        }
+    }
+
+    private void requestLibrary() {
+        send(new RequestLibrary());
+    }
+
+    // ---- build --------------------------------------------------------------------------------------------------
+
+    @Override
+    protected void init() {
+        Font f = font;
+        layout.compute(width, height, drawerOpen());
+        importer = resolveImporter();
+        if (!started) {
+            started = true;
+            requestLibrary();
+        }
+        if (seenLibraryRevision != ClientNetState.libraryRevision()) {
+            rebuildLibrary();
+        }
+        refreshers.clear();
+        canEdit = isNew || context.mode() == Mode.LIBRARY || state.ownerUuid.equals(playerUuid)
+                || ClientNetState.settings().opBypass();
+        canAppend = context.mode() != Mode.LIBRARY && canEdit && state.mode == PlaybackMode.SHUFFLE_PLAYLIST;
+        cacheTexts(f);
+
+        // The drawer takes input before what it may be floating over, so its widgets join the listeners first.
+        List<AbstractWidget> drawerWidgets = new ArrayList<>();
+        buildDrawer(f, drawerWidgets);
+        for (AbstractWidget w : drawerWidgets) {
+            addWidget(w);
+        }
+        if (layout.drawerOverlay) {
+            addWidget(new Blocker(layout.drawer));
+        }
+
+        StudioLayout.Rect mv = layout.masterVolume;
+        addRenderableWidget(new AASlider(mv.x, mv.y, mv.w, tr("master_volume"), 0f, 1f, 0.01f, MasterVolume.get(),
+                AASlider.percent(), MasterVolume::set) {
+            @Override
+            public void onRelease(double mouseX, double mouseY) {
+                super.onRelease(mouseX, mouseY);
+                MasterVolume.saveIfChanged();
+            }
+        }.tooltip(tip("master_volume")));
+        addRenderableWidget(AAButton.icon(layout.close.x, layout.close.y, AAIcon.CLOSE, tr("close"), this::onClose));
+
+        buildBrowser(f);
+        buildClipper(f);
+        buildInspector(f);
+
+        if (layout.drawerOverlay) {
+            addRenderableOnly((g, mx, my, pt) -> drawDrawerChrome(g));
+        }
+        for (AbstractWidget w : drawerWidgets) {
+            addRenderableOnly(w);
+        }
+        refreshNowPlaying();
+        updateEditorStatus();
+    }
+
+    private void cacheTexts(Font f) {
+        brand = str("brand");
+        brandWidth = f.width(brand);
+        studioWord = str("studio");
+        studioWidth = f.width(studioWord);
+        String what = switch (context.mode()) {
+            case LIBRARY -> str("subject.library");
+            case ZONE -> isNew ? str("subject.new_zone") : str("subject.zone", state.label);
+            case BLOCK, ENTITY -> isNew ? str("subject.new_binding", context.subject())
+                    : str("subject.binding", context.subject());
+        };
+        int subjectRoom = layout.title.w - 24 - brandWidth - 5 - studioWidth - 12;
+        subject = subjectRoom < 40 ? "" : AATheme.fit(f, what, subjectRoom);
+        nowPlayingTitle = str("drawer.title");
+        bakingLabel = str("clipper.baking");
+        bakePercent = -1;
+        unsavedText = str("inspector.unsaved");
+        unsavedWidth = f.width(unsavedText);
+        AudioImporter.Stage[] stages = AudioImporter.Stage.values();
+        for (int i = 0; i < stages.length; i++) {
+            stageText[i] = I18n.get(StudioKeys.enumKey(stages[i]));
+        }
+        ServerSettings settings = ClientNetState.settings();
+        dropLine1 = str("import.drop");
+        dropLine1Width = f.width(dropLine1);
+        dropLine2 = settings.maxSingleFileBytes() > 0
+                ? str("import.limit", megabytes(settings.maxSingleFileBytes())) : "";
+        dropLine2Width = f.width(dropLine2);
+        quotaFraction = settings.quotaBytes() <= 0L ? 0f
+                : Math.min(1f, settings.usedBytes() / (float) settings.quotaBytes());
+        updateSummary(f);
+    }
+
+    private void updateSummary(Font f) {
+        StudioLayout.Rect p = layout.inspector;
+        int room = Math.max(0, p.w - 230);
+        zoneSummary = room < 40 || context.mode() == Mode.LIBRARY ? "" : AATheme.fit(f, state.label, room - 12);
+        zoneSummaryWidth = f.width(zoneSummary);
+    }
+
+    // ---- source browser -----------------------------------------------------------------------------------------
+
+    private void buildBrowser(Font f) {
+        StudioLayout.Rect b = layout.browser;
+        int x = b.x + AATheme.PAD, w = b.w - AATheme.PAD * 2;
+        AudioImporter imp = importer;
+        boolean canImport = imp != null && imp.uploadsAllowed();
+        if (browserTab == TAB_IMPORT && !canImport) {
+            browserTab = TAB_LIBRARY;
+        }
+        AATabBar tabs = new AATabBar(b.x + 1, b.y + 1, b.w - 2, tr("browser.tabs"), browserTab, i -> {
+            browserTab = i;
+            searchDueTick = -1;
+            requestRebuild();
+        }, tr("browser.vanilla"), tr("browser.library"), tr("browser.import"));
+        tabs.setTabEnabled(TAB_IMPORT, canImport, uploadsUnavailable());
+        addRenderableWidget(tabs);
+        int y = b.y + 1 + AATheme.TAB_H + AATheme.PAD;
+        int bottom = b.bottom() - AATheme.PAD;
+        sourceList = null;
+        importList = null;
+
+        if (browserTab == TAB_IMPORT) {
+            buildImportTab(f, imp, x, y, w, bottom);
+            return;
+        }
+
+        boolean library = browserTab == TAB_LIBRARY;
+        AATextField searchBox = new AATextField(f, x, y, w, tr("browser.search"), tr("browser.search.hint"),
+                AAIcon.SEARCH);
+        searchBox.setMaxLength(64);
+        searchBox.setValue(library ? librarySearch : vanillaSearch);
+        searchBox.setResponder(s -> {
+            if (library) {
+                librarySearch = s;
+            } else {
+                vanillaSearch = s;
+            }
+            // Filter a moment after the last keystroke, not on every one.
+            searchDueTick = ticks + SEARCH_DEBOUNCE_TICKS;
+        });
+        addRenderableWidget(searchBox);
+        y += AATheme.CTRL_H + AATheme.GAP;
+        if (library) {
+            addRenderableWidget(AADropdown.ofEnum(x, y, w, tr("browser.show"), LibraryFilter.class,
+                    AcousticStudioScreen::enumName, libraryFilter, v -> {
+                        libraryFilter = v;
+                        refilter();
+                    }));
+        } else {
+            addRenderableWidget(new AADropdown<>(x, y, w, tr("browser.category"), true, categoryOptions,
+                    c -> c.isEmpty() ? tr("browser.category.all")
+                            : Component.literal(AADropdown.prettyName(c.toUpperCase(Locale.ROOT))),
+                    vanillaCategory, c -> {
+                        vanillaCategory = c;
+                        refilter();
+                    }));
+        }
+        y += AATheme.CTRL_H + AATheme.GAP;
+
+        browserListWidth = w;
+        browserListHeight = bottom - 12 - y;
+        AAScrollList<SourceRow> list = new AAScrollList<>(x, y, w, browserListHeight, tr("browser.list"),
+                library ? 24 : AATheme.ROW_H, library ? this::renderLibraryRow : this::renderVanillaRow);
+        list.onSelect(i -> {
+            if (i >= 0 && i < shown.size()) {
+                chooseSource(shown.get(i).ref, false);
+            }
+        });
+        list.onRowClick((row, index, relX, relY, button) -> {
+            if (button != 0) {
+                return false;
+            }
+            if (relX < 16) {
+                togglePreview(row.ref);
+                return true;
+            }
+            int rowW = AAScrollList.rowWidth(browserListWidth, browserListHeight, shown.size(),
+                    browserTab == TAB_LIBRARY ? 24 : AATheme.ROW_H);
+            if (canAppend && relX >= rowW - 14 && (browserTab != TAB_LIBRARY || relY < 12)) {
+                chooseSource(row.ref, true);
+                return true;
+            }
+            return false;
+        });
+        sourceList = list;
+        refilter();
+        addRenderableWidget(list);
+    }
+
+    private Component uploadsUnavailable() {
+        AudioImporter imp = importer;
+        if (imp == null) {
+            return tip("import.no_audio");
+        }
+        String key = imp.uploadsUnavailableKey();
+        return key == null ? tip("import.unavailable") : Component.translatable(key);
+    }
+
+    /** Applies the search box and filter to the visible tab's list and lays the rows' text out. */
+    private void refilter() {
+        AAScrollList<SourceRow> list = sourceList;
+        if (list == null) {
+            return;
+        }
+        Font f = font;
+        boolean library = browserTab == TAB_LIBRARY;
+        List<SourceRow> all = library ? libraryAll : vanillaAll;
+        String category = library ? (libraryFilter == LibraryFilter.MINE ? MINE : SoundCatalog.ALL) : vanillaCategory;
+        SoundCatalog.filter(all, category, library ? librarySearch : vanillaSearch, shown);
+        // Rows are narrower when the list needs its scrollbar; names are trimmed to what is left.
+        int rowW = AAScrollList.rowWidth(browserListWidth, browserListHeight, shown.size(),
+                library ? 24 : AATheme.ROW_H);
+        int nameW = rowW - 20 - (canAppend ? 14 : 0);
+        AudioSourceRef current = hasClip ? state.clip().source() : null;
+        int select = -1;
+        for (int i = 0; i < shown.size(); i++) {
+            SourceRow row = shown.get(i);
+            row.shown = AATheme.fit(f, row.name, nameW);
+            row.shownMeta = library ? AATheme.fit(f, row.meta, rowW - 20 - (row.own ? 12 : 0)) : "";
+            if (select < 0 && row.ref.equals(current)) {
+                select = i;
+            }
+        }
+        list.emptyText(str(library && all.isEmpty() ? (connected() ? "browser.library.empty"
+                : "browser.library.offline") : "browser.no_match"));
+        list.setItems(shown);
+        list.setSelected(select);
+        browserFooter = library ? str("browser.library.count", shown.size())
+                : str("browser.vanilla.count", shown.size(), all.size());
+    }
+
+    private void renderVanillaRow(GuiGraphics g, Font f, SourceRow row, int index, int x, int y, int w, int h,
+                                  boolean hovered, boolean selected, int mouseX, int mouseY) {
+        boolean overPlay = hovered && mouseX < x + 16;
+        boolean playing = row.ref == previewRef;
+        (playing ? AAIcon.STOP : AAIcon.PLAY).draw(g, x + 5, y + 4, playing || overPlay ? AATheme.START
+                : hovered || selected ? AATheme.TEXT_DIM : AATheme.TEXT_MUTED);
+        AATheme.text(g, f, row.shown, x + 17, y + 4, selected || hovered ? AATheme.TEXT : AATheme.TEXT_DIM);
+        if (overPlay) {
+            previewTip.showNow();
+        } else if (canAppend && hovered) {
+            boolean overAdd = mouseX >= x + w - 14;
+            AAIcon.PLUS.draw(g, x + w - 11, y + 4, overAdd ? AATheme.ACCENT_HOVER : AATheme.TEXT_MUTED);
+            if (overAdd) {
+                addClipTip.showNow();
+            }
+        }
+    }
+
+    private void renderLibraryRow(GuiGraphics g, Font f, SourceRow row, int index, int x, int y, int w, int h,
+                                  boolean hovered, boolean selected, int mouseX, int mouseY) {
+        boolean overPlay = hovered && mouseX < x + 16;
+        boolean playing = row.ref == previewRef;
+        (playing ? AAIcon.STOP : AAIcon.PLAY).draw(g, x + 5, y + 8, playing || overPlay ? AATheme.START
+                : hovered || selected ? AATheme.TEXT_DIM : AATheme.TEXT_MUTED);
+        AATheme.text(g, f, row.shown, x + 17, y + 3, selected || hovered ? AATheme.TEXT : AATheme.TEXT_DIM);
+        AATheme.text(g, f, row.shownMeta, x + 17, y + 13, AATheme.TEXT_MUTED);
+        if (row.own) {
+            AAIcon.PERSON.draw(g, x + w - 11, y + 13, AATheme.ACCENT);
+        }
+        if (overPlay) {
+            previewTip.showNow();
+        } else if (hovered && mouseX >= x + w - 14) {
+            if (canAppend && mouseY < y + 12) {
+                addClipTip.showNow();
+            } else if (row.own && mouseY >= y + 12) {
+                ownClipTip.showNow();
+            }
+        }
+        if (canAppend && hovered) {
+            AAIcon.PLUS.draw(g, x + w - 11, y + 3, mouseX >= x + w - 14 && mouseY < y + 12 ? AATheme.ACCENT_HOVER
+                    : AATheme.TEXT_MUTED);
+        }
+    }
+
+    private void buildImportTab(Font f, @Nullable AudioImporter imp, int x, int y, int w, int bottom) {
+        int dropH = dropZoneHeight();
+        Component choose = tr("import.choose");
+        int chooseW = Math.min(w - 12, AAButton.widthFor(f, choose, true));
+        addRenderableWidget(AAButton.secondary(x + (w - chooseW) / 2, y + dropH - AATheme.CTRL_H - 8, chooseW, choose,
+                AAIcon.FOLDER, () -> {
+                    if (imp != null && imp.uploadsAllowed()) {
+                        imp.openFileDialog(this::onImportProgress);
+                    }
+                }).tooltip(tip("import.choose")));
+        int listY = y + dropH + AATheme.GAP;
+        importTextWidth = AAScrollList.rowWidth(w, bottom - 18 - listY, importRows.size(), 24) - 8;
+        AAScrollList<ImportRow> list = new AAScrollList<>(x, listY, w, bottom - 18 - listY, tr("import.list"), 24,
+                this::renderImportRow);
+        list.emptyText(str("import.none"));
+        for (int i = 0; i < importRows.size(); i++) {
+            layoutImportRow(f, importRows.get(i));
+        }
+        list.setItems(importRows);
+        importList = list;
+        addRenderableWidget(list);
+        ServerSettings settings = ClientNetState.settings();
+        browserFooter = settings.quotaBytes() > 0L
+                ? str("import.quota", megabytes(settings.usedBytes()), megabytes(settings.quotaBytes())) : "";
+    }
+
+    private int dropZoneHeight() {
+        return layout.compact ? 58 : 72;
+    }
+
+    private void layoutImportRow(Font f, ImportRow row) {
+        row.shownName = AATheme.fit(f, row.fileName, importTextWidth);
+        row.status = AATheme.fit(f, row.status, importTextWidth);
+    }
+
+    private void renderImportRow(GuiGraphics g, Font f, ImportRow row, int index, int x, int y, int w, int h,
+                                 boolean hovered, boolean selected, int mouseX, int mouseY) {
+        AATheme.text(g, f, row.shownName, x + 4, y + 3, AATheme.TEXT);
+        AATheme.text(g, f, row.status, x + 4, y + 13, row.statusColor);
+        if (!row.finished()) {
+            AATheme.rect(g, x + 4, y + h - 2, x + w - 4, y + h - 1, AATheme.WELL);
+            if (row.progress >= 0f) {
+                AATheme.rect(g, x + 4, y + h - 2, x + 4 + Math.round((w - 8) * Math.min(1f, row.progress)), y + h - 1,
+                        AATheme.ACCENT);
+            }
+        }
+    }
+
+    /** Progress of one imported file, on the client thread. */
+    private void onImportProgress(AudioImporter.Progress progress) {
+        if (closed) {
+            return;
+        }
+        ImportRow row = null;
+        for (int i = importRows.size() - 1; i >= 0; i--) {
+            ImportRow candidate = importRows.get(i);
+            if (candidate.fileName.equals(progress.fileName()) && !candidate.finished()) {
+                row = candidate;
+                break;
+            }
+        }
+        if (row == null) {
+            row = new ImportRow(progress.fileName());
+            importRows.add(0, row);
+        }
+        row.stage = progress.stage();
+        row.progress = progress.progress();
+        row.statusColor = AATheme.TEXT_MUTED;
+        row.status = stageText[progress.stage().ordinal()];
+        if (progress.stage() == AudioImporter.Stage.FAILED) {
+            String key = progress.errorKey();
+            row.status = key == null ? row.status : I18n.get(key, progress.errorArgs().toArray());
+            row.statusColor = AATheme.DANGER_TEXT;
+            AAToast.error(tr("toast.import_failed"), Component.literal(row.status));
+        } else if (progress.stage() == AudioImporter.Stage.DONE) {
+            row.statusColor = AATheme.OK;
+            requestLibrary();
+            AudioSourceRef.Custom result = progress.result();
+            if (result != null) {
+                AAToast.success(tr("toast.imported"), Component.literal(result.displayName()));
+                chooseSource(result, false);
+            }
+        }
+        layoutImportRow(font, row);
+        if (importList != null) {
+            importList.setItems(importRows);
+        }
+    }
+
+    @Override
+    public void onFilesDrop(List<Path> paths) {
+        AudioImporter imp = importer;
+        if (imp == null || !imp.uploadsAllowed()) {
+            AAToast.error(tr("toast.import_unavailable"), uploadsUnavailable());
+            return;
+        }
+        if (browserTab != TAB_IMPORT) {
+            browserTab = TAB_IMPORT;
+            requestRebuild();
+        }
+        imp.importFiles(paths, this::onImportProgress);
+    }
+
+    // ---- choosing and previewing sounds -------------------------------------------------------------------------
+
+    /**
+     * Makes {@code source} the cue's selected clip (or a new playlist clip when {@code append}) and opens it in
+     * the clipper.
+     */
+    private void chooseSource(AudioSourceRef source, boolean append) {
+        if (append) {
+            if (!state.addClip(source)) {
+                AAToast.error(tr("toast.playlist_full"), tr("toast.playlist_full.detail", SoundCueProfile.MAX_CLIPS));
+                return;
+            }
+        } else if (hasClip && state.clip().source().equals(source)) {
+            return;
+        } else if (!canEdit) {
+            // Somebody else's zone or binding: look and listen, but its cue stays as it is.
+            return;
+        } else {
+            state.setSelectedSource(source);
+        }
+        hasClip = true;
+        scheduleEditor();
+        if (showPlaylistControls()) {
+            requestRebuild();
+        } else {
+            updateClipTitle();
+        }
+    }
+
+    private void togglePreview(AudioSourceRef source) {
+        boolean same = previewSound != null && source.equals(previewRef);
+        stopPreview();
+        if (same) {
+            return;
+        }
+        if (editor != null) {
+            editor.stop();
+        }
+        SoundCueProfile cue = new SoundCueProfile("Preview", List.of(new CueClip(source, ClipRange.FULL)),
+                PlaybackMode.ONE_SHOT, 1f, 1f, 0f, 0f, 0, 0, 0, AnalogMapping.NONE);
+        CueSource cueSource = new CueSource(cue, PREVIEW_ID, playerUuid, playerName, "Preview", true, Channel.SFX, 100,
+                0, 0, false, SpatialMode.UI_2D, 16f, false, cue, Conditions.ALWAYS, false, false, false, 0.0, 0.0, 0.0);
+        AcousticSoundInstance sound = AcousticMixer.get().playPreview(cueSource, 0, false, 0.0, 0.0, 0.0);
+        if (sound == null) {
+            AAToast.info(tr(source instanceof AudioSourceRef.Custom ? "toast.preview_pending"
+                    : "toast.preview_failed"), Component.literal(sourceName(source)));
+            return;
+        }
+        previewSound = sound;
+        previewRef = source;
+    }
+
+    private void stopPreview() {
+        if (previewSound != null) {
+            previewSound.stopNow();
+        }
+        previewSound = null;
+        previewRef = null;
+    }
+
+    // ---- waveform clipper ---------------------------------------------------------------------------------------
+
+    /** Closes the open editor now and opens the selected clip a few ticks later, once the selection has settled. */
+    private void scheduleEditor() {
+        closeEditor();
+        editorDueTick = ticks + EDITOR_DEBOUNCE_TICKS;
+    }
+
+    private void closeEditor() {
+        ClipEditor old = editor;
+        editor = null;
+        model.target = null;
+        model.rangeDirty = false;
+        seenEditorState = null;
+        if (old != null) {
+            old.close();
+        }
+    }
+
+    private void openEditor() {
+        closeEditor();
+        editorDueTick = -1;
+        if (!hasClip) {
+            return;
+        }
+        CueClip clip = state.clip();
+        try {
+            editor = ClipEditors.open(clip.source(), clip.range());
+            audioMissing = false;
+        } catch (IllegalStateException e) {
+            // No audio implementation is installed in this build: the clipper says so instead of failing.
+            audioMissing = true;
+            return;
+        }
+        model.target = editor;
+        storedGain = editor.normalizeGainDb();
+        if (waveform != null) {
+            waveform.fit();
+        }
+    }
+
+    private boolean showPlaylistControls() {
+        return context.mode() != Mode.LIBRARY && (state.mode == PlaybackMode.SHUFFLE_PLAYLIST || state.clips.size() > 1);
+    }
+
+    private void buildClipper(Font f) {
+        StudioLayout.Rect p = layout.waveform;
+        int x = p.x + AATheme.PAD, w = p.w - AATheme.PAD * 2;
+        int headerH = AATheme.TAB_H;
+        Component fit = tr("clipper.fit"), selection = tr("clipper.selection");
+        int fitW = AAButton.widthFor(f, fit, false);
+        int selW = AAButton.widthFor(f, selection, false);
+        int bx = p.right() - 3 - fitW;
+        WaveformView view = new WaveformView(x, p.y + headerH + AATheme.PAD + 1, w,
+                p.h - headerH - 1 - AATheme.PAD * 3 - TransportBar.HEIGHT, tr("clipper.waveform"), model);
+        if (waveform != null && model.totalFrames() > 0L) {
+            // Keep the zoom across a rebuild.
+            view.viewport().configure(model.totalFrames(), model.sampleRate(), Math.max(1, w - 2));
+            if (!waveform.viewport().isFit()) {
+                view.viewport().showRange(waveform.viewport().viewStart(), waveform.viewport().viewEnd());
+            }
+        }
+        waveform = view;
+        addRenderableWidget(new AAButton(bx - 2 - selW, p.y + 2, selW, 13, selection, null, AAButton.Style.GHOST,
+                view::zoomToSelection).tooltip(tip("clipper.selection")));
+        addRenderableWidget(new AAButton(bx, p.y + 2, fitW, 13, fit, null, AAButton.Style.GHOST, view::fit)
+                .tooltip(tip("clipper.fit")));
+        addRenderableWidget(view);
+
+        TransportBar bar = new TransportBar(new TransportBar.Actions(this::playSelection, this::testLoop,
+                this::stopPlayback, this::normalize, this::bake));
+        bar.layout(f, x, p.bottom() - AATheme.PAD - TransportBar.HEIGHT, w);
+        bar.forEach(this::addRenderableWidget);
+        AudioImporter imp = importer;
+        if (imp == null || !imp.uploadsAllowed()) {
+            bar.bake.tooltip(uploadsUnavailable());
+        }
+        transport = bar;
+
+        titleRoom = bx - 2 - selW - 8 - (p.x + 18);
+        if (showPlaylistControls()) {
+            buildPlaylistControls(p, titleRoom);
+        }
+        updateClipTitle();
+    }
+
+    /** In playlist mode the clipper's title is a clip picker with add / remove / reorder buttons beside it. */
+    private void buildPlaylistControls(StudioLayout.Rect p, int room) {
+        int buttons = 4 * AATheme.CTRL_H;
+        int pickerW = Math.max(56, Math.min(190, room - buttons - 6));
+        int x = p.x + 18, y = p.y + 1;
+        List<Integer> indexes = new ArrayList<>(state.clips.size());
+        for (int i = 0; i < state.clips.size(); i++) {
+            indexes.add(i);
+        }
+        addRenderableWidget(new AADropdown<>(x, y, pickerW, tr("playlist.clip"), false, indexes,
+                i -> Component.literal((i + 1) + ". " + sourceName(state.clips.get(i).source())),
+                Integer.valueOf(state.selectedClip), i -> {
+                    state.selectedClip = i;
+                    scheduleEditor();
+                    requestRebuild();
+                }).tooltip(tip("playlist.clip")));
+        int bx = x + pickerW + 2;
+        AAButton add = AAButton.icon(bx, y, AAIcon.PLUS, tip("playlist.add"), () -> {
+            if (!state.addClip(state.clip().source())) {
+                AAToast.error(tr("toast.playlist_full"), tr("toast.playlist_full.detail", SoundCueProfile.MAX_CLIPS));
+                return;
+            }
+            scheduleEditor();
+            requestRebuild();
+        });
+        AAButton remove = AAButton.icon(bx + AATheme.CTRL_H, y, AAIcon.TRASH, tip("playlist.remove"), () -> {
+            state.removeSelectedClip();
+            scheduleEditor();
+            requestRebuild();
+        });
+        AAButton earlier = AAButton.icon(bx + AATheme.CTRL_H * 2, y, AAIcon.CHEVRON_LEFT, tip("playlist.earlier"),
+                () -> {
+                    state.moveSelectedClip(-1);
+                    requestRebuild();
+                });
+        AAButton later = AAButton.icon(bx + AATheme.CTRL_H * 3, y, AAIcon.CHEVRON_RIGHT, tip("playlist.later"), () -> {
+            state.moveSelectedClip(1);
+            requestRebuild();
+        });
+        add.active = canEdit && state.clips.size() < SoundCueProfile.MAX_CLIPS;
+        remove.active = canEdit && state.clips.size() > 1;
+        earlier.active = canEdit && state.selectedClip > 0;
+        later.active = canEdit && state.selectedClip < state.clips.size() - 1;
+        addRenderableWidget(add);
+        addRenderableWidget(remove);
+        addRenderableWidget(earlier);
+        addRenderableWidget(later);
+    }
+
+    private void updateClipTitle() {
+        Font f = font;
+        if (!hasClip || showPlaylistControls()) {
+            cueTitle = "";
+            cueBadges = "";
+            cueTitleWidth = cueBadgesWidth = 0;
+            return;
+        }
+        CueClip clip = state.clip();
+        String badges = clip.source() instanceof AudioSourceRef.Custom custom
+                ? str("clipper.badge.custom", custom.format().extension().toUpperCase(Locale.ROOT))
+                : str("clipper.badge.vanilla");
+        float gain = clip.range().normalizeGainDb();
+        if (gain != 0f) {
+            badges += "  " + str("clipper.badge.gain", String.format(Locale.ROOT, "%+.1f", gain));
+        }
+        cueBadges = badges;
+        cueBadgesWidth = f.width(cueBadges);
+        if (titleRoom < cueBadgesWidth + 110) {
+            cueBadges = "";
+            cueBadgesWidth = 0;
+        }
+        cueTitle = AATheme.fit(f, sourceName(clip.source()), titleRoom - (cueBadgesWidth > 0 ? cueBadgesWidth + 10 : 0));
+        cueTitleWidth = f.width(cueTitle);
+    }
+
+    private boolean editorReady() {
+        return editor != null && editor.state() == ClipEditor.LoadState.READY;
+    }
+
+    private void playSelection() {
+        if (editorReady()) {
+            stopPreview();
+            editor.playSelection();
+        }
+    }
+
+    private void testLoop() {
+        if (editorReady()) {
+            stopPreview();
+            editor.testLoopTransition();
+        }
+    }
+
+    private void stopPlayback() {
+        stopPreview();
+        if (editor != null) {
+            editor.stop();
+        }
+    }
+
+    private void normalize() {
+        if (editorReady()) {
+            editor.normalize();
+        }
+    }
+
+    private void bake() {
+        ClipEditor e = editor;
+        if (e == null || e.state() != ClipEditor.LoadState.READY || e.bakeProgress() >= 0f) {
+            return;
+        }
+        CompletableFuture<ClipEditor.Baked> future;
+        try {
+            future = e.bakeSlice();
+        } catch (RuntimeException failure) {
+            bakeFailed(failure);
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        future.whenComplete((baked, failure) -> mc.execute(() -> bakeFinished(e, baked, failure)));
+    }
+
+    private void bakeFinished(ClipEditor from, @Nullable ClipEditor.Baked baked, @Nullable Throwable failure) {
+        if (failure != null || baked == null) {
+            bakeFailed(failure);
+            return;
+        }
+        requestLibrary();
+        AAToast.success(tr("toast.baked"), Component.literal(baked.source().displayName()));
+        if (closed || editor != from) {
+            // The clip was switched (or the Studio closed) while baking: the slice is in the library, nothing more.
+            return;
+        }
+        state.setSelectedClip(new CueClip(baked.source(), baked.range()));
+        openEditor();
+        requestRebuild();
+    }
+
+    private static void bakeFailed(@Nullable Throwable failure) {
+        Throwable cause = failure;
+        while (cause instanceof CompletionException && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        if (cause instanceof StudioException studio) {
+            AAToast.error(tr("toast.bake_failed"),
+                    Component.translatable(studio.translationKey(), studio.args().toArray()));
+        } else {
+            AcousticArchitect.LOG.warn("Bake slice failed", cause);
+            AAToast.error(tr("toast.bake_failed"), tr("toast.bake_failed.detail"));
+        }
+    }
+
+    /** Shows the editor's load state in the waveform and enables the transport to match. Runs every tick. */
+    private void updateEditorStatus() {
+        ClipEditor e = editor;
+        ClipEditor.LoadState loadState = e == null ? null : e.state();
+        boolean ready = loadState == ClipEditor.LoadState.READY;
+        if (waveform != null) {
+            if (!hasClip) {
+                waveform.setStatus(str("clipper.pick"), false, AATheme.TEXT_MUTED);
+            } else if (e == null) {
+                if (audioMissing) {
+                    waveform.setStatus(str("clipper.no_audio"), false, AATheme.WARN);
+                } else {
+                    waveform.setStatus(null, true, AATheme.TEXT_MUTED);
+                }
+            } else if (loadState == ClipEditor.LoadState.DOWNLOADING) {
+                waveform.setStatus(str("clipper.downloading"), true, AATheme.TEXT_MUTED);
+            } else if (loadState == ClipEditor.LoadState.FAILED) {
+                String key = e.errorKey();
+                if (!Objects.equals(key, failedKey) || failedText.isEmpty()) {
+                    failedKey = key;
+                    failedText = key == null ? str("clipper.failed") : I18n.get(key);
+                }
+                waveform.setStatus(failedText, false, AATheme.DANGER_TEXT);
+            } else {
+                waveform.setStatus(null, true, AATheme.TEXT_MUTED);
+            }
+        }
+        TransportBar bar = transport;
+        if (bar != null) {
+            AudioImporter imp = importer;
+            bar.play.active = ready;
+            bar.testLoop.active = ready;
+            bar.stop.active = e != null || previewSound != null;
+            bar.normalize.active = ready && canEdit;
+            bar.bake.active = ready && canEdit && e.bakeProgress() < 0f && imp != null && imp.uploadsAllowed();
+        }
+        if (loadState != seenEditorState) {
+            seenEditorState = loadState;
+            updateClipTitle();
+        }
+        if (ready && (model.rangeDirty || e.normalizeGainDb() != storedGain)) {
+            // The handles (or the normalize gain) changed: the cue's clip follows the editor.
+            model.rangeDirty = false;
+            storedGain = e.normalizeGainDb();
+            if (canEdit) {
+                state.setSelectedRange(e.range());
+                updateClipTitle();
+            }
+        }
+    }
+
+    // ---- inspector ----------------------------------------------------------------------------------------------
+
+    private void buildInspector(Font f) {
+        StudioLayout.Rect p = layout.inspector;
+        inspectorPane = null;
+        deleteButton = null;
+        applyButton = null;
+        suppressMusicToggle = null;
+        if (context.mode() == Mode.LIBRARY) {
+            hintLines = f.split(tr("inspector.library_hint"), Math.max(40, p.w - 24));
+            return;
+        }
+        int tab = context.mode() == Mode.ZONE ? 0 : context.mode() == Mode.BLOCK ? 1 : 2;
+        AATabBar tabs = new AATabBar(p.x + 1, p.y + 1, Math.min(p.w - 2, 214), tr("inspector.tabs"), tab, i -> { },
+                tr("inspector.tab.zone"), tr("inspector.tab.block"), tr("inspector.tab.entity"));
+        tabs.setTabEnabled(0, tab == 0, tip("inspector.tab.zone"));
+        tabs.setTabEnabled(1, tab == 1, tip("inspector.tab.block"));
+        tabs.setTabEnabled(2, tab == 2, tip("inspector.tab.entity"));
+        addRenderableWidget(tabs);
+
+        int footerY = p.bottom() - AATheme.PAD - AATheme.CTRL_H;
+        int paneX = p.x + AATheme.PAD + 2, paneY = p.y + 1 + AATheme.TAB_H + AATheme.PAD;
+        int paneW = p.w - AATheme.PAD * 2 - 4, paneH = footerY - AATheme.PAD - 1 - paneY;
+        AAScrollPane pane = new AAScrollPane(paneX, paneY, paneW, paneH, tr("inspector.settings"));
+        int needed = fillForm(new Form(pane, paneW, canEdit), f);
+        if (pane.wouldScroll(needed)) {
+            pane.clear();
+            refreshers.clear();
+            needed = fillForm(new Form(pane, paneW - AATheme.SCROLLBAR_W - 4, canEdit), f);
+        }
+        pane.setContentHeight(needed);
+        pane.setScrollOffset(inspectorScroll);
+        inspectorPane = pane;
+        addRenderableWidget(pane);
+        refreshActive();
+
+        boolean zone = state.kind == Kind.ZONE;
+        Component deleteLabel = tr(zone ? "inspector.delete_zone" : "inspector.delete_binding");
+        boolean tight = p.w < 300;
+        int deleteW = tight ? 20 : Math.max(AAButton.widthFor(f, deleteLabel, true),
+                AAButton.widthFor(f, tr("inspector.delete_confirm"), true));
+        AAButton delete = AAButton.danger(p.x + AATheme.PAD, footerY, deleteW, deleteLabel, AAIcon.TRASH,
+                this::deletePressed).iconOnly(tight).tooltip(isNew ? tip("inspector.delete_new") : deleteLabel);
+        delete.active = !isNew && canEdit;
+        deleteArmedUntil = -1;
+        deleteButton = delete;
+        addRenderableWidget(delete);
+
+        Component applyLabel = tr(isNew ? "inspector.create" : "inspector.apply");
+        Component revertLabel = tr("inspector.revert");
+        int applyW = AAButton.widthFor(f, applyLabel, true) + 8;
+        int revertW = AAButton.widthFor(f, revertLabel, false);
+        int right = p.right() - AATheme.PAD;
+        AAButton revert = AAButton.secondary(right - applyW - AATheme.GAP - revertW, footerY, revertW, revertLabel,
+                null, this::revert).tooltip(tip("inspector.revert"));
+        revert.active = canEdit;
+        addRenderableWidget(revert);
+        AAButton apply = AAButton.primary(right - applyW, footerY, applyW, applyLabel, AAIcon.CHECK, this::apply);
+        apply.active = canEdit && applySentAt < 0;
+        applyButton = apply;
+        addRenderableWidget(apply);
+
+        footerTextLeft = delete.getX() + deleteW + 8;
+        footerTextRight = revert.getX() - 8;
+        readOnlyText = canEdit ? "" : AATheme.fit(f, str("inspector.read_only", state.ownerName),
+                footerTextRight - footerTextLeft);
+        readOnlyWidth = f.width(readOnlyText);
+    }
+
+    /** Re-applies which controls are enabled after a value they depend on changed. */
+    private void refreshActive() {
+        for (int i = 0; i < refreshers.size(); i++) {
+            refreshers.get(i).run();
+        }
+    }
+
+    /** A value changed in a way that only affects which controls are enabled. */
+    private void changed() {
+        refreshActive();
+    }
+
+    /** A value changed in a way that adds or removes controls: rebuild, keeping the scroll position. */
+    private void restructure() {
+        if (inspectorPane != null) {
+            inspectorScroll = inspectorPane.scrollOffset();
+        }
+        requestRebuild();
+    }
+
+    private <E extends Enum<E>> Cell choice(String key, Class<E> type, E value, Consumer<E> set) {
+        return (x, y, w) -> AADropdown.ofEnum(x, y, w, tr(key), type, AcousticStudioScreen::enumName, value, set);
+    }
+
+    private static Cell slider(String key, float min, float max, float step, float value, AASlider.Formatter format,
+                               FloatConsumer set) {
+        return (x, y, w) -> new AASlider(x, y, w, tr(key), min, max, step, value, format, set);
+    }
+
+    private static Cell number(String key, int min, int max, int value, String suffix, IntConsumer set) {
+        return (x, y, w) -> new AANumberField(x, y, w, tr(key), min, max, value, suffix, set);
+    }
+
+    private static Cell check(Component label, @Nullable Component tooltip, boolean value, BooleanConsumer set) {
+        return (x, y, w) -> AAToggle.checkbox(x, y, w, label, value, set).tooltip(tooltip);
+    }
+
+    /** A cell whose control is enabled only while {@code when} holds. */
+    private Cell enabledWhen(java.util.function.BooleanSupplier when, Cell cell) {
+        return (x, y, w) -> {
+            AbstractWidget widget = cell.make(x, y, w);
+            refreshers.add(() -> widget.active = canEdit && when.getAsBoolean());
+            return widget;
+        };
+    }
+
+    private Cell textField(Font f, String key, int maxLength, String value, Consumer<String> set) {
+        return (x, y, w) -> {
+            AATextField field = new AATextField(f, x, y, w, tr(key), tr(key), null);
+            field.setMaxLength(maxLength);
+            field.setValue(value);
+            field.setResponder(set);
+            return field;
+        };
+    }
+
+    private int fillForm(Form form, Font f) {
+        switch (state.kind) {
+            case ZONE -> fillZone(form, f);
+            case BLOCK -> fillBlock(form, f);
+            case ENTITY -> fillEntity(form, f);
+        }
+        fillCue(form, f);
+        fillRouting(form);
+        fillConditions(form);
+        fillVanillaAudio(form);
+        return form.finish();
+    }
+
+    private void fillZone(Form form, Font f) {
+        form.section(tr("inspector.section.zone"));
+        form.add(textField(f, "inspector.label", AcousticZone.MAX_LABEL, state.label, s -> {
+            state.label = s;
+            updateSummary(f);
+        }));
+        form.add(choice("inspector.shape", ShapeType.class, state.shapeType, v -> {
+            state.setShapeType(v);
+            restructure();
+        }));
+        form.add(choice("inspector.channel", Channel.class, state.channel, v -> {
+            state.channel = v;
+            // A music zone takes over from vanilla's music unless the player switches that off again.
+            state.suppressVanillaMusic = v == Channel.MUSIC;
+            if (suppressMusicToggle != null) {
+                suppressMusicToggle.setValue(state.suppressVanillaMusic);
+            }
+            changed();
+        }));
+        form.add(number("inspector.priority", 0, 100, state.priority, "", v -> state.priority = v));
+
+        form.section(tr("inspector.section.shape"));
+        int xz = ZoneShape.MAX_COORD, yMax = ZoneShape.MAX_Y;
+        switch (state.shapeType) {
+            case BOX -> {
+                form.add(number("inspector.box.min_x", -xz, xz, state.minX, "", v -> state.minX = v));
+                form.add(number("inspector.box.min_y", -yMax, yMax, state.minY, "", v -> state.minY = v));
+                form.add(number("inspector.box.min_z", -xz, xz, state.minZ, "", v -> state.minZ = v));
+                form.add(number("inspector.box.max_x", -xz, xz, state.maxX, "", v -> state.maxX = v));
+                form.add(number("inspector.box.max_y", -yMax, yMax, state.maxY, "", v -> state.maxY = v));
+                form.add(number("inspector.box.max_z", -xz, xz, state.maxZ, "", v -> state.maxZ = v));
+            }
+            case SPHERE -> {
+                addCenter(form, true);
+                form.add(slider("inspector.radius", ZoneShape.MIN_RADIUS, ZoneShape.MAX_RADIUS, 0.5f, state.radius,
+                        AASlider.decimals(1, ""), v -> state.radius = v));
+            }
+            case CYLINDER -> {
+                addCenter(form, false);
+                form.add(slider("inspector.radius", ZoneShape.MIN_RADIUS, ZoneShape.MAX_RADIUS, 0.5f, state.radius,
+                        AASlider.decimals(1, ""), v -> state.radius = v));
+                form.add(number("inspector.cylinder.bottom", -yMax, yMax, (int) Math.floor(state.bottomY), "",
+                        v -> state.bottomY = v));
+                form.add(number("inspector.cylinder.top", -yMax, yMax, (int) Math.ceil(state.topY), "",
+                        v -> state.topY = v));
+            }
+            case FLOOD_ROOM -> fillFloodRoom(form);
+        }
+
+        form.section(tr("inspector.section.triggers"));
+        for (ZoneTrigger trigger : ZoneTrigger.values()) {
+            form.add(check(enumName(trigger), tip("trigger." + trigger.name().toLowerCase(Locale.ROOT)),
+                    state.hasZoneTrigger(trigger), on -> state.setTrigger(trigger.bit(), on)));
+        }
+    }
+
+    /** Centre coordinates as whole blocks; the fraction a centre already has (x.5 for a box's middle) is kept. */
+    private void addCenter(Form form, boolean withY) {
+        int xz = ZoneShape.MAX_COORD;
+        form.add(number("inspector.center_x", -xz, xz, (int) Math.floor(state.centerX), "",
+                v -> state.centerX = v + (state.centerX - Math.floor(state.centerX))));
+        if (withY) {
+            form.add(number("inspector.center_y", -ZoneShape.MAX_Y, ZoneShape.MAX_Y, (int) Math.floor(state.centerY),
+                    "", v -> state.centerY = v + (state.centerY - Math.floor(state.centerY))));
+        }
+        form.add(number("inspector.center_z", -xz, xz, (int) Math.floor(state.centerZ), "",
+                v -> state.centerZ = v + (state.centerZ - Math.floor(state.centerZ))));
+    }
+
+    private void fillFloodRoom(Form form) {
+        ZoneShape.FloodRoom room = state.floodRoom;
+        BlockPos o = state.floodOrigin;
+        form.wide((x, y, w) -> new AALabel(x, y, w, room == null || state.reflood
+                ? tr("inspector.flood.pending", o.getX(), o.getY(), o.getZ())
+                : tr("inspector.flood.solved", room.blockCount(), o.getX(), o.getY(), o.getZ()), AALabel.Kind.BODY));
+        form.add((x, y, w) -> AAButton.secondary(x, y, w, tr("inspector.flood.here"), null, () -> {
+            LocalPlayer player = Minecraft.getInstance().player;
+            if (player != null) {
+                state.floodOrigin = player.blockPosition();
+                state.reflood = true;
+                restructure();
+            }
+        }).tooltip(tip("inspector.flood.here")));
+        BlockPos a = ClientSelection.posA();
+        if (a != null) {
+            form.add((x, y, w) -> AAButton.secondary(x, y, w, tr("inspector.flood.pos_a"), null, () -> {
+                state.floodOrigin = a;
+                state.reflood = true;
+                restructure();
+            }).tooltip(tip("inspector.flood.pos_a")));
+        }
+        if (room != null) {
+            form.add(check(tr("inspector.flood.refill"), tip("inspector.flood.refill"), state.reflood, on -> {
+                state.reflood = on;
+                restructure();
+            }));
+        }
+    }
+
+    private void fillBlock(Form form, Font f) {
+        form.section(tr("inspector.section.block"));
+        form.add((x, y, w) -> new AALabel(x, y, w, Component.literal(context.subject()), AALabel.Kind.VALUE));
+        form.add(textField(f, "inspector.label", AcousticZone.MAX_LABEL, state.label, s -> {
+            state.label = s;
+            updateSummary(f);
+        }));
+        fillBindingTriggers(form);
+        form.add(enabledWhen(() -> state.hasBindingTrigger(BindingTrigger.REDSTONE_ANALOG),
+                (x, y, w) -> AADropdown.ofEnum(x, y, w, tr("inspector.analog"), AnalogMapping.class,
+                        AcousticStudioScreen::enumName, state.analogMapping, v -> state.analogMapping = v)
+                        .tooltip(tip("inspector.analog"))));
+    }
+
+    private void fillEntity(Form form, Font f) {
+        form.section(tr("inspector.section.entity"));
+        form.add((x, y, w) -> new AALabel(x, y, w, Component.literal(context.subject()), AALabel.Kind.VALUE));
+        form.add(textField(f, "inspector.label", AcousticZone.MAX_LABEL, state.label, s -> {
+            state.label = s;
+            updateSummary(f);
+        }));
+        boolean op = ClientNetState.settings().opBypass();
+        List<EntityScope> scopes = new ArrayList<>();
+        for (EntityScope scope : EntityScope.values()) {
+            if (state.canUseScope(scope) || scope == state.entityScope()) {
+                scopes.add(scope);
+            }
+        }
+        form.add((x, y, w) -> {
+            AADropdown<EntityScope> scope = new AADropdown<>(x, y, w, tr("inspector.scope"), true, scopes,
+                    AcousticStudioScreen::enumName, state.entityScope(), state::setEntityScope);
+            // Rules reach every mob of a type or name on the server, so only operators may make them.
+            scope.active = op && canEdit;
+            return scope.tooltip(tip(op ? "inspector.scope" : "inspector.scope.op_only"));
+        });
+        fillBindingTriggers(form);
+        form.add(enabledWhen(() -> state.hasBindingTrigger(BindingTrigger.ENTITY_PROXIMITY),
+                slider("inspector.proximity", 2f, 64f, 1f, state.proximityRadius,
+                        AASlider.integer(" " + str("unit.blocks")), v -> state.proximityRadius = v)));
+    }
+
+    private void fillBindingTriggers(Form form) {
+        form.section(tr("inspector.section.triggers"));
+        int allowed = InspectorState.allowedBindingTriggers(state.kind);
+        for (BindingTrigger trigger : BindingTrigger.values()) {
+            if ((allowed & trigger.bit()) != 0) {
+                form.add(check(enumName(trigger), tip("trigger." + trigger.name().toLowerCase(Locale.ROOT)),
+                        state.hasBindingTrigger(trigger), on -> {
+                            state.setTrigger(trigger.bit(), on);
+                            changed();
+                        }));
+            }
+        }
+        form.newline();
+    }
+
+    private void fillCue(Form form, Font f) {
+        form.section(tr("inspector.section.cue"));
+        form.add(textField(f, "inspector.cue_name", SoundCueProfile.MAX_NAME, state.cueName, s -> state.cueName = s));
+        form.add(choice("inspector.mode", PlaybackMode.class, state.mode, v -> {
+            state.mode = v;
+            restructure();
+        }));
+        form.add((x, y, w) -> new VolumeSlider(x, y, w, tr("inspector.volume"), state.volume, v -> state.volume = v)
+                .defaultValue(1f).tooltip(tip("inspector.volume")));
+        form.add((x, y, w) -> new AASlider(x, y, w, tr("inspector.pitch"), 0.5f, 2f, 0.01f, state.basePitch,
+                AASlider.decimals(2, "x"), v -> state.basePitch = v).defaultValue(1f));
+        form.add(slider("inspector.volume_jitter", 0f, 0.25f, 0.01f, state.volumeVariance, AASlider.percent(),
+                v -> state.volumeVariance = v));
+        form.add(slider("inspector.pitch_jitter", 0f, 0.25f, 0.01f, state.pitchVariance, AASlider.percent(),
+                v -> state.pitchVariance = v));
+        String ticksSuffix = " " + str("unit.ticks");
+        form.add((x, y, w) -> new AANumberField(x, y, w, tr("inspector.cooldown"), 0,
+                SoundCueProfile.MAX_COOLDOWN_TICKS, state.cooldownTicks, ticksSuffix, v -> state.cooldownTicks = v));
+        if (state.mode == PlaybackMode.SHUFFLE_PLAYLIST) {
+            form.add(number("inspector.min_gap", 0, SoundCueProfile.MAX_GAP_TICKS, state.minGapTicks, ticksSuffix,
+                    v -> state.minGapTicks = v));
+            form.add(number("inspector.max_gap", 0, SoundCueProfile.MAX_GAP_TICKS, state.maxGapTicks, ticksSuffix,
+                    v -> state.maxGapTicks = v));
+        }
+    }
+
+    private void fillRouting(Form form) {
+        form.section(tr("inspector.section.routing"));
+        if (state.kind != Kind.ZONE) {
+            form.add(choice("inspector.channel", Channel.class, state.channel, v -> state.channel = v));
+            form.add(number("inspector.priority", 0, 100, state.priority, "", v -> state.priority = v));
+        }
+        AASlider.Formatter ms = AASlider.integer(" " + str("unit.ms"));
+        form.add(slider("inspector.fade_in", 0f, AcousticZone.MAX_FADE_MS, 50f, state.fadeInMs, ms,
+                v -> state.fadeInMs = Math.round(v)));
+        form.add(slider("inspector.fade_out", 0f, AcousticZone.MAX_FADE_MS, 50f, state.fadeOutMs, ms,
+                v -> state.fadeOutMs = Math.round(v)));
+        form.add(choice("inspector.space", SpatialMode.class, state.spatialMode, v -> {
+            state.spatialMode = v;
+            changed();
+        }));
+        form.add(enabledWhen(() -> state.spatialMode == SpatialMode.POSITIONAL_3D,
+                slider("inspector.rolloff", 4f, 128f, 1f, state.attenuationDistance,
+                        AASlider.integer(" " + str("unit.blocks")), v -> state.attenuationDistance = v)));
+        if (state.kind == Kind.ZONE) {
+            form.add(enabledWhen(() -> state.spatialMode == SpatialMode.POSITIONAL_3D,
+                    check(tr("inspector.occlusion"), tip("inspector.occlusion"), state.occlusion,
+                            on -> state.occlusion = on)));
+        }
+    }
+
+    private void fillConditions(Form form) {
+        form.section(tr("inspector.section.conditions"));
+        form.add(choice("inspector.time", TimeOfDay.class, state.time, v -> state.time = v));
+        form.add(choice("inspector.weather", Weather.class, state.weather, v -> state.weather = v));
+        form.add(number("inspector.max_sky_light", 0, 15, state.maxSkyLight, "", v -> state.maxSkyLight = v));
+        form.add(number("inspector.max_block_light", 0, 15, state.maxBlockLight, "", v -> state.maxBlockLight = v));
+        Minecraft mc = Minecraft.getInstance();
+        ResourceLocation here = mc.level == null ? null : mc.level.dimension().location();
+        ResourceLocation named = state.dimension != null ? state.dimension : here;
+        if (named != null) {
+            form.add(check(tr("inspector.only_dimension", SoundCatalog.displayName(named.getNamespace(),
+                    named.getPath())), tip("inspector.only_dimension"), state.dimension != null,
+                    on -> state.dimension = on ? named : null));
+        }
+        form.add(number("inspector.min_y", Conditions.Y_MIN, Conditions.Y_MAX, state.minConditionY, "", v -> state.minConditionY = v));
+        form.add(number("inspector.max_y", Conditions.Y_MIN, Conditions.Y_MAX, state.maxConditionY, "",
+                v -> state.maxConditionY = v));
+    }
+
+    private void fillVanillaAudio(Form form) {
+        form.section(tr("inspector.section.vanilla"));
+        if (state.kind != Kind.ZONE) {
+            form.add((x, y, w) -> AAToggle.toggle(x, y, w, tr("inspector.mute_vanilla"), state.muteVanillaSound,
+                    on -> state.muteVanillaSound = on).tooltip(tip("inspector.mute_vanilla.binding")));
+            return;
+        }
+        form.add(enabledWhen(() -> state.channel == Channel.MUSIC, (x, y, w) -> {
+            AAToggle toggle = AAToggle.toggle(x, y, w, tr("inspector.suppress_music"), state.suppressVanillaMusic,
+                    on -> state.suppressVanillaMusic = on).tooltip(tip("inspector.suppress_music"));
+            suppressMusicToggle = toggle;
+            return toggle;
+        }));
+        form.add((x, y, w) -> AAToggle.toggle(x, y, w, tr("inspector.mute_vanilla"), state.muteVanillaSound,
+                on -> state.muteVanillaSound = on).tooltip(tip("inspector.mute_vanilla.zone")));
+        form.add((x, y, w) -> AAToggle.toggle(x, y, w, tr("inspector.silence"), state.silenceZone, on -> {
+            state.silenceZone = on;
+            if (on && state.silencedCategoriesMask == 0) {
+                state.silencedCategoriesMask = AcousticZone.ALL_CATEGORIES_MASK & ~(1 << SoundSource.MASTER.ordinal());
+                restructure();
+            }
+            changed();
+        }).tooltip(tip("inspector.silence")));
+        form.newline();
+        for (SoundSource category : SoundSource.values()) {
+            if (category == SoundSource.MASTER) {
+                continue;
+            }
+            int bit = 1 << category.ordinal();
+            form.add(enabledWhen(() -> state.silenceZone,
+                    check(Component.translatable("soundCategory." + category.getName()), null,
+                            (state.silencedCategoriesMask & bit) != 0, on -> state.silencedCategoriesMask =
+                                    on ? state.silencedCategoriesMask | bit : state.silencedCategoriesMask & ~bit)));
+        }
+    }
+
+    // ---- apply / delete / revert --------------------------------------------------------------------------------
+
+    private void apply() {
+        if (!canEdit || applySentAt >= 0) {
+            return;
+        }
+        if (!connected()) {
+            AAToast.error(tr("toast.rejected"), tr("toast.not_connected"));
+            return;
+        }
+        if (inspectorPane != null) {
+            inspectorScroll = inspectorPane.scrollOffset();
+        }
+        if (state.kind == Kind.ZONE) {
+            boolean flood = state.needsFloodSolve();
+            BlockPos origin = state.floodOrigin;
+            AcousticZone zone = state.toZone().sanitized();
+            if (!flood) {
+                // Show what the server will store (clamped values, trimmed names).
+                state.load(zone);
+                state.floodOrigin = origin;
+            }
+            int request = ClientNetState.newRequest(result -> onSaved(result, zone, null));
+            send(flood ? new CreateFloodRoom(request, origin, zone) : new UpsertZone(request, zone));
+        } else {
+            AcousticBinding binding = state.toBinding().sanitized();
+            state.load(binding);
+            int request = ClientNetState.newRequest(result -> onSaved(result, null, binding));
+            send(new UpsertBinding(request, binding));
+        }
+        applySentAt = ticks;
+        requestRebuild();
+    }
+
+    /** The server's answer to Apply. May arrive after the Studio closed; the toast is shown either way. */
+    private void onSaved(EditResult result, @Nullable AcousticZone sentZone, @Nullable AcousticBinding sentBinding) {
+        Component detail = Component.translatable(result.translationKey(), result.args().toArray());
+        if (!result.success()) {
+            AAToast.error(tr("toast.rejected"), detail);
+        } else {
+            AAToast.success(tr(sentZone != null ? "toast.zone_saved" : "toast.binding_saved"), detail);
+        }
+        if (closed) {
+            return;
+        }
+        applySentAt = -1;
+        if (result.success()) {
+            isNew = false;
+            if (sentZone != null) {
+                // The server's copy has the owner it decided on and, for a flood room, the filled shape.
+                AcousticZone stored = ClientZoneCache.get().zone(sentZone.id());
+                boolean untouched = state.needsFloodSolve() || state.toZone().equals(sentZone);
+                baseZone = stored != null ? stored : sentZone;
+                if (untouched) {
+                    state.load(baseZone);
+                }
+                ClientSelection.clearBox();
+                ClientSelection.selectZone(baseZone.id());
+            } else if (sentBinding != null) {
+                AcousticBinding stored = ClientZoneCache.get().bindings().get(sentBinding.id());
+                boolean untouched = state.toBinding().equals(sentBinding);
+                baseBinding = stored != null ? stored : sentBinding;
+                if (untouched) {
+                    state.load(baseBinding);
+                }
+            }
+        }
+        requestRebuild();
+    }
+
+    private void deletePressed() {
+        if (isNew || !canEdit) {
+            return;
+        }
+        if (deleteArmedUntil < 0) {
+            // First press arms the button; a second press within three seconds deletes.
+            deleteArmedUntil = ticks + DELETE_CONFIRM_TICKS;
+            if (deleteButton != null) {
+                deleteButton.setMessage(tr("inspector.delete_confirm"));
+                deleteButton.setLatched(true);
+            }
+            return;
+        }
+        disarmDelete();
+        if (!connected()) {
+            AAToast.error(tr("toast.rejected"), tr("toast.not_connected"));
+            return;
+        }
+        boolean zone = state.kind == Kind.ZONE;
+        UUID id = state.id;
+        int request = ClientNetState.newRequest(result -> {
+            Component detail = Component.translatable(result.translationKey(), result.args().toArray());
+            if (!result.success()) {
+                AAToast.error(tr("toast.rejected"), detail);
+                return;
+            }
+            AAToast.success(tr(zone ? "toast.zone_deleted" : "toast.binding_deleted"), detail);
+            if (zone && id.equals(ClientSelection.selectedZone())) {
+                ClientSelection.selectZone(null);
+            }
+            if (!closed) {
+                onClose();
+            }
+        });
+        send(zone ? new DeleteZone(request, id) : new DeleteBinding(request, id));
+    }
+
+    private void disarmDelete() {
+        deleteArmedUntil = -1;
+        if (deleteButton != null) {
+            deleteButton.setMessage(tr(state.kind == Kind.ZONE ? "inspector.delete_zone" : "inspector.delete_binding"));
+            deleteButton.setLatched(false);
+        }
+    }
+
+    private void revert() {
+        state.selectedClip = 0;
+        loadBase();
+        inspectorScroll = 0;
+        scheduleEditor();
+        requestRebuild();
+    }
+
+    private boolean computeUnsaved() {
+        if (context.mode() == Mode.LIBRARY || !canEdit) {
+            return false;
+        }
+        if (isNew) {
+            return true;
+        }
+        return state.kind == Kind.ZONE ? state.needsFloodSolve() || !state.toZone().equals(baseZone)
+                : !state.toBinding().equals(baseBinding);
+    }
+
+    // ---- now playing drawer -------------------------------------------------------------------------------------
+
+    private void buildDrawer(Font f, List<AbstractWidget> out) {
+        StudioLayout.Rect d = layout.drawer;
+        playingList = null;
+        unmuteButton = null;
+        if (layout.drawerCollapsed) {
+            out.add(AAButton.icon(d.x, d.y + 1, AAIcon.CHEVRON_LEFT, tr("drawer.show"), () -> {
+                drawerChoice = Boolean.TRUE;
+                requestRebuild();
+            }));
+            return;
+        }
+        out.add(AAButton.icon(d.right() - 1 - AATheme.CTRL_H, d.y + 1, AAIcon.CHEVRON_RIGHT, tr("drawer.hide"), () -> {
+            drawerChoice = Boolean.FALSE;
+            requestRebuild();
+        }));
+        int x = d.x + AATheme.PAD, w = d.w - AATheme.PAD * 2;
+        int y = d.y + 1 + AATheme.TAB_H + AATheme.PAD;
+        int footerH = AATheme.CTRL_H + 14;
+        AAScrollList<PlayingRow> list = new AAScrollList<>(x, y, w, d.bottom() - AATheme.PAD - footerH - y,
+                tr("drawer.list"), 26, this::renderPlayingRow);
+        list.emptyText(str("drawer.empty"));
+        list.setItems(playingRows);
+        list.onRowClick((row, index, relX, relY, button) -> {
+            int rowW = w - 2;
+            if (button != 0 || relX < rowW - 28) {
+                return false;
+            }
+            if (relX >= rowW - 14) {
+                AcousticMixer.get().muteZone(row.playing.sourceId());
+                AAToast.info(tr("toast.zone_muted"), Component.literal(row.playing.label()));
+            } else {
+                AcousticMixer.get().muteCreator(row.playing.ownerUuid());
+                AAToast.info(tr("toast.creator_muted"), Component.literal(row.playing.ownerName()));
+            }
+            refreshNowPlaying();
+            return true;
+        });
+        playingTextWidth = w - 2 - 16 - 32;
+        playingList = list;
+        out.add(list);
+        Component unmute = tr("drawer.unmute_all");
+        AAButton button = AAButton.secondary(x, d.bottom() - AATheme.PAD - AATheme.CTRL_H, w, unmute, AAIcon.SPEAKER,
+                this::unmuteAll).tooltip(tip("drawer.unmute_all"));
+        unmuteButton = button;
+        out.add(button);
+        mutedCreators = -1;
+    }
+
+    /** Takes a fresh snapshot of what the mixer is playing. Runs every 10 ticks, never per frame. */
+    private void refreshNowPlaying() {
+        Font f = font;
+        List<NowPlaying> now = AcousticMixer.get().nowPlaying();
+        playingRows.clear();
+        for (int i = 0; i < now.size(); i++) {
+            NowPlaying p = now.get(i);
+            if (PREVIEW_ID.equals(p.sourceId())) {
+                continue;
+            }
+            String detail = p.distance() > 0.0 ? str("drawer.row.detail", p.ownerName(), Math.round(p.distance()))
+                    : p.ownerName();
+            int color = p.fadingOut() ? AATheme.TEXT_DISABLED : p.channel() == Channel.MUSIC ? AATheme.ZONE_MUSIC
+                    : p.channel() == Channel.AMBIENT ? AATheme.ZONE_AMBIENT : AATheme.ZONE_CONDITIONAL;
+            playingRows.add(new PlayingRow(p, AATheme.fit(f, p.label(), playingTextWidth),
+                    AATheme.fit(f, detail, playingTextWidth), color));
+        }
+        if (playingList != null) {
+            playingList.setItems(playingRows);
+        }
+        int creators = 0, zones = 0;
+        try {
+            creators = AAConfig.CLIENT.mutedCreators.get().size();
+            zones = AAConfig.CLIENT.mutedZones.get().size();
+        } catch (IllegalStateException e) {
+            // Client config not loaded yet: nothing is muted.
+        }
+        if (creators != mutedCreators || zones != mutedZones) {
+            mutedCreators = creators;
+            mutedZones = zones;
+            drawerFooter = creators + zones == 0 ? str("drawer.nothing_muted")
+                    : AATheme.fit(f, str("drawer.muted", creators, zones), layout.drawer.w - AATheme.PAD * 2 - 2);
+            if (unmuteButton != null) {
+                unmuteButton.active = creators + zones > 0;
+            }
+        }
+    }
+
+    private void unmuteAll() {
+        try {
+            AAConfig.CLIENT.mutedCreators.set(List.<String>of());
+            AAConfig.CLIENT.mutedZones.set(List.<String>of());
+            AAConfig.CLIENT.mutedZones.save();
+            AAToast.info(tr("toast.unmuted"), null);
+        } catch (IllegalStateException e) {
+            AcousticArchitect.LOG.warn("Could not save the mute list to the client config: {}", e.toString());
+        }
+        refreshNowPlaying();
+    }
+
+    private void renderPlayingRow(GuiGraphics g, Font f, PlayingRow row, int index, int x, int y, int w, int h,
+                                  boolean hovered, boolean selected, int mouseX, int mouseY) {
+        AATheme.chip(g, x + 5, y + 5, 6, row.color);
+        boolean overZone = hovered && mouseX >= x + w - 14;
+        boolean overCreator = hovered && !overZone && mouseX >= x + w - 28;
+        AAIcon.PERSON.draw(g, x + w - 25, y + 9, overCreator ? AATheme.DANGER_TEXT : AATheme.TEXT_MUTED);
+        AAIcon.MUTE.draw(g, x + w - 11, y + 9, overZone ? AATheme.DANGER_TEXT : AATheme.TEXT_MUTED);
+        AATheme.text(g, f, row.shownLabel, x + 16, y + 4, AATheme.TEXT);
+        AATheme.text(g, f, row.shownDetail, x + 16, y + 14, AATheme.TEXT_MUTED);
+        if (overZone) {
+            muteZoneTip.showNow();
+        } else if (overCreator) {
+            muteCreatorTip.showNow();
+        }
+    }
+
+    // ---- tick ---------------------------------------------------------------------------------------------------
+
+    @Override
+    public void tick() {
+        super.tick();
+        ticks++;
+        if (searchDueTick >= 0 && ticks >= searchDueTick) {
+            searchDueTick = -1;
+            refilter();
+        }
+        if (editorDueTick >= 0 && ticks >= editorDueTick) {
+            openEditor();
+        }
+        updateEditorStatus();
+        if (previewSound != null && !Minecraft.getInstance().getSoundManager().isActive(previewSound)) {
+            previewSound = null;
+            previewRef = null;
+        }
+        if (seenLibraryRevision != ClientNetState.libraryRevision()) {
+            rebuildLibrary();
+            if (browserTab == TAB_LIBRARY) {
+                refilter();
+            }
+        }
+        if (deleteArmedUntil >= 0 && ticks >= deleteArmedUntil) {
+            disarmDelete();
+        }
+        if (applySentAt >= 0 && ticks - applySentAt > APPLY_TIMEOUT_TICKS) {
+            // No answer: let the player try again rather than leave Apply greyed out for good.
+            applySentAt = -1;
+            if (applyButton != null) {
+                applyButton.active = canEdit;
+            }
+        }
+        if (ticks % NOW_PLAYING_TICKS == 0) {
+            refreshNowPlaying();
+            unsaved = computeUnsaved();
+        }
+    }
+
+    // ---- paint --------------------------------------------------------------------------------------------------
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (rebuildWanted) {
+            rebuildWanted = false;
+            rebuildWidgets();
+        }
+        super.render(g, mouseX, mouseY, partialTick);
+    }
+
+    @Override
+    protected void renderChrome(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        Font f = font;
+
+        // Header bar.
+        StudioLayout.Rect h = layout.header;
+        AATheme.rect(g, 0, 0, h.w, h.h - 1, AATheme.RAISED);
+        AATheme.rect(g, 0, 0, h.w, 1, AATheme.HILITE);
+        AATheme.rect(g, 0, h.h - 1, h.w, h.h, AATheme.BORDER_DARK);
+        int ty = (h.h - 8) / 2;
+        AAIcon.NOTE.draw(g, 7, ty, AATheme.ACCENT);
+        AATheme.text(g, f, brand, 20, ty, AATheme.TEXT);
+        if (layout.title.w > 190) {
+            AATheme.text(g, f, studioWord, 20 + brandWidth + 5, ty, AATheme.TEXT_MUTED);
+            if (!subject.isEmpty()) {
+                int sx = 20 + brandWidth + 5 + studioWidth + 8;
+                AATheme.rect(g, sx - 4, ty, sx - 3, ty + 8, AATheme.BORDER_STRONG);
+                AATheme.text(g, f, subject, sx, ty, AATheme.TEXT_DIM);
+            }
+        }
+
+        // Source browser.
+        StudioLayout.Rect b = layout.browser;
+        AATheme.panel(g, b.x, b.y, b.w, b.h);
+        AATheme.panelHeader(g, b.x, b.y, b.w, AATheme.TAB_H + 1);
+        if (browserTab == TAB_IMPORT) {
+            drawDropZone(g, f, b);
+        }
+        AATheme.text(g, f, browserFooter, b.x + AATheme.PAD + 1, b.bottom() - AATheme.PAD - 8, AATheme.TEXT_MUTED);
+
+        // Waveform clipper.
+        StudioLayout.Rect p = layout.waveform;
+        AATheme.panel(g, p.x, p.y, p.w, p.h);
+        AATheme.panelHeader(g, p.x, p.y, p.w, AATheme.TAB_H + 1);
+        AAIcon.SCISSORS.draw(g, p.x + 6, p.y + 5, AATheme.TEXT_MUTED);
+        int tx = p.x + 18;
+        AATheme.text(g, f, cueTitle, tx, p.y + 5, AATheme.TEXT);
+        if (cueBadgesWidth > 0) {
+            AATheme.text(g, f, cueBadges, tx + cueTitleWidth + 10, p.y + 5, AATheme.TEXT_MUTED);
+        }
+
+        // Inspector.
+        StudioLayout.Rect i = layout.inspector;
+        AATheme.panel(g, i.x, i.y, i.w, i.h);
+        AATheme.panelHeader(g, i.x, i.y, i.w, AATheme.TAB_H + 1);
+        if (context.mode() == Mode.LIBRARY) {
+            AAIcon.INFO.draw(g, i.x + 6, i.y + 5, AATheme.TEXT_MUTED);
+            int ly = i.y + AATheme.TAB_H + 10;
+            for (int n = 0; n < hintLines.size() && ly + 9 < i.bottom(); n++, ly += 11) {
+                AATheme.text(g, f, hintLines.get(n), i.x + 12, ly, AATheme.TEXT_DIM);
+            }
+        } else {
+            if (!zoneSummary.isEmpty()) {
+                int sx = i.right() - 6 - zoneSummaryWidth;
+                AATheme.chip(g, sx - 10, i.y + 6, 6, zoneColor());
+                AATheme.text(g, f, zoneSummary, sx, i.y + 5, AATheme.TEXT_DIM);
+            }
+            int footerY = i.bottom() - AATheme.PAD - AATheme.CTRL_H;
+            AATheme.separatorH(g, i.x + 1, i.right() - 1, footerY - AATheme.PAD - 1);
+            if (!readOnlyText.isEmpty()) {
+                AATheme.text(g, f, readOnlyText, i.x + (i.w - readOnlyWidth) / 2, footerY + AATheme.TEXT_DY,
+                        AATheme.TEXT_MUTED);
+            } else if (unsaved && footerTextRight - footerTextLeft >= 10) {
+                // A dot (and the word, where there is room) between Delete and Revert while there is work to save.
+                boolean worded = footerTextRight - footerTextLeft > unsavedWidth + 12;
+                int left = footerTextRight - (worded ? unsavedWidth + 10 : 6);
+                AATheme.chip(g, left, footerY + 5, 6, AATheme.WARN);
+                if (worded) {
+                    AATheme.text(g, f, unsavedText, left + 10, footerY + AATheme.TEXT_DY, AATheme.TEXT_MUTED);
+                }
+                if (mouseX >= left && mouseX < footerTextRight && mouseY >= footerY
+                        && mouseY < footerY + AATheme.CTRL_H) {
+                    unsavedTip.showNow();
+                }
+            }
+        }
+
+        if (!layout.drawerOverlay) {
+            drawDrawerChrome(g);
+        }
+    }
+
+    @Override
+    protected void renderOverlay(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        ClipEditor e = editor;
+        WaveformView view = waveform;
+        if (e == null || view == null) {
+            return;
+        }
+        float progress = e.bakeProgress();
+        if (progress < 0f) {
+            return;
+        }
+        // Baking: a bar along the bottom of the waveform and a label over it.
+        Font f = font;
+        int percent = Math.round(Math.min(1f, progress) * 100f);
+        if (percent != bakePercent) {
+            bakePercent = percent;
+            bakeText.clear().sb.append(bakingLabel).append(' ').append(percent).append('%');
+            bakeText.width = f.width(bakeText);
+        }
+        int x = view.getX() + 1, w = view.getWidth() - 2, y = view.getY() + view.getHeight() - 4;
+        AATheme.rect(g, x, y, x + w, y + 3, AATheme.WELL);
+        AATheme.rect(g, x, y, x + Math.round(w * Math.min(1f, progress)), y + 3, AATheme.ACCENT);
+        int bw = bakeText.width + 12, bx = x + (w - bw) / 2, by = y - 18;
+        AATooltip.drawBox(g, bx, by, bw, 14);
+        AATheme.text(g, f, bakeText, bx + 6, by + 3, AATheme.TEXT);
+    }
+
+    /** The overlay colour the world renderer gives this zone: the spec's cyan/blue, amber, crimson. */
+    private int zoneColor() {
+        if (state.kind == Kind.ZONE && state.silenceZone) {
+            return AATheme.ZONE_SILENCE;
+        }
+        if (state.kind != Kind.ZONE || state.time != TimeOfDay.ANY || state.weather != Weather.ANY
+                || state.maxSkyLight < 15 || state.maxBlockLight < 15 || state.dimension != null
+                || state.minConditionY != Conditions.Y_MIN || state.maxConditionY != Conditions.Y_MAX
+                || (state.triggersMask & ~ZoneTrigger.WHILE_INSIDE.bit()) != 0) {
+            return AATheme.ZONE_CONDITIONAL;
+        }
+        return state.channel == Channel.MUSIC ? AATheme.ZONE_MUSIC : AATheme.ZONE_AMBIENT;
+    }
+
+    private void drawDropZone(GuiGraphics g, Font f, StudioLayout.Rect b) {
+        int x = b.x + AATheme.PAD, w = b.w - AATheme.PAD * 2;
+        int y = b.y + 1 + AATheme.TAB_H + AATheme.PAD;
+        int h = dropZoneHeight();
+        AATheme.rect(g, x, y, x + w, y + h, AATheme.WELL);
+        // Dashed frame: "drop something here".
+        for (int dx = 0; dx < w; dx += 8) {
+            int seg = Math.min(4, w - dx);
+            AATheme.rect(g, x + dx, y, x + dx + seg, y + 1, AATheme.BORDER_STRONG);
+            AATheme.rect(g, x + dx, y + h - 1, x + dx + seg, y + h, AATheme.BORDER_STRONG);
+        }
+        for (int dy = 0; dy < h; dy += 8) {
+            int seg = Math.min(4, h - dy);
+            AATheme.rect(g, x, y + dy, x + 1, y + dy + seg, AATheme.BORDER_STRONG);
+            AATheme.rect(g, x + w - 1, y + dy, x + w, y + dy + seg, AATheme.BORDER_STRONG);
+        }
+        int top = layout.compact ? y + 6 : y + 9;
+        if (dropLine1Width <= w - 8) {
+            AATheme.text(g, f, dropLine1, x + (w - dropLine1Width) / 2, top, AATheme.TEXT);
+        } else {
+            AAIcon.BAKE.draw(g, x + (w - AAIcon.SIZE) / 2, top, AATheme.ACCENT);
+        }
+        if (dropLine2Width > 0 && dropLine2Width <= w - 8) {
+            AATheme.text(g, f, dropLine2, x + (w - dropLine2Width) / 2, top + 11, AATheme.TEXT_MUTED);
+        }
+        // Quota bar above the footer text.
+        int qy = b.bottom() - AATheme.PAD - 14;
+        AATheme.rect(g, x, qy, x + w, qy + 3, AATheme.WELL);
+        AATheme.rect(g, x, qy, x + Math.round(w * quotaFraction), qy + 3,
+                quotaFraction > 0.9f ? AATheme.WARN : AATheme.ACCENT);
+    }
+
+    private void drawDrawerChrome(GuiGraphics g) {
+        Font f = font;
+        StudioLayout.Rect d = layout.drawer;
+        if (layout.drawerOverlay) {
+            AATheme.rect(g, d.x - 3, d.y, d.x, d.bottom(), 0x40000000);
+        }
+        AATheme.panel(g, d.x, d.y, d.w, d.h);
+        if (layout.drawerCollapsed) {
+            AAIcon.SPEAKER.draw(g, d.x + 4, d.y + 24, AATheme.TEXT_MUTED);
+            int live = playingRows.size();
+            AATheme.rect(g, d.x + 3, d.y + 36, d.x + 13, d.y + 47, live > 0 ? AATheme.ACCENT_DIM : AATheme.RAISED);
+            AATheme.text(g, f, live < 10 ? DIGITS[live] : "9+", d.x + (live < 10 ? 6 : 3), d.y + 38,
+                    live > 0 ? AATheme.ACCENT_HOVER : AATheme.TEXT_MUTED);
+            return;
+        }
+        AATheme.panelHeader(g, d.x, d.y, d.w, AATheme.TAB_H + 1);
+        AAIcon.SPEAKER.draw(g, d.x + 6, d.y + 5, AATheme.TEXT_MUTED);
+        AATheme.text(g, f, nowPlayingTitle, d.x + 18, d.y + 5, AATheme.TEXT);
+        AATheme.text(g, f, drawerFooter, d.x + AATheme.PAD + 1, d.bottom() - AATheme.PAD - AATheme.CTRL_H - 11,
+                AATheme.TEXT_MUTED);
+    }
+
+    // ---- closing ------------------------------------------------------------------------------------------------
+
+    @Override
+    public void removed() {
+        super.removed();
+        closed = true;
+        closeEditor();
+        stopPreview();
+        MasterVolume.saveIfChanged();
+    }
+}

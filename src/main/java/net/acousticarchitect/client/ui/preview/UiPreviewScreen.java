@@ -29,8 +29,8 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Dev-only: the whole Studio composition built from the widget kit, with made-up data, so the design can be judged
- * (and screenshotted) before the real screen exists. Every control works; nothing it changes leaves this screen.
+ * Dev-only: the widget kit laid out like the Studio, with made-up data, as a playground for the kit itself (the real
+ * screen is {@code client.screen.AcousticStudioScreen}). Every control works; nothing it changes leaves this screen.
  * Reachable only when the game runs with {@code -Dacoustic_architect.uiPreview=true} (see {@link UiPreviewHooks}).
  */
 public final class UiPreviewScreen extends AAScreen {
@@ -175,12 +175,9 @@ public final class UiPreviewScreen extends AAScreen {
     @Nullable
     private WaveformView waveform;
     @Nullable
-    private AADropdown<Channel> channelDropdown;
-    @Nullable
     private AAScrollPane inspectorPane;
     private String cueTitle = "", cueBadges = "", zoneSummary = "", browserFooter = "", drawerFooter = "";
     private int cueBadgesWidth, cueTitleWidth, zoneSummaryWidth;
-    private int demoMouseX = Integer.MIN_VALUE, demoMouseY;
     private boolean rebuildWanted;
     private int brandWidth, dropLine1Width, dropLine2Width;
     private final AATooltip muteCreatorTip = AATooltip.of("Mute everything by this creator (only for you)");
@@ -510,12 +507,7 @@ public final class UiPreviewScreen extends AAScreen {
                 return field;
             });
             form.add(choice("Shape", Shape.class, shape, v -> shape = v));
-            form.add((x, y, w) -> {
-                AADropdown<Channel> d = AADropdown.ofEnum(x, y, w, Component.literal("Channel"), Channel.class,
-                        e -> Component.literal(prettyEnum(e)), channel, v -> channel = v);
-                channelDropdown = d;
-                return d;
-            });
+            form.add(choice("Channel", Channel.class, channel, v -> channel = v));
             form.add(choice("Trigger", ZoneTrigger.class, zoneTrigger, v -> zoneTrigger = v));
             form.add((x, y, w) -> new AANumberField(x, y, w, Component.literal("Priority"), 0, 100, priority,
                     v -> priority = v));
@@ -702,11 +694,7 @@ public final class UiPreviewScreen extends AAScreen {
             rebuildWidgets();
         }
         model.update();
-        if (demoMouseX != Integer.MIN_VALUE) {
-            super.render(g, demoMouseX, demoMouseY, partialTick);
-        } else {
-            super.render(g, mouseX, mouseY, partialTick);
-        }
+        super.render(g, mouseX, mouseY, partialTick);
     }
 
     @Override
@@ -836,58 +824,5 @@ public final class UiPreviewScreen extends AAScreen {
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
-    }
-
-    // ---- scripted states for screenshots ------------------------------------------------------------------------
-
-    /** Puts the screen in one of the states the screenshot run captures. Called a few ticks after it opens. */
-    void applyDemo(int demo) {
-        switch (demo) {
-            case 1 -> {
-                // Open the Channel dropdown, hover the Loop handle, and show a toast.
-                model.setPlaying(true);
-                if (channelDropdown != null) {
-                    mouseClicked(channelDropdown.getX() + 10, channelDropdown.getY() + 8, 0);
-                    mouseReleased(channelDropdown.getX() + 10, channelDropdown.getY() + 8, 0);
-                }
-                if (waveform != null) {
-                    demoMouseX = waveform.getX() + 1 + (int) Math.round(waveform.viewport().frameToPx(model.loopFrame()));
-                    demoMouseY = waveform.getY() + waveform.getHeight() / 2 + 6;
-                }
-                AAToast.success(Component.literal("Slice baked"),
-                        Component.literal("Boss Phase 2 – Intro (1:12.4, 1.1 MB)"));
-            }
-            case 2 -> {
-                // Zoomed in on the loop point, Import tab, Block Binding inspector.
-                browserTab = 2;
-                inspectorTab = 1;
-                analog = AnalogMapping.PITCH;
-                rebuildWidgets();
-                if (waveform != null) {
-                    waveform.viewport().showRange(model.loopFrame() - 44100 * 3.0, model.loopFrame() + 44100 * 5.0);
-                    model.seek(model.loopFrame() + 44100L * 2);
-                }
-            }
-            case 3 -> {
-                // Narrow screen with the drawer floated open; vanilla list with a search.
-                drawerChoice = Boolean.TRUE;
-                browserTab = 0;
-                search = "block.";
-                rebuildWidgets();
-            }
-            case 4 -> {
-                // Scrolled inspector on a small screen.
-                if (inspectorPane != null) {
-                    inspectorPane.mouseScrolled(inspectorPane.getX() + 4, inspectorPane.getY() + 4, -6);
-                }
-            }
-            default -> {
-            }
-        }
-    }
-
-    /** Holds the "reading waveform" state for a screenshot. */
-    void holdLoading() {
-        model.setDelayMillis(600_000L);
     }
 }

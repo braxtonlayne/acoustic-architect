@@ -8,7 +8,9 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -39,10 +41,20 @@ public class WaveformView extends AbstractWidget {
     private static final int LABEL_SPACING_PX = 68;
     private static final int RULER_BG = 0xFF151921;
     private static final String[] HANDLE_LETTER = {"", "S", "L", "E"};
-    private static final String[] HANDLE_NAME = {"", "Start  ", "Loop  ", "End  "};
+    private static final String K = "screen.acoustic_architect.wave.";
+    private final String[] handleName = {"", I18n.get(K + "start") + "  ", I18n.get(K + "loop") + "  ",
+            I18n.get(K + "end") + "  "};
     private static final int[] HANDLE_COLOR = {0, AATheme.START, AATheme.LOOP, AATheme.END};
-    private static final String LOADING = "Reading waveform...";
-    private static final String LEN = "LEN";
+    private final String loadingText = I18n.get(K + "loading");
+    private final String lenLabel = I18n.get(K + "length");
+    private final String sampleLabel = I18n.get(K + "sample") + " ";
+    private final String mono = "  " + I18n.get(K + "mono"), stereo = "  " + I18n.get(K + "stereo"),
+            multi = "  " + I18n.get(K + "multi");
+    /** Replaces the "reading" text while there is no waveform to draw (downloading, failed, nothing loaded). */
+    @Nullable
+    private String status;
+    private int statusW = -1, statusColor = AATheme.TEXT_MUTED;
+    private boolean statusBusy = true;
 
     private static final int DRAG_NONE = 0, DRAG_HANDLE = 1, DRAG_PAN = 2, DRAG_SCRUB = 3, DRAG_OVERVIEW = 4;
 
@@ -102,6 +114,19 @@ public class WaveformView extends AbstractWidget {
         for (int i = 0; i < tickText.length; i++) {
             tickText[i] = new AATextBuf(12);
         }
+    }
+
+    /**
+     * What to say in place of the waveform while the model has none: {@code text} null restores the default
+     * "reading" line; {@code busy} keeps the moving shimmer (still working) or stops it (failed, nothing loaded).
+     */
+    public void setStatus(@Nullable String text, boolean busy, int argb) {
+        if (!java.util.Objects.equals(text, status)) {
+            status = text;
+            statusW = -1;
+        }
+        statusBusy = busy;
+        statusColor = argb;
     }
 
     public WaveformViewport viewport() {
@@ -233,8 +258,11 @@ public class WaveformView extends AbstractWidget {
         int sPx = clampPx(vp.frameToPx(start)), lPx = clampPx(vp.frameToPx(loop)), ePx = clampPx(vp.frameToPx(end));
         int waveBottom = waveY + waveH;
         // Region tints: the intro (start to loop) and the loop body (loop to end) read as two different areas.
-        AATheme.rect(g, cx + sPx, waveY, cx + lPx, waveBottom, AATheme.WAVE_INTRO_TINT);
-        AATheme.rect(g, cx + lPx, waveY, cx + ePx, waveBottom, AATheme.WAVE_LOOP_TINT);
+        boolean hasClip = total > 0;
+        if (hasClip) {
+            AATheme.rect(g, cx + sPx, waveY, cx + lPx, waveBottom, AATheme.WAVE_INTRO_TINT);
+            AATheme.rect(g, cx + lPx, waveY, cx + ePx, waveBottom, AATheme.WAVE_LOOP_TINT);
+        }
 
         updateTicks(rate);
         drawGrid(g, rate);
@@ -243,17 +271,20 @@ public class WaveformView extends AbstractWidget {
 
         float[] peaks = model.peaks();
         if (peaks == null || total <= 0) {
-            drawLoading(g, now, mid);
+            drawLoading(g, statusBusy || status == null ? now : -1L, mid);
         } else {
             drawColumns(g, peaks, start, loop, end, mid);
         }
 
-        hoverHandle = drag == DRAG_HANDLE ? dragHandle : drag == DRAG_NONE && isHovered ? handleAt(mouseX, mouseY)
-                : WaveformViewport.HANDLE_NONE;
-        drawHandle(g, WaveformViewport.HANDLE_START, start);
-        drawHandle(g, WaveformViewport.HANDLE_LOOP, loop);
-        drawHandle(g, WaveformViewport.HANDLE_END, end);
-        drawPlayhead(g, play);
+        // With no clip there is nothing to trim: no handles, no playhead.
+        hoverHandle = !hasClip ? WaveformViewport.HANDLE_NONE : drag == DRAG_HANDLE ? dragHandle
+                : drag == DRAG_NONE && isHovered ? handleAt(mouseX, mouseY) : WaveformViewport.HANDLE_NONE;
+        if (hasClip) {
+            drawHandle(g, WaveformViewport.HANDLE_START, start);
+            drawHandle(g, WaveformViewport.HANDLE_LOOP, loop);
+            drawHandle(g, WaveformViewport.HANDLE_END, end);
+            drawPlayhead(g, play);
+        }
         drawOverview(g, total, start, loop, end, play);
         g.flush();
 
@@ -261,11 +292,20 @@ public class WaveformView extends AbstractWidget {
         for (int i = 0; i < tickCount; i++) {
             AATheme.text(g, font, tickText[i], cx + tickPx[i] + 3, rulerY + 2, AATheme.TEXT_MUTED);
         }
-        drawFlagLetter(g, font, WaveformViewport.HANDLE_START, start);
-        drawFlagLetter(g, font, WaveformViewport.HANDLE_LOOP, loop);
-        drawFlagLetter(g, font, WaveformViewport.HANDLE_END, end);
+        if (hasClip) {
+            drawFlagLetter(g, font, WaveformViewport.HANDLE_START, start);
+            drawFlagLetter(g, font, WaveformViewport.HANDLE_LOOP, loop);
+            drawFlagLetter(g, font, WaveformViewport.HANDLE_END, end);
+        }
         if (peaks == null || total <= 0) {
-            AATheme.text(g, font, LOADING, cx + (cw - loadingW) / 2, mid - 14, AATheme.TEXT_MUTED);
+            if (status == null) {
+                AATheme.text(g, font, loadingText, cx + (cw - loadingW) / 2, mid - 14, AATheme.TEXT_MUTED);
+            } else {
+                if (statusW < 0) {
+                    statusW = font.width(status);
+                }
+                AATheme.text(g, font, status, cx + (cw - statusW) / 2, mid - 14, statusColor);
+            }
         }
         drawReadout(g, font, start, loop, end, play, rate);
         if (hoverHandle != WaveformViewport.HANDLE_NONE) {
@@ -280,8 +320,8 @@ public class WaveformView extends AbstractWidget {
     private void measure(Font font, long total) {
         if (timeW == 0) {
             timeW = font.width("00:00.000");
-            lenLabelW = font.width(LEN);
-            loadingW = font.width(LOADING);
+            lenLabelW = font.width(lenLabel);
+            loadingW = font.width(loadingText);
         }
         if (total != measuredForTotal) {
             measuredForTotal = total;
@@ -402,6 +442,9 @@ public class WaveformView extends AbstractWidget {
             int h = Math.max(1, (int) (Math.abs(shape) * amp));
             AATheme.rect(g, cx + px, mid - h, cx + px + 2, mid + h + 1, 0xFF1A1F29);
         }
+        if (now < 0L) {
+            return;
+        }
         int band = 90;
         int bx = cx + (int) (now % 1800L * (cw + band * 2) / 1800L) - band * 2;
         AATheme.clip(g, cx, waveY, cx + cw, waveY + waveH);
@@ -507,7 +550,7 @@ public class WaveformView extends AbstractWidget {
             shownRate = rate;
             shownChannels = model.channels();
             StringBuilder sb = TimeFormat.kiloHertz(rateText.clear().sb, rate);
-            sb.append(shownChannels == 1 ? "  mono" : shownChannels == 2 ? "  stereo" : "  multi");
+            sb.append(shownChannels == 1 ? mono : shownChannels == 2 ? stereo : multi);
             rateText.width = font.width(rateText);
             readoutForWidth = -1;
         }
@@ -555,7 +598,7 @@ public class WaveformView extends AbstractWidget {
             AATheme.text(g, font, endText, endX, ty, AATheme.TEXT_DIM);
         }
         if (showLen) {
-            AATheme.text(g, font, LEN, lenX, ty, AATheme.TEXT_MUTED);
+            AATheme.text(g, font, lenLabel, lenX, ty, AATheme.TEXT_MUTED);
             AATheme.text(g, font, lengthText, lenX + lenLabelW + 4, ty, AATheme.TEXT);
         }
         if (showSample) {
@@ -570,9 +613,9 @@ public class WaveformView extends AbstractWidget {
         if (handle != tipHandle || frame != tipValue) {
             tipHandle = handle;
             tipValue = frame;
-            TimeFormat.mmssmmm(tipTime.clear().sb.append(HANDLE_NAME[handle]), frame, rate);
+            TimeFormat.mmssmmm(tipTime.clear().sb.append(handleName[handle]), frame, rate);
             tipTime.width = font.width(tipTime);
-            TimeFormat.grouped(tipSample.clear().sb.append("sample "), frame);
+            TimeFormat.grouped(tipSample.clear().sb.append(sampleLabel), frame);
             tipSample.width = font.width(tipSample);
         }
         Minecraft mc = Minecraft.getInstance();
@@ -751,8 +794,8 @@ public class WaveformView extends AbstractWidget {
     protected void updateWidgetNarration(NarrationElementOutput output) {
         int rate = Math.max(1, model.sampleRate());
         output.add(NarratedElementType.TITLE, Component.empty().append(getMessage())
-                .append(". Start ").append(TimeFormat.mmssmmm(model.startFrame(), rate))
-                .append(", loop ").append(TimeFormat.mmssmmm(model.loopFrame(), rate))
-                .append(", end ").append(TimeFormat.mmssmmm(model.endFrame(), rate)));
+                .append(". ").append(Component.translatable(K + "narration",
+                        TimeFormat.mmssmmm(model.startFrame(), rate), TimeFormat.mmssmmm(model.loopFrame(), rate),
+                        TimeFormat.mmssmmm(model.endFrame(), rate))));
     }
 }
