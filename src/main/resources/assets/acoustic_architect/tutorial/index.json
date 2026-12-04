@@ -3,7 +3,7 @@
     { "id": "basics", "chapters": ["getting_started"] },
     { "id": "zones", "chapters": ["box_zone"] },
     { "id": "sound", "chapters": [] },
-    { "id": "bindings", "chapters": ["door_binding"] },
+    { "id": "bindings", "chapters": ["door_binding", "block_triggers", "redstone_binding", "entity_binding", "entity_rules", "acoustic_reel"] },
     { "id": "studio", "chapters": [] },
     { "id": "servers", "chapters": [] }
   ]
