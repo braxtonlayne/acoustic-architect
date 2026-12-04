@@ -2,7 +2,7 @@ package net.acousticarchitect;
 
 import java.util.List;
 import net.minecraftforge.common.ForgeConfigSpec;
-import net.minecraftforge.fml.ModLoadingContext;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.fml.config.ModConfig;
 
 /**
@@ -27,7 +27,7 @@ public final class AAConfig {
     private AAConfig() {
     }
 
-    public static void register(ModLoadingContext context) {
+    public static void register(FMLJavaModLoadingContext context) {
         context.registerConfig(ModConfig.Type.SERVER, SERVER_SPEC);
         context.registerConfig(ModConfig.Type.CLIENT, CLIENT_SPEC);
     }
