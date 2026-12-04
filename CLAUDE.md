@@ -81,3 +81,22 @@ warnings from our code and no stubbed methods, TODOs or placeholder logic.
 5. **Minimal network/disk:** sync zones only to players tracking the chunk, send deltas on edit, pack bulk data in
    primitive arrays (flood room = `long[]` bitset), not lists of `CompoundTag`s.
 6. **Verify:** before calling a feature done, run a headless benchmark/allocation test under stress load.
+
+## Built API notes (read the code for details)
+- Make ids with `CoreCodec.parseId("ns:path")` (the `new ResourceLocation(..)` constructors are deprecated-for-removal
+  in this Forge and trip `-Xlint`). `Cylinder` components are `bottomY`/`topY`. Time bands partition 0..23999:
+  DAY [0,11000), DAWN_DUSK [11000,13000)+[22000,24000), NIGHT [13000,22000).
+- Core constructors only reject structural problems; the server MUST call `sanitized()` on everything a client sends.
+- `audio.ClipSpec` (frames, gainLinear, edgeFadeFrames) is the playback-side form of `core.cue.ClipRange`
+  (samples, normalizeGainDb, edgeFadeMs): map with `Gain.dbToLinear` and `EdgeFades.msToFrames`.
+- Storage validators never throw on bad input; file stores reject malformed hashes before touching the filesystem.
+
+## Client contract (on main; wave B agents code against these, do not change their signatures without asking)
+- `client.ClientZoneCache.get()` — client mirror of zones/bindings for tracked chunks: `acceptChunk(chunkKey, zones,
+  bindings)`, `unloadChunk`, `putZone`, `removeZone`, `putBinding`, `removeBinding`, `clear`, `zones()`, `bindings()`,
+  `revision()`, `shouldMuteVanilla(x, y, z, soundSourceOrdinal)` (allocation-free).
+- `client.CueSink` — server-fired binding triggers: `fire(binding, trigger, x, y, z, entityId, analogPower)`,
+  `stop(bindingId)`. Implemented by the client mixer, installed with `CueSink.install`, called by network handlers.
+- `client.AudioFetcher` — custom audio on this client: `cached(sha)`, `request(sha)`, `isDownloading(sha)`.
+  Implemented by the network layer, installed with `AudioFetcher.install`, used by the mixer and Studio.
+- `client.ClientSelection` — Baton PosA/PosB and selected zone (static, client thread).
