@@ -61,7 +61,7 @@
 
 ### 3.3 Playback Modifiers (`SoundCueProfile`)
 - `PlaybackMode`: LOOP, ONE_SHOT, ONCE_PER_PLAYER_SESSION, SHUFFLE_PLAYLIST (list of clips, gap `minGapTicks`–`maxGapTicks`).
-- `volume` 0–2 (still limited), `basePitch` 0.5–2, `pitchVariance` 0–0.25, `volumeVariance` 0–0.25, `cooldownTicks`.
+- `volume` 0–2 (still limited), `basePitch` 0.5–2, `pitchVariance` 0–0.25, `volumeVariance` 0–0.25, `cooldownTicks` (server-side, counted separately for each trigger of a binding).
 
 ## 4. Audio Engine, Clipping & Custom Upload Pipeline
 ### 4.1 `AudioSourceRef`

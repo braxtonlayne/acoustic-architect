@@ -915,20 +915,27 @@ public final class E2eScenario {
             // 1) lever on: rising fires.
             pull();
             waitCue(BindingTrigger.REDSTONE_RISING, rising0 + 1, "REDSTONE_RISING after the lever went on");
-            // 2) lever off 10 ticks later: inside the 40-tick cooldown, so falling is suppressed.
+            // 2) lever off 10 ticks later: each trigger cools down on its own, so the falling edge still fires.
             Thread.sleep(500);
             pull();
+            waitCue(BindingTrigger.REDSTONE_FALLING, falling0 + 1, "REDSTONE_FALLING right after a rising edge");
+            info("falling edge 10 ticks after the rising edge fired: cooldowns are per trigger");
+            // 3) lever on again inside the rising edge's 40-tick cooldown: suppressed.
+            Thread.sleep(300);
+            pull();
             Thread.sleep(700);
-            check(sink.count(BindingTrigger.REDSTONE_FALLING) == falling0,
-                    "REDSTONE_FALLING fired inside the cooldown (" + (sink.count(BindingTrigger.REDSTONE_FALLING) - falling0) + ")");
-            info("falling edge inside the 40-tick cooldown was suppressed, as designed");
-            // 3) after the cooldown: on (rising), then off after another cooldown (falling).
+            check(sink.count(BindingTrigger.REDSTONE_RISING) == rising0 + 1,
+                    "REDSTONE_RISING fired inside its cooldown (" + (sink.count(BindingTrigger.REDSTONE_RISING) - rising0) + ")");
+            info("second rising edge inside its 40-tick cooldown was suppressed");
+            // 4) after the cooldowns: off (falling), then on (rising) again.
+            Thread.sleep(2_500);
+            pull();
+            waitCue(BindingTrigger.REDSTONE_FALLING, falling0 + 2, "REDSTONE_FALLING after the cooldown");
             Thread.sleep(2_500);
             pull();
             waitCue(BindingTrigger.REDSTONE_RISING, rising0 + 2, "second REDSTONE_RISING after the cooldown");
-            Thread.sleep(2_500);
+            Thread.sleep(300);
             pull();
-            waitCue(BindingTrigger.REDSTONE_FALLING, falling0 + 1, "REDSTONE_FALLING after the cooldown");
             info("rising=" + (sink.count(BindingTrigger.REDSTONE_RISING) - rising0) + " falling="
                     + (sink.count(BindingTrigger.REDSTONE_FALLING) - falling0));
             checkLogClean("the redstone binding");
@@ -1103,14 +1110,19 @@ public final class E2eScenario {
                     BindingTrigger.ENTITY_HURT.bit(), PlaybackMode.ONE_SHOT, MUSIC, MUSIC_4S, 60, AnalogMapping.NONE);
             AcousticBinding deathB = binding("E2E Death", new BindingTarget.Entity(pig.uuid()),
                     BindingTrigger.ENTITY_DEATH.bit(), PlaybackMode.ONE_SHOT, MUSIC, MUSIC_4S, 0, AnalogMapping.NONE);
+            // One binding with both triggers and a cooldown: the killing blow's hurt must not hold back its death cue.
+            AcousticBinding bothB = binding("E2E Both", new BindingTarget.Entity(pig.uuid()),
+                    BindingTrigger.ENTITY_HURT.bit() | BindingTrigger.ENTITY_DEATH.bit(), PlaybackMode.ONE_SHOT, MUSIC,
+                    MUSIC_4S, 60, AnalogMapping.NONE);
             upsert(hurtB);
             upsert(deathB);
-            waitClient("both entity bindings in the client cache", 5_000, () -> {
+            upsert(bothB);
+            waitClient("the three entity bindings in the client cache", 5_000, () -> {
                 AcousticBinding[] on = ClientZoneCache.get().bindings().forEntity(pig.uuid());
-                return on != null && on.length == 2;
+                return on != null && on.length == 3;
             });
-            check(onServer(sv -> AcousticSavedData.get(sv.overworld()).bindings().forEntity(pig.uuid()).length == 2),
-                    "server does not hold both entity bindings");
+            check(onServer(sv -> AcousticSavedData.get(sv.overworld()).bindings().forEntity(pig.uuid()).length == 3),
+                    "server does not hold the three entity bindings");
             try {
                 // A different mob is hurt: nothing may fire.
                 int total0 = sink.total;
@@ -1171,6 +1183,11 @@ public final class E2eScenario {
                         "expected exactly one DEATH cue, got " + cues(deathB.id(), BindingTrigger.ENTITY_DEATH));
                 CountingSink.Ev dev = sink.eventsOf(deathB.id(), BindingTrigger.ENTITY_DEATH).get(0);
                 check(dev.entityId() == pig.id(), "DEATH cue carries entity id " + dev.entityId());
+                check(cues(bothB.id(), BindingTrigger.ENTITY_DEATH) == 1,
+                        "the hurt+death binding got " + cues(bothB.id(), BindingTrigger.ENTITY_DEATH)
+                                + " DEATH cues; its hurt cooldown must not hold back its death cue");
+                info("one binding with hurt+death: HURT cues " + cues(bothB.id(), BindingTrigger.ENTITY_HURT)
+                        + ", DEATH cue fired on the kill (cooldowns are per trigger)");
                 info("the killing blow also hurt: HURT cues went from " + hurtBeforeKill + " to "
                         + cues(hurtB.id(), BindingTrigger.ENTITY_HURT) + " (still inside the cooldown)");
                 // The 4 s clip must still be audible about 2 s after the cue arrived.
@@ -1199,6 +1216,9 @@ public final class E2eScenario {
                 }
                 if (onServer(sv -> AcousticSavedData.get(sv.overworld()).getBinding(deathB.id()) != null)) {
                     deleteBinding(deathB.id());
+                }
+                if (onServer(sv -> AcousticSavedData.get(sv.overworld()).getBinding(bothB.id()) != null)) {
+                    deleteBinding(bothB.id());
                 }
             }
             checkLogClean("the UUID entity binding");

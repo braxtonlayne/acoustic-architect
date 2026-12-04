@@ -28,7 +28,7 @@ public final class TriggerDispatch {
         }
         int fired = 0;
         for (AcousticBinding b : bindings) {
-            if (b.hasTrigger(trigger) && cooldowns.tryFire(b.id(), gameTime, b.cue().cooldownTicks())) {
+            if (b.hasTrigger(trigger) && cooldowns.tryFire(b.id(), trigger, gameTime, b.cue().cooldownTicks())) {
                 sink.fire(b, trigger, pos, analogPower);
                 fired++;
             }
@@ -38,7 +38,7 @@ public final class TriggerDispatch {
 
     /**
      * Like {@link #fireAll} for two triggers that happen together (opening a chest is both an interact and an
-     * open): each binding is checked against its cooldown once, then fires every one of the two triggers it has.
+     * open): each of the two triggers a binding has fires if that trigger is off cooldown.
      */
     public static int fireBoth(@Nullable AcousticBinding[] bindings, BindingTrigger a, BindingTrigger b, long pos,
                                long gameTime, CooldownTracker cooldowns, TriggerSink sink) {
@@ -47,17 +47,14 @@ public final class TriggerDispatch {
         }
         int fired = 0;
         for (AcousticBinding binding : bindings) {
-            boolean hasA = binding.hasTrigger(a);
-            boolean hasB = binding.hasTrigger(b);
-            if ((hasA || hasB) && cooldowns.tryFire(binding.id(), gameTime, binding.cue().cooldownTicks())) {
-                if (hasA) {
-                    sink.fire(binding, a, pos, -1);
-                    fired++;
-                }
-                if (hasB) {
-                    sink.fire(binding, b, pos, -1);
-                    fired++;
-                }
+            int cooldown = binding.cue().cooldownTicks();
+            if (binding.hasTrigger(a) && cooldowns.tryFire(binding.id(), a, gameTime, cooldown)) {
+                sink.fire(binding, a, pos, -1);
+                fired++;
+            }
+            if (binding.hasTrigger(b) && cooldowns.tryFire(binding.id(), b, gameTime, cooldown)) {
+                sink.fire(binding, b, pos, -1);
+                fired++;
             }
         }
         return fired;
@@ -123,7 +120,7 @@ public final class TriggerDispatch {
         AcousticBinding[] direct = index.forEntity(entityUuid);
         if (direct != null) {
             for (AcousticBinding b : direct) {
-                if (b.hasTrigger(trigger) && cooldowns.tryFire(b.id(), gameTime, b.cue().cooldownTicks())) {
+                if (b.hasTrigger(trigger) && cooldowns.tryFire(b.id(), trigger, gameTime, b.cue().cooldownTicks())) {
                     sink.fire(b, trigger);
                     fired++;
                 }
@@ -144,7 +141,7 @@ public final class TriggerDispatch {
                 read = true;
             }
             if (ruleMatches(rule, typeId, customName)
-                    && cooldowns.tryFire(b.id(), gameTime, b.cue().cooldownTicks())) {
+                    && cooldowns.tryFire(b.id(), trigger, gameTime, b.cue().cooldownTicks())) {
                 sink.fire(b, trigger);
                 fired++;
             }

@@ -105,21 +105,16 @@ public final class BlockTriggerDetector {
         boolean falling = previous > 0 && power == 0;
         for (AcousticBinding b : bindings) {
             boolean analog = b.hasTrigger(BindingTrigger.REDSTONE_ANALOG);
-            boolean edge = rising && b.hasTrigger(BindingTrigger.REDSTONE_RISING)
-                    || falling && b.hasTrigger(BindingTrigger.REDSTONE_FALLING);
-            if (!analog && !edge) {
-                continue;
-            }
-            if (!cooldowns.tryFire(b.id(), gameTime, b.cue().cooldownTicks())) {
-                continue;
-            }
-            if (rising && b.hasTrigger(BindingTrigger.REDSTONE_RISING)) {
+            int cooldown = b.cue().cooldownTicks();
+            if (rising && b.hasTrigger(BindingTrigger.REDSTONE_RISING)
+                    && cooldowns.tryFire(b.id(), BindingTrigger.REDSTONE_RISING, gameTime, cooldown)) {
                 sink.fire(b, BindingTrigger.REDSTONE_RISING, pos, -1);
             }
-            if (falling && b.hasTrigger(BindingTrigger.REDSTONE_FALLING)) {
+            if (falling && b.hasTrigger(BindingTrigger.REDSTONE_FALLING)
+                    && cooldowns.tryFire(b.id(), BindingTrigger.REDSTONE_FALLING, gameTime, cooldown)) {
                 sink.fire(b, BindingTrigger.REDSTONE_FALLING, pos, -1);
             }
-            if (analog) {
+            if (analog && cooldowns.tryFire(b.id(), BindingTrigger.REDSTONE_ANALOG, gameTime, cooldown)) {
                 sink.fire(b, BindingTrigger.REDSTONE_ANALOG, pos, power);
             }
         }

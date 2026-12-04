@@ -81,18 +81,24 @@ class BlockTriggerDetectorTest {
     }
 
     @Test
-    void cooldownSuppressesButStillTracksPower() {
+    void eachEdgeCoolsDownOnItsOwnAndPowerIsStillTracked() {
         bind(BindingTrigger.REDSTONE_RISING.bit() | BindingTrigger.REDSTONE_FALLING.bit(), 100);
         update(1, 15);
         assertEquals(1, fired.size());
         update(2, 0);
-        assertEquals(1, fired.size(), "falling edge inside the cooldown is suppressed");
+        assertEquals(2, fired.size(), "the falling edge has its own cooldown, so a rising edge does not hold it back");
+        assertEquals(BindingTrigger.REDSTONE_FALLING, fired.get(1).trigger());
         assertEquals(0, detector.lastKnownPower(KEY));
         update(50, 15);
-        assertEquals(1, fired.size(), "still cooling down");
-        update(101, 0);
-        assertEquals(2, fired.size(), "cooldown of 100 ticks is over at tick 101");
-        assertEquals(BindingTrigger.REDSTONE_FALLING, fired.get(1).trigger());
+        assertEquals(2, fired.size(), "rising edge still cooling down");
+        assertEquals(15, detector.lastKnownPower(KEY), "power is tracked even while suppressed");
+        update(60, 0);
+        assertEquals(2, fired.size(), "falling edge still cooling down");
+        update(101, 15);
+        assertEquals(3, fired.size(), "rising cooldown of 100 ticks is over at tick 101");
+        assertEquals(BindingTrigger.REDSTONE_RISING, fired.get(2).trigger());
+        update(102, 0);
+        assertEquals(4, fired.size(), "falling cooldown is over at tick 102");
     }
 
     @Test
