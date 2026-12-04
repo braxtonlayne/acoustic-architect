@@ -81,6 +81,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
@@ -103,6 +104,8 @@ public final class AcousticStudioScreen extends AAScreen {
     private static final int DELETE_CONFIRM_TICKS = 60, APPLY_TIMEOUT_TICKS = 100;
     private static final int TAB_VANILLA = 0, TAB_LIBRARY = 1, TAB_IMPORT = 2;
     private static final String MINE = "mine", OTHERS = "others";
+    /** Width of the unmute icon's click area at the right end of a Muted row. */
+    private static final int UNMUTE_HIT_W = 14;
     private static final String[] DIGITS = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
 
     /** Which library clips to list. */
@@ -165,6 +168,20 @@ public final class AcousticStudioScreen extends AAScreen {
             this.shownLabel = shownLabel;
             this.shownDetail = shownDetail;
             this.color = color;
+        }
+    }
+
+    /** One muted creator or zone/trigger in the drawer's Muted list, with its name already trimmed to the row. */
+    private static final class MutedRow {
+        final MutedEntries.Entry entry;
+        /** The whole name, for the toast. */
+        final String name;
+        final String shownName;
+
+        MutedRow(MutedEntries.Entry entry, String name, String shownName) {
+            this.entry = entry;
+            this.name = name;
+            this.shownName = shownName;
         }
     }
 
@@ -449,7 +466,44 @@ public final class AcousticStudioScreen extends AAScreen {
     @Nullable
     private Boolean drawerChoice;
     private final List<PlayingRow> playingRows = new ArrayList<>();
-    private int mutedCreators = -1, mutedZones = -1;
+    private final List<MutedRow> mutedRows = new ArrayList<>();
+    private final List<MutedEntries.Entry> mutedScratch = new ArrayList<>();
+    /** What {@link #mutedRows} was built from: the two config lists (by identity) and the zone cache's revision. */
+    @Nullable
+    private List<? extends String> mutedCreatorsSeen, mutedZonesSeen;
+    private long mutedRevisionSeen = -1L;
+    private final MutedEntries.Names mutedNames = new MutedEntries.Names() {
+        @Nullable
+        @Override
+        public String creator(UUID id) {
+            ClientZoneCache cache = ClientZoneCache.get();
+            for (AcousticZone zone : cache.zones().values()) {
+                if (zone.ownerUuid().equals(id)) {
+                    return zone.ownerName();
+                }
+            }
+            for (AcousticBinding binding : cache.bindings().values()) {
+                if (binding.ownerUuid().equals(id)) {
+                    return binding.ownerName();
+                }
+            }
+            ClientPacketListener connection = Minecraft.getInstance().getConnection();
+            PlayerInfo info = connection == null ? null : connection.getPlayerInfo(id);
+            return info == null ? null : info.getProfile().getName();
+        }
+
+        @Nullable
+        @Override
+        public String zone(UUID id) {
+            ClientZoneCache cache = ClientZoneCache.get();
+            AcousticZone zone = cache.zone(id);
+            if (zone != null) {
+                return zone.label();
+            }
+            AcousticBinding binding = cache.bindings().get(id);
+            return binding == null ? null : binding.label();
+        }
+    };
 
     // ---- per-layout ---------------------------------------------------------------------------------------------
 
@@ -465,6 +519,9 @@ public final class AcousticStudioScreen extends AAScreen {
     private AAScrollList<ImportRow> importList;
     @Nullable
     private AAScrollList<PlayingRow> playingList;
+    @Nullable
+    private AAScrollList<MutedRow> mutedList;
+    private int mutedTextWidth, mutedHeaderY;
     @Nullable
     private AAButton deleteButton, applyButton, unmuteButton;
     @Nullable
@@ -490,6 +547,8 @@ public final class AcousticStudioScreen extends AAScreen {
     private final AATooltip ownClipTip = AATooltip.of(tip("library.own"));
     private final AATooltip muteCreatorTip = AATooltip.of(tip("mute_creator"));
     private final AATooltip muteZoneTip = AATooltip.of(tip("mute_zone"));
+    private final AATooltip unmuteCreatorTip = AATooltip.of(tip("drawer.unmute_creator"));
+    private final AATooltip unmuteZoneTip = AATooltip.of(tip("drawer.unmute_zone"));
     private final AATooltip unsavedTip = AATooltip.of(tip("unsaved"));
 
     public AcousticStudioScreen(StudioContext context) {
@@ -1894,6 +1953,7 @@ public final class AcousticStudioScreen extends AAScreen {
     private void buildDrawer(Font f, List<AbstractWidget> out) {
         StudioLayout.Rect d = layout.drawer;
         playingList = null;
+        mutedList = null;
         unmuteButton = null;
         if (layout.drawerCollapsed) {
             out.add(AAButton.icon(d.x, d.y + 1, AAIcon.CHEVRON_LEFT, tr("drawer.show"), () -> {
@@ -1908,7 +1968,12 @@ public final class AcousticStudioScreen extends AAScreen {
         }));
         int x = d.x + AATheme.PAD, w = d.w - AATheme.PAD * 2;
         int y = d.y + 1 + AATheme.TAB_H + AATheme.PAD;
-        int footerH = AATheme.CTRL_H + 14;
+        // From the bottom up: Unmute all, the Muted list, its one-line heading; Now Playing takes what is left.
+        int buttonY = d.bottom() - AATheme.PAD - AATheme.CTRL_H;
+        int mutedH = MutedEntries.listHeight(buttonY - AATheme.GAP - y, AATheme.ROW_H);
+        int mutedY = buttonY - AATheme.GAP - mutedH;
+        mutedHeaderY = mutedY - 11;
+        int footerH = d.bottom() - AATheme.PAD - mutedHeaderY + 3;
         AAScrollList<PlayingRow> list = new AAScrollList<>(x, y, w, d.bottom() - AATheme.PAD - footerH - y,
                 tr("drawer.list"), 26, this::renderPlayingRow);
         list.emptyText(str("drawer.empty"));
@@ -1931,12 +1996,37 @@ public final class AcousticStudioScreen extends AAScreen {
         playingTextWidth = w - 2 - 16 - 32;
         playingList = list;
         out.add(list);
+
+        AAScrollList<MutedRow> muted = new AAScrollList<>(x, mutedY, w, mutedH, tr("drawer.muted.list"), AATheme.ROW_H,
+                this::renderMutedRow);
+        muted.emptyText(str("drawer.muted.empty"));
+        muted.setItems(mutedRows);
+        muted.onRowClick((row, index, relX, relY, button) -> {
+            int rowW = AAScrollList.rowWidth(w, mutedH, mutedRows.size(), AATheme.ROW_H);
+            if (button != 0 || relX < rowW - UNMUTE_HIT_W) {
+                return false;
+            }
+            unmute(row);
+            return true;
+        });
+        muted.onActivate(index -> {
+            if (index >= 0 && index < mutedRows.size()) {
+                unmute(mutedRows.get(index));
+            }
+        });
+        // trimmed for the narrower row a scrolling list gives, so a name never runs under the unmute icon
+        mutedTextWidth = w - 2 - (AATheme.SCROLLBAR_W + 2) - 16 - UNMUTE_HIT_W;
+        mutedList = muted;
+        out.add(muted);
+
         Component unmute = tr("drawer.unmute_all");
-        AAButton button = AAButton.secondary(x, d.bottom() - AATheme.PAD - AATheme.CTRL_H, w, unmute, AAIcon.SPEAKER,
+        AAButton button = AAButton.secondary(x, buttonY, w, unmute, AAIcon.SPEAKER,
                 this::unmuteAll).tooltip(tip("drawer.unmute_all"));
         unmuteButton = button;
         out.add(button);
-        mutedCreators = -1;
+        mutedCreatorsSeen = null;
+        mutedZonesSeen = null;
+        refreshMuted(f);
     }
 
     /** Takes a fresh snapshot of what the mixer is playing. Runs every 10 ticks, never per frame. */
@@ -1959,21 +2049,76 @@ public final class AcousticStudioScreen extends AAScreen {
         if (playingList != null) {
             playingList.setItems(playingRows);
         }
-        int creators = 0, zones = 0;
+        refreshMuted(f);
+    }
+
+    /**
+     * Rebuilds the Muted list when the blocklist changed, or when zones arrived that may put a name to an entry.
+     * Called with the Now Playing refresh (every 10 ticks) and straight after a mute or unmute.
+     */
+    private void refreshMuted(Font f) {
+        List<? extends String> creators = List.of(), zones = List.of();
         try {
-            creators = AAConfig.CLIENT.mutedCreators.get().size();
-            zones = AAConfig.CLIENT.mutedZones.get().size();
+            creators = AAConfig.CLIENT.mutedCreators.get();
+            zones = AAConfig.CLIENT.mutedZones.get();
         } catch (IllegalStateException e) {
             // Client config not loaded yet: nothing is muted.
         }
-        if (creators != mutedCreators || zones != mutedZones) {
-            mutedCreators = creators;
-            mutedZones = zones;
-            drawerFooter = creators + zones == 0 ? str("drawer.nothing_muted")
-                    : AATheme.fit(f, str("drawer.muted", creators, zones), layout.drawer.w - AATheme.PAD * 2 - 2);
-            if (unmuteButton != null) {
-                unmuteButton.active = creators + zones > 0;
+        long revision = ClientZoneCache.get().revision();
+        if (creators == mutedCreatorsSeen && zones == mutedZonesSeen && revision == mutedRevisionSeen) {
+            return;
+        }
+        mutedCreatorsSeen = creators;
+        mutedZonesSeen = zones;
+        mutedRevisionSeen = revision;
+        MutedEntries.collect(creators, zones, mutedNames, mutedScratch);
+        mutedRows.clear();
+        int creatorCount = 0;
+        for (int i = 0; i < mutedScratch.size(); i++) {
+            MutedEntries.Entry entry = mutedScratch.get(i);
+            String name = entry.name() != null ? entry.name()
+                    : str(entry.creator() ? "drawer.muted.player" : "drawer.muted.zone", entry.shortId());
+            mutedRows.add(new MutedRow(entry, name, AATheme.fit(f, name, mutedTextWidth)));
+            if (entry.creator()) {
+                creatorCount++;
             }
+        }
+        mutedScratch.clear();
+        if (mutedList != null) {
+            mutedList.setItems(mutedRows);
+        }
+        int total = mutedRows.size();
+        drawerFooter = total == 0 ? str("drawer.nothing_muted")
+                : AATheme.fit(f, str("drawer.muted", creatorCount, total - creatorCount),
+                        layout.drawer.w - AATheme.PAD * 2 - 2);
+        if (unmuteButton != null) {
+            unmuteButton.active = total > 0;
+        }
+    }
+
+    /** Takes one creator or zone/trigger off the blocklist; the mixer saves it and lets its zones resume. */
+    private void unmute(MutedRow row) {
+        if (row.entry.creator()) {
+            AcousticMixer.get().unmuteCreator(row.entry.id());
+        } else {
+            AcousticMixer.get().unmuteZone(row.entry.id());
+        }
+        AAToast.info(tr("toast.unmuted_one"), Component.literal(row.name));
+        refreshNowPlaying();
+    }
+
+    private void renderMutedRow(GuiGraphics g, Font f, MutedRow row, int index, int x, int y, int w, int h,
+                                boolean hovered, boolean selected, int mouseX, int mouseY) {
+        boolean overUnmute = hovered && mouseX >= x + w - UNMUTE_HIT_W;
+        (row.entry.creator() ? AAIcon.PERSON : AAIcon.MUTE).draw(g, x + 4, y + 4, AATheme.TEXT_MUTED);
+        AATheme.text(g, f, row.shownName, x + 16, y + AATheme.TEXT_DY, hovered || selected ? AATheme.TEXT
+                : AATheme.TEXT_DIM);
+        if (overUnmute) {
+            AATheme.rect(g, x + w - UNMUTE_HIT_W, y + 1, x + w - 1, y + h - 1, AATheme.ACCENT_DIM);
+        }
+        AAIcon.SPEAKER.draw(g, x + w - 11, y + 4, overUnmute ? AATheme.ACCENT_HOVER : AATheme.TEXT_MUTED);
+        if (overUnmute) {
+            (row.entry.creator() ? unmuteCreatorTip : unmuteZoneTip).showNow();
         }
     }
 
@@ -2229,8 +2374,7 @@ public final class AcousticStudioScreen extends AAScreen {
         AATheme.panelHeader(g, d.x, d.y, d.w, AATheme.TAB_H + 1);
         AAIcon.SPEAKER.draw(g, d.x + 6, d.y + 5, AATheme.TEXT_MUTED);
         AATheme.text(g, f, nowPlayingTitle, d.x + 18, d.y + 5, AATheme.TEXT);
-        AATheme.text(g, f, drawerFooter, d.x + AATheme.PAD + 1, d.bottom() - AATheme.PAD - AATheme.CTRL_H - 11,
-                AATheme.TEXT_MUTED);
+        AATheme.text(g, f, drawerFooter, d.x + AATheme.PAD + 1, mutedHeaderY, AATheme.TEXT_MUTED);
     }
 
     // ---- closing ------------------------------------------------------------------------------------------------

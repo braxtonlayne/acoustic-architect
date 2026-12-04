@@ -741,6 +741,33 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         }
     }
 
+    /** Hear this creator again (saved to the client config); their zones resume on the next presence check. */
+    public void unmuteCreator(UUID creator) {
+        mutes.unmuteCreator(creator);
+        remove(AAConfig.CLIENT.mutedCreators, creator);
+        forcePresence = true;
+    }
+
+    /** Hear this zone or binding again (saved to the client config). */
+    public void unmuteZone(UUID zoneId) {
+        mutes.unmuteZone(zoneId);
+        remove(AAConfig.CLIENT.mutedZones, zoneId);
+        forcePresence = true;
+    }
+
+    private static void remove(ForgeConfigSpec.ConfigValue<List<? extends String>> value, UUID id) {
+        try {
+            List<? extends String> current = value.get();
+            List<String> list = Mutes.without(current, id);
+            if (list.size() != current.size()) {
+                value.set(list);
+                value.save();
+            }
+        } catch (IllegalStateException e) {
+            AcousticArchitect.LOG.warn("Could not save the mute list to the client config: {}", e.toString());
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------- previews
 
     /**

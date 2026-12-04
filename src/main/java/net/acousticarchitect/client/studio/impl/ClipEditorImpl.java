@@ -114,6 +114,9 @@ final class ClipEditorImpl implements ClipEditor {
 
     @Nullable
     private AcousticSoundInstance inst;
+    /** Reads the playing preview's position from its OpenAL source; one per {@link #inst}. */
+    @Nullable
+    private PlayheadProbe probe;
     private boolean playing;
     private long parked;
     private long stageStart;
@@ -544,6 +547,7 @@ final class ClipEditorImpl implements ClipEditor {
             return false;
         }
         inst = started;
+        probe = new PlayheadProbe(started);
         playing = true;
         stageStart = from;
         stageEnd = end;
@@ -566,15 +570,29 @@ final class ClipEditorImpl implements ClipEditor {
         if (i != null) {
             parked = currentPosition();
             inst = null;
+            probe = null;
             i.stopNow();
         }
         playing = false;
     }
 
+    /**
+     * The file frame being heard right now. Runs every rendered frame and does not allocate: the position comes from
+     * the preview's OpenAL source (see {@link PlayheadProbe}); only if that cannot be read does it fall back to
+     * estimating from the bytes the engine has pulled.
+     */
     private long currentPosition() {
         AcousticSoundInstance i = inst;
         PcmAudioStream stream = i == null ? null : i.pcmStream();
-        long played = stream == null ? 0L : PlayMap.playedFrames(stream.bytesStreamed(), channels);
+        long played = 0L;
+        if (stream != null) {
+            PlayheadProbe p = probe;
+            int streamChannels = stream.getFormat().getChannels();
+            played = p == null ? HeardClock.UNKNOWN : p.heardFrames(System.nanoTime(), stream, 2 * streamChannels);
+            if (played == HeardClock.UNKNOWN) {
+                played = PlayMap.playedFrames(stream.bytesStreamed(), streamChannels);
+            }
+        }
         return PlayMap.position(stageStart, stageEnd, stageLoop, stageLooping, played);
     }
 
@@ -587,6 +605,7 @@ final class ClipEditorImpl implements ClipEditor {
         if (i.isStopped() || i.hasFailed() || !Minecraft.getInstance().getSoundManager().isActive(i)) {
             parked = i.hasFailed() ? stageStart : (stageLooping ? currentPosition() : stageEnd);
             inst = null;
+            probe = null;
             playing = false;
         }
     }
