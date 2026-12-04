@@ -1,0 +1,98 @@
+package net.acousticarchitect.client.screen;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import net.acousticarchitect.client.studio.AudioImporter;
+import net.acousticarchitect.core.binding.BindingTrigger;
+import net.acousticarchitect.core.cue.AnalogMapping;
+import net.acousticarchitect.core.cue.PlaybackMode;
+import net.acousticarchitect.core.cue.TimeOfDay;
+import net.acousticarchitect.core.cue.Weather;
+import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.ShapeType;
+import net.acousticarchitect.core.zone.SpatialMode;
+import net.acousticarchitect.core.zone.ZoneTrigger;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+/** The Studio builds some translation keys at run time; these make sure each one has English text. */
+class StudioLangTest {
+    private static JsonObject lang;
+
+    @BeforeAll
+    static void readLang() throws IOException {
+        InputStream in = StudioLangTest.class.getResourceAsStream("/assets/acoustic_architect/lang/en_us.json");
+        assertNotNull(in, "en_us.json is on the classpath");
+        try (Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+            lang = JsonParser.parseReader(reader).getAsJsonObject();
+        }
+    }
+
+    private static void assertTranslated(String key) {
+        assertTrue(lang.has(key), "missing translation: " + key);
+        assertFalse(lang.get(key).getAsString().isBlank(), "empty translation: " + key);
+    }
+
+    @Test
+    void enumKeysAreSnakeCase() {
+        assertEquals("screen.acoustic_architect.enum.playback_mode.one_shot",
+                StudioKeys.enumKey(PlaybackMode.ONE_SHOT));
+        assertEquals("screen.acoustic_architect.enum.channel.music", StudioKeys.enumKey(Channel.MUSIC));
+        assertEquals("screen.acoustic_architect.enum.entity_scope.every_of_type",
+                StudioKeys.enumKey(InspectorState.EntityScope.EVERY_OF_TYPE));
+        assertEquals("screen.acoustic_architect.enum.stage.done", StudioKeys.enumKey(AudioImporter.Stage.DONE));
+    }
+
+    @Test
+    void everyEnumShownInTheStudioHasAName() {
+        List<Enum<?>> shown = new ArrayList<>();
+        shown.addAll(List.of(Channel.values()));
+        shown.addAll(List.of(ShapeType.values()));
+        shown.addAll(List.of(SpatialMode.values()));
+        shown.addAll(List.of(PlaybackMode.values()));
+        shown.addAll(List.of(TimeOfDay.values()));
+        shown.addAll(List.of(Weather.values()));
+        shown.addAll(List.of(AnalogMapping.values()));
+        shown.addAll(List.of(ZoneTrigger.values()));
+        shown.addAll(List.of(BindingTrigger.values()));
+        shown.addAll(List.of(InspectorState.EntityScope.values()));
+        shown.addAll(List.of(AudioImporter.Stage.values()));
+        for (Enum<?> value : shown) {
+            assertTranslated(StudioKeys.enumKey(value));
+        }
+    }
+
+    @Test
+    void everyTriggerHasATooltip() {
+        for (ZoneTrigger trigger : ZoneTrigger.values()) {
+            assertTranslated(StudioKeys.TOOLTIP + "trigger." + trigger.name().toLowerCase(Locale.ROOT));
+        }
+        for (BindingTrigger trigger : BindingTrigger.values()) {
+            assertTranslated(StudioKeys.TOOLTIP + "trigger." + trigger.name().toLowerCase(Locale.ROOT));
+        }
+    }
+
+    @Test
+    void keysAreSortedAndInTheStudiosNamespaces() {
+        String previous = "";
+        for (String key : lang.keySet()) {
+            assertTrue(previous.compareTo(key) < 0, key + " is out of order");
+            previous = key;
+            assertTrue(key.startsWith(StudioKeys.SCREEN) || key.startsWith(StudioKeys.TOOLTIP)
+                    || key.startsWith("key.acoustic_architect."), "unexpected key " + key);
+        }
+    }
+}

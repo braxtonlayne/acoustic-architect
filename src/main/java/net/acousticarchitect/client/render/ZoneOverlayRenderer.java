@@ -112,8 +112,9 @@ public final class ZoneOverlayRenderer {
 
         PoseStack pose = event.getPoseStack();
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+        // Neither render type has a buffer of its own in the game's buffer source, so asking for one ends the other's
+        // batch: all faces are written and drawn before the line buffer is fetched.
         VertexConsumer faceBuffer = buffers.getBuffer(OverlayRenderTypes.FACES);
-        VertexConsumer lineBuffer = buffers.getBuffer(RenderType.lines());
 
         cache.zones().collectNear(camX, camY, camZ, ZONE_RANGE, NEAR);
         Frustum frustum = event.getFrustum();
@@ -137,12 +138,24 @@ public final class ZoneOverlayRenderer {
             if (selected) {
                 selectedZone = zone;
                 selectedMesh = mesh;
-            } else {
-                emitLines(lineBuffer, view, fx, fy, fz, mesh.lines(), OverlayStyle.lineArgb(rgb));
             }
         }
+        float time = level.getGameTime() + partial;
+        drawPreview(view, faceBuffer, true, camX, camY, camZ, time);
+        buffers.endBatch(OverlayRenderTypes.FACES);
 
-        drawPreview(view, faceBuffer, lineBuffer, camX, camY, camZ, level.getGameTime() + partial);
+        VertexConsumer lineBuffer = buffers.getBuffer(RenderType.lines());
+        for (int i = 0; i < NEAR.size(); i++) {
+            AcousticZone zone = NEAR.get(i);
+            ZoneMesh mesh = MESHES.meshFor(zone);
+            if (mesh == selectedMesh || !frustum.isVisible(mesh.bounds())) {
+                continue;
+            }
+            emitLines(lineBuffer, view, (float) (mesh.originX() - camX), (float) (mesh.originY() - camY),
+                    (float) (mesh.originZ() - camZ), mesh.lines(),
+                    OverlayStyle.lineArgb(OverlayStyle.colourFor(zone, false)));
+        }
+        drawPreview(view, lineBuffer, false, camX, camY, camZ, time);
         buffers.endBatch(RenderType.lines());
 
         if (selectedMesh != null) {
@@ -170,7 +183,8 @@ public final class ZoneOverlayRenderer {
         buffers.endBatch();
     }
 
-    private static void drawPreview(Matrix4f view, VertexConsumer faceBuffer, VertexConsumer lineBuffer,
+    /** Writes the Baton selection's pulsing box into {@code buffer}: its faces, or else its edges. */
+    private static void drawPreview(Matrix4f view, VertexConsumer buffer, boolean faces,
                                     double camX, double camY, double camZ, float time) {
         BlockPos a = ClientSelection.posA();
         BlockPos b = ClientSelection.posB();
@@ -186,19 +200,21 @@ public final class ZoneOverlayRenderer {
         int y1 = Math.max(p.getY(), q.getY()) + 1;
         int z1 = Math.max(p.getZ(), q.getZ()) + 1;
 
-        PREVIEW_LINES.clear();
-        PREVIEW_FACES.clear();
-        OverlayGeometry.boxEdges(PREVIEW_LINES, 0F, 0F, 0F, x1 - x0, y1 - y0, z1 - z0);
-        OverlayGeometry.boxFaces(PREVIEW_FACES, 0F, 0F, 0F, x1 - x0, y1 - y0, z1 - z0);
-
         float pulse = 0.5F + 0.5F * Mth.sin(time * 0.2F);
-        int lineAlpha = Mth.clamp((int) ((0.55F + 0.35F * pulse) * 255F), 0, 255);
-        int faceAlpha = Mth.clamp((int) ((0.10F + 0.10F * pulse) * 255F), 0, 255);
         float fx = (float) (x0 - camX);
         float fy = (float) (y0 - camY);
         float fz = (float) (z0 - camZ);
-        emitLines(lineBuffer, view, fx, fy, fz, PREVIEW_LINES, (lineAlpha << 24) | PREVIEW_GREEN);
-        emitFaces(faceBuffer, view, fx, fy, fz, PREVIEW_FACES, (faceAlpha << 24) | PREVIEW_GREEN);
+        if (faces) {
+            int faceAlpha = Mth.clamp((int) ((0.10F + 0.10F * pulse) * 255F), 0, 255);
+            PREVIEW_FACES.clear();
+            OverlayGeometry.boxFaces(PREVIEW_FACES, 0F, 0F, 0F, x1 - x0, y1 - y0, z1 - z0);
+            emitFaces(buffer, view, fx, fy, fz, PREVIEW_FACES, (faceAlpha << 24) | PREVIEW_GREEN);
+        } else {
+            int lineAlpha = Mth.clamp((int) ((0.55F + 0.35F * pulse) * 255F), 0, 255);
+            PREVIEW_LINES.clear();
+            OverlayGeometry.boxEdges(PREVIEW_LINES, 0F, 0F, 0F, x1 - x0, y1 - y0, z1 - z0);
+            emitLines(buffer, view, fx, fy, fz, PREVIEW_LINES, (lineAlpha << 24) | PREVIEW_GREEN);
+        }
     }
 
     private static void emitLines(VertexConsumer vc, Matrix4f view, float fx, float fy, float fz,

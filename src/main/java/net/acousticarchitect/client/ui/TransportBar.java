@@ -29,17 +29,21 @@ public final class TransportBar {
     public final AAButton bake;
 
     public TransportBar(Actions actions) {
-        play = AAButton.secondary(0, 0, 0, Component.literal("Play Selection"), AAIcon.PLAY, actions.playSelection())
-                .iconTint(AATheme.START).tooltip(Component.literal("Play from Start to End"));
-        testLoop = AAButton.secondary(0, 0, 0, Component.literal("Test Loop"), AAIcon.LOOP, actions.testLoop())
+        play = AAButton.secondary(0, 0, 0, tr("play"), AAIcon.PLAY, actions.playSelection())
+                .iconTint(AATheme.START).tooltip(tr("play.tip"));
+        testLoop = AAButton.secondary(0, 0, 0, tr("test_loop"), AAIcon.LOOP, actions.testLoop())
                 .iconTint(AATheme.LOOP)
-                .tooltip(Component.literal("Play from 2 seconds before End, through the jump back to Loop"));
-        stop = AAButton.secondary(0, 0, 0, Component.literal("Stop"), AAIcon.STOP, actions.stop())
-                .tooltip(Component.literal("Stop playback"));
-        normalize = AAButton.secondary(0, 0, 0, Component.literal("Normalize"), AAIcon.NORMALIZE,
-                actions.normalize()).tooltip(Component.literal("Set the gain so the selection peaks at -1 dBFS"));
-        bake = AAButton.primary(0, 0, 0, Component.literal("Bake Slice"), AAIcon.BAKE, actions.bakeSlice())
-                .tooltip(Component.literal("Save only the selection as its own file, with 5 ms fades at the cuts"));
+                .tooltip(tr("test_loop.tip"));
+        stop = AAButton.secondary(0, 0, 0, tr("stop"), AAIcon.STOP, actions.stop())
+                .tooltip(tr("stop.tip"));
+        normalize = AAButton.secondary(0, 0, 0, tr("normalize"), AAIcon.NORMALIZE,
+                actions.normalize()).tooltip(tr("normalize.tip"));
+        bake = AAButton.primary(0, 0, 0, tr("bake"), AAIcon.BAKE, actions.bakeSlice())
+                .tooltip(tr("bake.tip"));
+    }
+
+    private static Component tr(String key) {
+        return Component.translatable("screen.acoustic_architect.transport." + key);
     }
 
     /** Positions the buttons in a row at {@code x, y} that is {@code width} wide. */

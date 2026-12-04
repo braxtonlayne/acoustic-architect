@@ -48,7 +48,10 @@ public class AAScrollList<T> extends AbstractWidget {
     private RowClick<T> rowClick;
     @Nullable
     private String emptyText;
-    private int emptyTextWidth = -1;
+    /** {@link #emptyText} wrapped to the list's width: at most two lines, the second null when one is enough. */
+    private String emptyLine1, emptyLine2;
+    private int emptyWidth1, emptyWidth2;
+    private int emptyWrappedFor = -1;
 
     private double scroll;
     private double scrollTarget;
@@ -98,7 +101,7 @@ public class AAScrollList<T> extends AbstractWidget {
     /** Text shown centred when the list has no rows ("No sounds match"). */
     public AAScrollList<T> emptyText(@Nullable String text) {
         emptyText = text;
-        emptyTextWidth = -1;
+        emptyWrappedFor = -1;
         return this;
     }
 
@@ -159,6 +162,30 @@ public class AAScrollList<T> extends AbstractWidget {
         return scrollable() && mouseX >= getX() + width - 1 - AATheme.SCROLLBAR_W - 2;
     }
 
+    /** Breaks the empty-list text at a space into two lines when it is wider than the list. Runs on a resize. */
+    private void wrapEmptyText(Font font, int maxWidth) {
+        String text = emptyText;
+        emptyLine1 = text;
+        emptyLine2 = null;
+        if (font.width(text) > maxWidth) {
+            int cut = -1;
+            for (int i = text.indexOf(' '); i >= 0; i = text.indexOf(' ', i + 1)) {
+                if (font.width(text.substring(0, i)) > maxWidth) {
+                    break;
+                }
+                cut = i;
+            }
+            if (cut > 0) {
+                emptyLine1 = text.substring(0, cut);
+                emptyLine2 = AATheme.fit(font, text.substring(cut + 1), maxWidth);
+            } else {
+                emptyLine1 = AATheme.fit(font, text, maxWidth);
+            }
+        }
+        emptyWidth1 = font.width(emptyLine1);
+        emptyWidth2 = emptyLine2 == null ? 0 : font.width(emptyLine2);
+    }
+
     // ---- render -----------------------------------------------------------------------------------------------
 
     @Override
@@ -175,11 +202,16 @@ public class AAScrollList<T> extends AbstractWidget {
         int count = items.size();
         if (count == 0) {
             if (emptyText != null) {
-                if (emptyTextWidth < 0) {
-                    emptyTextWidth = font.width(emptyText);
+                if (emptyWrappedFor != w) {
+                    wrapEmptyText(font, w - 8);
+                    emptyWrappedFor = w;
                 }
-                AATheme.text(g, font, emptyText, x + (w - emptyTextWidth) / 2, y + Math.min(h / 2 - 4, 20),
-                        AATheme.TEXT_MUTED);
+                int ty = y + Math.min(h / 2 - 4, 20);
+                AATheme.text(g, font, emptyLine1, x + (w - emptyWidth1) / 2, ty, AATheme.TEXT_MUTED);
+                if (emptyLine2 != null) {
+                    AATheme.text(g, font, emptyLine2, x + (w - emptyWidth2) / 2, ty + font.lineHeight + 1,
+                            AATheme.TEXT_MUTED);
+                }
             }
             return;
         }
