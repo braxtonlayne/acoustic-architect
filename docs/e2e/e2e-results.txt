@@ -1,93 +1,93 @@
-Acoustic Architect end-to-end run, 2026-12-04T08:51:56.990265500
+Acoustic Architect end-to-end run, 2026-12-04T08:55:43.869821
 ---- 1  world loads, network channel, ServerSettings
      ServerSettings: ServerSettings[allowCustomUploads=false, canUpload=false, maxSingleFileBytes=8388608, quotaBytes=52428800, usedBytes=0, maxZoneVolume=65536, opBypass=true]
      Studio audio provider: net.acousticarchitect.client.studio.impl.AudioImporterImpl
-     home BlockPos{x=4, y=-60, z=1}, door BlockPos{x=7, y=-60, z=3}, stone BlockPos{x=0, y=-60, z=4}, lever BlockPos{x=1, y=-60, z=4}
-PASS  1  world loads, network channel, ServerSettings  (171 ms)
+     home BlockPos{x=-10, y=-60, z=5}, door BlockPos{x=-7, y=-60, z=7}, stone BlockPos{x=-14, y=-60, z=8}, lever BlockPos{x=-13, y=-60, z=8}
+PASS  1  world loads, network channel, ServerSettings  (161 ms)
 ---- 2  Baton selection + overlay (selection)
-     selection A=BlockPos{x=24, y=-61, z=-5} B=BlockPos{x=38, y=-54, z=7}
+     selection A=BlockPos{x=10, y=-61, z=-1} B=BlockPos{x=24, y=-54, z=11}
      screenshot overlay_selection.png
-PASS  2  Baton selection + overlay (selection)  (839 ms)
+PASS  2  Baton selection + overlay (selection)  (834 ms)
 ---- 3  zone create via UpsertZone, sync, overlay (zone)
-     EditResult after 42 ms, in server data after 7 ms, in client cache after 7 ms
+     EditResult after 30 ms, in server data after 7 ms, in client cache after 1 ms
      screenshot overlay_zone.png
-PASS  3  zone create via UpsertZone, sync, overlay (zone)  (871 ms)
+PASS  3  zone create via UpsertZone, sync, overlay (zone)  (839 ms)
 ---- 3b zone create through the Studio screen's Create button
-     Studio Create button: zone appeared on the server after 7 ms
-PASS  3b zone create through the Studio screen's Create button  (1704 ms)
+     Studio Create button: zone appeared on the server after 4 ms
+PASS  3b zone create through the Studio screen's Create button  (1706 ms)
 ---- 4  zone presence: enter, duck vanilla music, leave
-     vanilla music started after 7 ms
-     teleport arrived after 27 ms; zone in nowPlaying 91 ms after arrival
-     vanilla music stopped 1971 ms after the zone began (duck ramp is 40 ticks = 2000 ms)
+     vanilla music started after 6 ms
+     teleport arrived after 33 ms; zone in nowPlaying 30 ms after arrival
+     vanilla music stopped 1986 ms after the zone began (duck ramp is 40 ticks = 2000 ms)
      duck state: gain=0.0 blocksNewMusic=true
      after startPlaying inside the zone, vanilla music playing: false
      zone music still playing after 6 s (clip range is 4 s, loop wrapped)
-     left the zone: gone from nowPlaying 561 ms after arrival (teleport took 595 ms total; fadeOut is 500 ms)
-     vanilla music unblocked 57 ms after leaving
-PASS  4  zone presence: enter, duck vanilla music, leave  (13788 ms)
+     left the zone: gone from nowPlaying 563 ms after arrival (teleport took 597 ms total; fadeOut is 500 ms)
+     vanilla music unblocked 40 ms after leaving
+PASS  4  zone presence: enter, duck vanilla music, leave  (13733 ms)
 ---- 5  door binding: cue + vanilla sound muted
      PlayBindingCue received and playing within 28 ms of setOpen
      vanilla sounds cancelled by the mute mixin after open: 1
      cancellations after open+close: 2; cues received: 1
-PASS  5  door binding: cue + vanilla sound muted  (914 ms)
+PASS  5  door binding: cue + vanilla sound muted  (951 ms)
 ---- 6  redstone binding: rising/falling + cooldown
      REDSTONE_RISING after the lever went on: cue after 10 ms
      falling edge inside the 40-tick cooldown was suppressed, as designed
      second REDSTONE_RISING after the cooldown: cue after 11 ms
-     REDSTONE_FALLING after the cooldown: cue after 10 ms
+     REDSTONE_FALLING after the cooldown: cue after 11 ms
      rising=2 falling=1
-PASS  6  redstone binding: rising/falling + cooldown  (6311 ms)
+PASS  6  redstone binding: rising/falling + cooldown  (6309 ms)
 ---- 7  custom upload, library, editor, normalize, bake
-     import DONE in 96 ms: Custom[sha256=7c16f66cc430ce76ed8cf97c5ce4b761513b0bf5bf8d311db26cb82201fcbde3, displayName=long_mono_8s, format=OGG, sampleRate=22050, channels=1, totalSamples=176400]
+     import DONE in 89 ms: Custom[sha256=7c16f66cc430ce76ed8cf97c5ce4b761513b0bf5bf8d311db26cb82201fcbde3, displayName=long_mono_8s, format=OGG, sampleRate=22050, channels=1, totalSamples=176400]
      server stored 7c16f66cc430ce76ed8cf97c5ce4b761513b0bf5bf8d311db26cb82201fcbde3.ogg (11911 bytes), library lists it
-     editor READY after 23 ms, 176400 frames @22050 Hz, peaks after 25 ms, max |peak| 0.43052077
+     editor READY after 91 ms, 176400 frames @22050 Hz, peaks after 25 ms, max |peak| 0.43052077
      normalize(): gain 6.320118 dB
      bake: Custom[sha256=de9ee67db624be0e10f0538138c9baea3b86e4f8b200aae46bdf15291f45690d, displayName=long_mono_8s (trim), format=OGG, sampleRate=22050, channels=1, totalSamples=67072] range ClipRange[startSample=21572, endSample=65672, loopStartSample=21572, normalizeGainDb=6.320118, edgeFadeMs=5]
      baked file de9ee67db624be0e10f0538138c9baea3b86e4f8b200aae46bdf15291f45690d.ogg: 6600 bytes vs original 11911
-PASS  7  custom upload, library, editor, normalize, bake  (2353 ms)
+PASS  7  custom upload, library, editor, normalize, bake  (2481 ms)
 ---- 8  Studio screen: zone, block binding, library
      screenshot studio_zone.png
      screenshot studio_binding.png
      screenshot studio_library.png
-PASS  8  Studio screen: zone, block binding, library  (5013 ms)
+PASS  8  Studio screen: zone, block binding, library  (5019 ms)
 ---- 9  /acoustic list and quota
      list> commands.acoustic_architect.list.header(2, 2, 64, )
-     list> commands.acoustic_architect.list.zone(New Zone, commands.acoustic_architect.shape.box(), Dev, music_disc.cat, c9f0a31f, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
-     list> commands.acoustic_architect.list.zone(E2E Music, commands.acoustic_architect.shape.box(), Dev, music.creative, 58c6de6a, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
-     list> commands.acoustic_architect.list.binding(E2E Door, commands.acoustic_architect.target.block(7, -60, 3, ), Dev, block.note_block.bell, d6fd9e9c, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
-     list> commands.acoustic_architect.list.binding(E2E Redstone, commands.acoustic_architect.target.block(0, -60, 4, ), Dev, block.note_block.hat, 6cdfff02, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
+     list> commands.acoustic_architect.list.zone(New Zone, commands.acoustic_architect.shape.box(), Dev, music_disc.cat, ac5496bc, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
+     list> commands.acoustic_architect.list.zone(E2E Music, commands.acoustic_architect.shape.box(), Dev, music.creative, 9e43d86b, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
+     list> commands.acoustic_architect.list.binding(E2E Door, commands.acoustic_architect.target.block(-7, -60, 7, ), Dev, block.note_block.bell, ae112137, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
+     list> commands.acoustic_architect.list.binding(E2E Redstone, commands.acoustic_architect.target.block(-14, -60, 8, ), Dev, block.note_block.hat, 1ae379b0, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
      quota> commands.acoustic_architect.quota.line(Dev, 0.0 MiB, 50.0 MiB, 2, )
-PASS  9  /acoustic list and quota  (34 ms)
+PASS  9  /acoustic list and quota  (26 ms)
 ---- 10 persistence: save, quit to title, reload
      saved; quitting to title
-     on the title screen after 50 ms; clearing client mirror state is checked next
-     world reloaded after 2719 ms
+     on the title screen after 53 ms; clearing client mirror state is checked next
+     world reloaded after 2623 ms
      server: zone + 2 bindings back
-     client: zone back after 3 ms, both bindings back
-     zone plays again 99 ms after re-entering
-PASS  10 persistence: save, quit to title, reload  (4770 ms)
+     client: zone back after 7 ms, both bindings back
+     zone plays again 32 ms after re-entering
+PASS  10 persistence: save, quit to title, reload  (4590 ms)
 ---- 11 mandate verify: 200 zones + 200 bindings
      before load: client cache has 2 zones, 2 bindings
-     AcousticMixer.tick baseline: 0.39 us/call, 0.0 bytes/call over 4000 calls
+     AcousticMixer.tick baseline: 0.43 us/call, 0.0 bytes/call over 4000 calls
      after load: client cache has 202 zones, 202 bindings; server 202 zones, 202 bindings
-     AcousticMixer.tick with 200 zones + 200 bindings: 1.38 us/call, 0.1 bytes/call over 4000 calls
-     RESULT mixer tick: 0.39 us/tick baseline, 1.38 us/tick with load (budget at 20 TPS = 50000 us)
-     RESULT server MSPT during a 2304-block-update burst per tick (100 ticks): 5.037 ms baseline, 5.219 ms with 200 bindings (delta +0.182 ms)
+     AcousticMixer.tick with 200 zones + 200 bindings: 1.00 us/call, 0.0 bytes/call over 4000 calls
+     RESULT mixer tick: 0.43 us/tick baseline, 1.00 us/tick with load (budget at 20 TPS = 50000 us)
+     RESULT server MSPT during a 2304-block-update burst per tick (100 ticks): 5.289 ms baseline, 4.051 ms with 200 bindings (delta -1.238 ms)
      RESULT NeighborNotify miss path: 8 ns/event baseline, 4 ns/event with load; handler allocation 0.0 / 0.0 bytes/event
-     RESULT NeighborNotify hit path (chunk with the lever binding): 497 ns/event, 288.0 bytes/event
-     RESULT client thread allocation, idle in the zone with the load: 123.13 MB over 10.0 s = 12.31 MB/s (200 ticks, 630 KB/tick incl. rendering)
-PASS  11 mandate verify: 200 zones + 200 bindings  (25236 ms)
+     RESULT NeighborNotify hit path (chunk with the lever binding): 417 ns/event, 0.0 bytes/event
+     RESULT client thread allocation, idle in the zone with the load: 158.68 MB over 10.0 s = 15.86 MB/s (200 ticks, 812 KB/tick incl. rendering)
+PASS  11 mandate verify: 200 zones + 200 bindings  (25210 ms)
 
 ==== SUMMARY: 12 passed, 0 failed ====
-PASS  1  world loads, network channel, ServerSettings  (171 ms)
-PASS  2  Baton selection + overlay (selection)  (839 ms)
-PASS  3  zone create via UpsertZone, sync, overlay (zone)  (871 ms)
-PASS  3b zone create through the Studio screen's Create button  (1704 ms)
-PASS  4  zone presence: enter, duck vanilla music, leave  (13788 ms)
-PASS  5  door binding: cue + vanilla sound muted  (914 ms)
-PASS  6  redstone binding: rising/falling + cooldown  (6311 ms)
-PASS  7  custom upload, library, editor, normalize, bake  (2353 ms)
-PASS  8  Studio screen: zone, block binding, library  (5013 ms)
-PASS  9  /acoustic list and quota  (34 ms)
-PASS  10 persistence: save, quit to title, reload  (4770 ms)
-PASS  11 mandate verify: 200 zones + 200 bindings  (25236 ms)
+PASS  1  world loads, network channel, ServerSettings  (161 ms)
+PASS  2  Baton selection + overlay (selection)  (834 ms)
+PASS  3  zone create via UpsertZone, sync, overlay (zone)  (839 ms)
+PASS  3b zone create through the Studio screen's Create button  (1706 ms)
+PASS  4  zone presence: enter, duck vanilla music, leave  (13733 ms)
+PASS  5  door binding: cue + vanilla sound muted  (951 ms)
+PASS  6  redstone binding: rising/falling + cooldown  (6309 ms)
+PASS  7  custom upload, library, editor, normalize, bake  (2481 ms)
+PASS  8  Studio screen: zone, block binding, library  (5019 ms)
+PASS  9  /acoustic list and quota  (26 ms)
+PASS  10 persistence: save, quit to title, reload  (4590 ms)
+PASS  11 mandate verify: 200 zones + 200 bindings  (25210 ms)

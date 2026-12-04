@@ -59,6 +59,25 @@ class LangCoverageTest {
     }
 
     @Test
+    void everyRegisteredItemHasADisplayName() throws IOException {
+        JsonObject lang = loadLang();
+        Pattern register = Pattern.compile("ITEMS\\.register\\(\"([a-z0-9_]+)\"");
+        Matcher m = register.matcher(Files.readString(SOURCES.resolve("net/acousticarchitect/item/AAItems.java"),
+                StandardCharsets.UTF_8));
+        List<String> absent = new ArrayList<>();
+        int items = 0;
+        while (m.find()) {
+            items++;
+            String key = "item." + AcousticArchitect.MOD_ID + "." + m.group(1);
+            if (!lang.has(key)) {
+                absent.add(key);
+            }
+        }
+        assertTrue(items >= 2, "expected the baton and the reel to be registered in AAItems");
+        assertEquals(List.of(), absent, "Item display names missing");
+    }
+
+    @Test
     void everyReelTriggerHasAKey() throws IOException {
         JsonObject lang = loadLang();
         List<String> absent = new ArrayList<>();

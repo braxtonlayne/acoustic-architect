@@ -19,6 +19,8 @@ public final class LevelTriggerState implements BlockTriggerDetector.PowerProbe,
     final AcousticSavedData data;
     final BlockTriggerDetector detector;
     private final BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
+    private final BlockPos.MutableBlockPos neighbor = new BlockPos.MutableBlockPos();
+    private final BlockPos.MutableBlockPos around = new BlockPos.MutableBlockPos();
 
     LevelTriggerState(ServerLevel level, AcousticSavedData data, CooldownTracker cooldowns) {
         this.level = level;
@@ -51,7 +53,7 @@ public final class LevelTriggerState implements BlockTriggerDetector.PowerProbe,
         if (level.isOutsideBuildHeight(y) || !columnsLoaded(x - 1, z - 1, x + 1, z + 1)) {
             return 0;
         }
-        int power = level.getBestNeighborSignal(mutable);
+        int power = bestNeighborSignal(mutable);
         BlockState state = level.getBlockState(mutable);
         if (state.isSignalSource()) {
             for (Direction d : DIRECTIONS) {
@@ -59,6 +61,40 @@ public final class LevelTriggerState implements BlockTriggerDetector.PowerProbe,
             }
         }
         return Math.min(15, power);
+    }
+
+    /**
+     * Same result as {@code Level#getBestNeighborSignal}, without the {@code BlockPos} that vanilla allocates per side
+     * (and per side again for conductor blocks): this runs on every block update next to a redstone binding.
+     */
+    private int bestNeighborSignal(BlockPos pos) {
+        int best = 0;
+        for (Direction d : DIRECTIONS) {
+            neighbor.setWithOffset(pos, d);
+            BlockState state = level.getBlockState(neighbor);
+            int signal = state.getSignal(level, neighbor, d);
+            if (signal < 15 && state.shouldCheckWeakPower(level, neighbor, d)) {
+                signal = Math.max(signal, directSignalInto(neighbor));
+            }
+            if (signal >= 15) {
+                return 15;
+            }
+            best = Math.max(best, signal);
+        }
+        return best;
+    }
+
+    /** Same result as {@code Level#getDirectSignalTo}: the strongest direct (strong) power into a conductor block. */
+    private int directSignalInto(BlockPos pos) {
+        int best = 0;
+        for (Direction d : DIRECTIONS) {
+            around.setWithOffset(pos, d);
+            best = Math.max(best, level.getBlockState(around).getDirectSignal(level, around, d));
+            if (best >= 15) {
+                return 15;
+            }
+        }
+        return best;
     }
 
     /** Fires a block binding: sound at the block centre. */
