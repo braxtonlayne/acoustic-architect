@@ -30,9 +30,11 @@ public final class AcousticAudioModEvents {
         });
     }
 
-    /** The sound engine made a new OpenAL context (startup, F3+T, device change): drop the old reverb slot ids. */
+    /** The sound engine made a new OpenAL context (startup, F3+T, device change): drop the old EFX ids. */
     @SubscribeEvent
     public static void onSoundEngineLoad(SoundEngineLoadEvent event) {
         ReverbEffects.onSoundEngineLoaded();
+        EchoEffects.onSoundEngineLoaded();
+        OcclusionFilter.onSoundEngineLoaded();
     }
 }

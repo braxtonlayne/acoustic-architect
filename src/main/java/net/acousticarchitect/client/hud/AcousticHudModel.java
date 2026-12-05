@@ -4,11 +4,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import javax.annotation.Nullable;
+import net.acousticarchitect.client.audio.ZoneFxRouting;
 import net.acousticarchitect.core.binding.Directivity;
 import net.acousticarchitect.core.spatial.MotionPath;
 import net.acousticarchitect.core.zone.Channel;
 import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ShapeType;
+import net.acousticarchitect.core.zone.ToneFilter;
 
 /**
  * The acoustic debug panel's text, with no Minecraft or OpenAL in it: plain data in, lines out. The client adapter
@@ -65,6 +67,16 @@ public final class AcousticHudModel {
             return "";
         }
 
+        /** An indented line under a sound routed to a zone echo. Default: no line. */
+        default String echoLine(int delayMs, int feedbackPercent, int mixPercent) {
+            return "";
+        }
+
+        /** An indented line under a sound routed to a zone tone filter. Default: no line. */
+        default String filterLine(ToneFilter filter, int amountPercent) {
+            return "";
+        }
+
         /**
          * An indented line under a moving or Doppler sound: route speed and mode (speed 0 and a null mode when it only
          * has Doppler), the Doppler factor (0 = off) and the current pitch shift in percent. Default: no line.
@@ -102,12 +114,27 @@ public final class AcousticHudModel {
     /**
      * A sound the sound engine holds. {@code fading} sounds are on their way out and do not win the channel.
      * {@code route} is -1 when the sound is not occluded, 0 when it is heard through a wall, else the path length.
+     * {@code echoKey} and {@code toneKey} are the {@link ZoneFxRouting} keys the sound is routed to (0 for none).
      */
     public record PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
-                               boolean fading, Falloff falloff, Directivity cone, int route, MotionInfo motion) {
+                               boolean fading, Falloff falloff, Directivity cone, int route, long echoKey,
+                               int toneKey, MotionInfo motion) {
+        public PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
+                            boolean fading, Falloff falloff, Directivity cone, int route, long echoKey, int toneKey) {
+            this(sourceId, channel, cueName, clipName, volume, fading, falloff, cone, route, echoKey, toneKey,
+                    MotionInfo.NONE);
+        }
+
+        public PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
+                            boolean fading, Falloff falloff, Directivity cone, int route, MotionInfo motion) {
+            this(sourceId, channel, cueName, clipName, volume, fading, falloff, cone, route, ZoneFxRouting.NO_ECHO,
+                    ZoneFxRouting.NO_TONE, motion);
+        }
+
         public PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
                             boolean fading, Falloff falloff, Directivity cone, int route) {
-            this(sourceId, channel, cueName, clipName, volume, fading, falloff, cone, route, MotionInfo.NONE);
+            this(sourceId, channel, cueName, clipName, volume, fading, falloff, cone, route, ZoneFxRouting.NO_ECHO,
+                    ZoneFxRouting.NO_TONE, MotionInfo.NONE);
         }
 
         public PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
@@ -173,6 +200,7 @@ public final class AcousticHudModel {
                         out.add(line);
                     }
                 }
+                addZoneFx(out, text, p.echoKey(), p.toneKey());
                 MotionInfo m = p.motion();
                 if (m.shown()) {
                     String line = text.motionLine(m.speed(), m.mode(), m.doppler(), m.pitchPercent());
@@ -186,6 +214,24 @@ public final class AcousticHudModel {
             }
         }
         return out;
+    }
+
+    private static void addZoneFx(List<String> out, Text text, long echoKey, int toneKey) {
+        if (echoKey != ZoneFxRouting.NO_ECHO) {
+            String line = text.echoLine(Math.round(ZoneFxRouting.echoDelay(echoKey) * 1000f),
+                    Math.round(ZoneFxRouting.echoFeedback(echoKey) * 100f),
+                    Math.round(ZoneFxRouting.echoMix(echoKey) * 100f));
+            if (!line.isEmpty()) {
+                out.add(line);
+            }
+        }
+        if (toneKey != ZoneFxRouting.NO_TONE) {
+            String line = text.filterLine(ZoneFxRouting.tone(toneKey),
+                    Math.round(ZoneFxRouting.toneAmount(toneKey) * 100f));
+            if (!line.isEmpty()) {
+                out.add(line);
+            }
+        }
     }
 
     private static void addFalloff(List<String> out, Text text, Falloff falloff) {

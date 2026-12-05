@@ -445,6 +445,7 @@ public final class E2eScenario {
                 step("32 sound around corners: an open doorway occludes less than a shut one", this::stepSoundAroundCorners);
                 step("33 moving sound: position follows the path", this::stepMovingSound);
                 step("34 doppler: approaching source has a positive velocity toward the listener", this::stepDoppler);
+                step("35 echo and tone filter: zone sets the echo slot and source filter", this::stepEchoFilter);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
                 if (res.failed() == 0) {
                     progress.finished(); // everything passed: the next run is a full one
@@ -3868,6 +3869,116 @@ public final class E2eScenario {
                     }
                     return null;
                 }));
+            }
+        }
+
+        // ---- step 35: echo and tone filter ---------------------------------------------------------------------------
+
+        /** The first live sound of the zone, or null (client thread). */
+        private AcousticSoundInstance firstOf(UUID zoneId) {
+            List<AcousticSoundInstance> list = instancesFor(zoneId);
+            return list.isEmpty() ? null : list.get(0);
+        }
+
+        /** Waits until the sound thread put this filter on the zone's sound (gains within 0.001). */
+        private long waitFilter(UUID id, net.acousticarchitect.core.zone.ToneFilter.EfxType type, float lf, float hf)
+                throws Exception {
+            return waitClient("direct filter " + type + " lf=" + lf + " hf=" + hf, 6_000, () -> {
+                AcousticSoundInstance i = firstOf(id);
+                return i != null && i.zoneFx().appliedFilterType() == type
+                        && Math.abs(i.zoneFx().appliedGainLf() - lf) < 0.001f
+                        && Math.abs(i.zoneFx().appliedGainHf() - hf) < 0.001f;
+            });
+        }
+
+        private void stepEchoFilter() throws Exception {
+            BlockPos center = home.offset(-40, 0, -40);
+            net.acousticarchitect.core.zone.Echo echo = new net.acousticarchitect.core.zone.Echo(0.15f, 0.1f, 0.5f,
+                    0.4f, -1f, 0.5f);
+            net.acousticarchitect.core.zone.ToneFilter muffled = net.acousticarchitect.core.zone.ToneFilter.MUFFLED;
+            net.acousticarchitect.core.zone.ZoneAcoustics fx = net.acousticarchitect.core.zone.ZoneAcoustics.NONE
+                    .withEcho(echo).withFilter(muffled, 0.8f);
+            AcousticZone z = makeZone("E2E Echo", center, loopCue("E2E echo loop", List.of(musicClip(
+                    net.acousticarchitect.core.cue.LayerRule.ALWAYS)), PlaybackMode.LOOP), fx);
+            UUID id = z.id();
+            try {
+                long echoKey = net.acousticarchitect.client.audio.ZoneFxRouting.echoKey(echo);
+                int toneKey = net.acousticarchitect.client.audio.ZoneFxRouting.toneKey(muffled, 0.8f);
+                check(echoKey != net.acousticarchitect.client.audio.ZoneFxRouting.NO_ECHO, "echo at mix 0.5 packs to none");
+                enter(center);
+                waitClient("the echo zone to play", 8_000, () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Echo"));
+                long routedMs = waitClient("the sound to be routed to the zone's echo and filter", 8_000, () -> {
+                    AcousticSoundInstance i = firstOf(id);
+                    return i != null && i.zoneFx().echoKey() == echoKey && i.zoneFx().toneKey() == toneKey;
+                });
+                info("routed to echo " + Long.toHexString(echoKey) + " and MUFFLED 0.8 " + routedMs + " ms after the zone played");
+                int identity = onClient(() -> System.identityHashCode(firstOf(id)));
+
+                // echo: the sound thread puts send 1 on an echo slot, or reports that the device cannot
+                waitClient("an EFX echo result", 5_000, () -> AcousticSoundInstance.echoUnavailable()
+                        || AcousticSoundInstance.echoStatus().contains("send applied"));
+                boolean echoEfx = !onClient(AcousticSoundInstance::echoUnavailable);
+                info("echoStatus(): \"" + onClient(AcousticSoundInstance::echoStatus) + "\"");
+                if (echoEfx) {
+                    waitClient("the echo send to be applied", 5_000, () -> {
+                        AcousticSoundInstance i = firstOf(id);
+                        return i != null && i.zoneFx().appliedEchoKey() == echoKey && i.zoneFx().appliedEchoSlot() != 0;
+                    });
+                    info("echo slot " + onClient(() -> firstOf(id).zoneFx().appliedEchoSlot()) + ", delay "
+                            + net.acousticarchitect.client.audio.ZoneFxRouting.echoDelay(echoKey) + " s, mix "
+                            + net.acousticarchitect.client.audio.ZoneFxRouting.echoMix(echoKey));
+                } else {
+                    info("SKIPPED echo checks: no usable EFX echo on this device (sounds play without echo)");
+                }
+
+                // filter: a 2D music sound is not occluded, so the direct filter is the tone filter alone
+                waitClient("an EFX filter result", 5_000, () -> AcousticSoundInstance.occlusionFilterStatus().contains("filter")
+                        || AcousticSoundInstance.occlusionFilterStatus().contains("tone filters are off"));
+                boolean filterEfx = !onClient(AcousticSoundInstance::occlusionFilterStatus).contains("tone filters are off");
+                if (filterEfx) {
+                    float occlusion = onClient(() -> firstOf(id).occlusionAmount());
+                    check(occlusion == 0f, "a 2D music sound is occluded: " + occlusion);
+                    long ms = waitFilter(id, net.acousticarchitect.core.zone.ToneFilter.EfxType.LOWPASS, 1f,
+                            muffled.gainHf(0.8f));
+                    info("MUFFLED 0.8: low-pass gainHF " + muffled.gainHf(0.8f) + " applied after " + ms + " ms");
+                } else {
+                    info("SKIPPED filter checks: no usable EFX filters on this device ("
+                            + onClient(AcousticSoundInstance::occlusionFilterStatus) + ")");
+                }
+                check(playingAndAudible(nowPlaying(), "E2E Echo"), "the sound stopped playing under echo/filter routing");
+
+                // edit: echo off, RADIO 0.5; the same sound is re-routed, not restarted
+                net.acousticarchitect.core.zone.ToneFilter radio = net.acousticarchitect.core.zone.ToneFilter.RADIO;
+                putZone(z.withAcoustics(net.acousticarchitect.core.zone.ZoneAcoustics.NONE.withFilter(radio, 0.5f)));
+                int radioKey = net.acousticarchitect.client.audio.ZoneFxRouting.toneKey(radio, 0.5f);
+                waitClient("the sound to be re-routed (no echo, RADIO 0.5)", 6_000, () -> {
+                    AcousticSoundInstance i = firstOf(id);
+                    return i != null && i.zoneFx().toneKey() == radioKey
+                            && i.zoneFx().echoKey() == net.acousticarchitect.client.audio.ZoneFxRouting.NO_ECHO;
+                });
+                check(onClient(() -> System.identityHashCode(firstOf(id))) == identity,
+                        "changing the echo and filter restarted the sound");
+                if (echoEfx) {
+                    waitClient("the echo send to be cleared", 5_000, () -> {
+                        AcousticSoundInstance i = firstOf(id);
+                        return i != null && i.zoneFx().appliedEchoKey() == net.acousticarchitect.client.audio.ZoneFxRouting.NO_ECHO
+                                && i.zoneFx().appliedEchoSlot() == 0;
+                    });
+                    info("echo off: send 1 cleared on the same sound");
+                }
+                if (filterEfx) {
+                    waitFilter(id, net.acousticarchitect.core.zone.ToneFilter.EfxType.BANDPASS, radio.gainLf(0.5f),
+                            radio.gainHf(0.5f));
+                    info("RADIO 0.5: band-pass gainLF " + radio.gainLf(0.5f) + ", gainHF " + radio.gainHf(0.5f));
+                    // and no filter at all detaches it
+                    putZone(z.withAcoustics(net.acousticarchitect.core.zone.ZoneAcoustics.NONE));
+                    waitFilter(id, net.acousticarchitect.core.zone.ToneFilter.EfxType.NONE, 1f, 1f);
+                    info("filter NONE: the direct filter is detached");
+                }
+                checkLogClean("echo and tone filter");
+            } finally {
+                quietly("leave echo zone", this::leaveToHome);
+                quietly("delete echo zone", () -> removeZone(id));
             }
         }
 

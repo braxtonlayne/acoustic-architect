@@ -114,6 +114,9 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     private boolean layersPending;
     /** Reverb of the highest-priority reverb zone around the camera ({@link ReverbRouting} key). */
     private int listenerReverb = ReverbRouting.DRY;
+    /** Echo and tone filter of the first zone around the camera with one ({@link ZoneFxRouting} keys). */
+    private long listenerEcho = ZoneFxRouting.NO_ECHO;
+    private int listenerTone = ZoneFxRouting.NO_TONE;
     private int nextPreviewId = -1;
     @Nullable
     private List<? extends String> lastCreators;
@@ -203,6 +206,8 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         Vec3 pos = camera.getPosition();
         ClientZoneCache.get().zones().collectAt(pos.x, pos.y, pos.z, zoneScratch);
         listenerReverb = ReverbRouting.best(zoneScratch);
+        listenerEcho = ZoneFxRouting.bestEcho(zoneScratch);
+        listenerTone = ZoneFxRouting.bestTone(zoneScratch);
         insideScratch.clear();
         for (int i = 0; i < zoneScratch.size(); i++) {
             insideScratch.add(sourceFor(zoneScratch.get(i)));
@@ -683,6 +688,8 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         zoneScratch.clear();
         forcePresence = false;
         listenerReverb = ReverbRouting.DRY;
+        listenerEcho = ZoneFxRouting.NO_ECHO;
+        listenerTone = ZoneFxRouting.NO_TONE;
     }
 
     // ---------------------------------------------------------------------------------------------- bindings
@@ -875,20 +882,30 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     }
 
     /**
-     * Picks the sound's reverb: its own zone's, else the reverb zone it is emitted from (3D sounds), else the reverb
-     * zone the listener is in. Allocation-free; the instance only talks to the sound thread when the choice changes.
+     * Picks the sound's reverb, echo and tone filter, each on its own: its own zone's, else the first zone it is
+     * emitted from that has one (3D sounds), else the first zone the listener is in that has one. Allocation-free;
+     * the instance only talks to the sound thread when a choice changes.
      */
     private void routeReverb(AcousticSoundInstance inst) {
         CueSource src = inst.source();
-        int own = !src.binding() && src.origin() instanceof AcousticZone zone ? ReverbRouting.ofZone(zone)
-                : ReverbRouting.DRY;
+        AcousticZone ownZone = !src.binding() && src.origin() instanceof AcousticZone zone ? zone : null;
+        int own = ownZone != null ? ReverbRouting.ofZone(ownZone) : ReverbRouting.DRY;
+        long ownEcho = ownZone != null ? ZoneFxRouting.echoOf(ownZone) : ZoneFxRouting.NO_ECHO;
+        int ownTone = ownZone != null ? ZoneFxRouting.toneOf(ownZone) : ZoneFxRouting.NO_TONE;
         int emitter = ReverbRouting.DRY;
-        if (own == ReverbRouting.DRY && !inst.isRelative()) {
+        long emitterEcho = ZoneFxRouting.NO_ECHO;
+        int emitterTone = ZoneFxRouting.NO_TONE;
+        if (!inst.isRelative() && (own == ReverbRouting.DRY || ownEcho == ZoneFxRouting.NO_ECHO
+                || ownTone == ZoneFxRouting.NO_TONE)) {
             ClientZoneCache.get().zones().collectAt(inst.getX(), inst.getY(), inst.getZ(), reverbScratch);
             emitter = ReverbRouting.best(reverbScratch);
+            emitterEcho = ZoneFxRouting.bestEcho(reverbScratch);
+            emitterTone = ZoneFxRouting.bestTone(reverbScratch);
             reverbScratch.clear();
         }
         inst.setReverb(ReverbRouting.choose(own, emitter, listenerReverb));
+        inst.setZoneFx(ZoneFxRouting.chooseTone(ownTone, emitterTone, listenerTone),
+                ZoneFxRouting.chooseEcho(ownEcho, emitterEcho, listenerEcho));
     }
 
     /** A shut door, trapdoor or fence gate: not a full cube, but sound does not get through it. */

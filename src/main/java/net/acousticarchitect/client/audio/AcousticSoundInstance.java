@@ -101,8 +101,12 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     private final PathOcclusion.State pathState = new PathOcclusion.State();
     private int occlusionRoute = PathOcclusion.ROUTE_NONE;
     private volatile float occlusionPending;
+    /** Zone echo and tone filter (wave J): routed keys, sound-thread values and what OpenAL accepted. */
+    private final ZoneFxState fx = new ZoneFxState();
+    /** Sets the source's one direct filter from the occlusion amount and the zone tone filter together. */
     private final Consumer<com.mojang.blaze3d.audio.Channel> occlusionTask =
-            channel -> OcclusionFilter.apply(channel, this, occlusionPending);
+            channel -> OcclusionFilter.apply(channel, fx, occlusionPending);
+    private final Consumer<com.mojang.blaze3d.audio.Channel> echoTask = channel -> EchoEffects.apply(channel, fx);
     /** Reverb routing ({@link ReverbRouting} key) last sent to the sound thread, and the value that task reads. */
     private int reverbApplied = ReverbRouting.DRY;
     private volatile int reverbPending;
@@ -142,8 +146,6 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     @Nullable
     private PlayheadProbe probe;
     private volatile boolean failed;
-    /** EFX filter object of this instance; touched on the sound thread only. */
-    int alFilter;
 
     /**
      * @param requestedVolume the volume wanted, {@code 0..2}; the part above 1 is applied to the PCM
@@ -333,7 +335,6 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
             PcmSource source = AudioResolver.open(located, Minecraft.getInstance().getResourceManager(), clip.range(),
                     loop, mono, pcmGain);
             PcmAudioStream s = new PcmAudioStream(source);
-            s.setOnClose(() -> OcclusionFilter.release(this));
             stream = s;
             return s;
         } catch (IOException | AudioFormatException | RuntimeException e) {
@@ -619,6 +620,38 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         }
     }
 
+    /**
+     * Routes this sound to a zone tone filter and echo ({@link ZoneFxRouting} keys, set by the mixer). Queues a task
+     * on the sound thread only for a key that changed; with no channel yet nothing is recorded, so the next call
+     * tries again. Allocation-free.
+     */
+    public void setZoneFx(int toneKey, long echoKey) {
+        if (toneKey == fx.toneQueued && echoKey == fx.echoQueued) {
+            return;
+        }
+        SoundManager manager = Minecraft.getInstance().getSoundManager();
+        ChannelAccess.ChannelHandle handle = ((SoundEngineAccessor) ((SoundManagerAccessor) manager)
+                .acoustic_architect$getSoundEngine()).acoustic_architect$getInstanceToChannel().get(this);
+        if (handle == null) {
+            return;
+        }
+        if (toneKey != fx.toneQueued) {
+            fx.toneQueued = toneKey;
+            fx.tonePending = toneKey;
+            handle.execute(occlusionTask);
+        }
+        if (echoKey != fx.echoQueued) {
+            fx.echoQueued = echoKey;
+            fx.echoPending = echoKey;
+            handle.execute(echoTask);
+        }
+    }
+
+    /** This sound's echo and tone-filter state (read-only: routed keys and the values OpenAL accepted). */
+    public ZoneFxState zoneFx() {
+        return fx;
+    }
+
     /** The reverb routing key this sound was last given ({@link ReverbRouting#DRY} when dry). */
     public int reverbKey() {
         return reverbApplied;
@@ -734,6 +767,16 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     /** Result text of the last EFX filter operation (dev diagnostics). */
     public static String occlusionFilterStatus() {
         return OcclusionFilter.lastResult();
+    }
+
+    /** Result text of the last EFX echo operation (dev diagnostics). */
+    public static String echoStatus() {
+        return EchoEffects.lastResult();
+    }
+
+    /** True when zone echo is known not to work on this audio device (no EFX or too few auxiliary sends). */
+    public static boolean echoUnavailable() {
+        return EchoEffects.isUnavailable();
     }
 
     /** Result text of the last EFX reverb operation (dev diagnostics). */
