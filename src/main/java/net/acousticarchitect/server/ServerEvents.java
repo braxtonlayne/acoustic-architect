@@ -99,9 +99,11 @@ public final class ServerEvents {
         TriggerEvents.forgetPlayer(id);
     }
 
-    /** Pushes the dimension's entity-bound bindings (sent as one replace-sync) to a player. */
+    /** Pushes the dimension's entity-bound and world event bindings (each as one replace-sync) to a player. */
     private static void sendEntityBindings(ServerPlayer player) {
-        ZoneSync.sendEntityBindings(player, AcousticSavedData.get(player.serverLevel()));
+        AcousticSavedData data = AcousticSavedData.get(player.serverLevel());
+        ZoneSync.sendEntityBindings(player, data);
+        ZoneSync.sendWorldBindings(player, data);
     }
 
     /** Re-sends settings to every online player (config changed). */

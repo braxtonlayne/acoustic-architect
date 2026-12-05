@@ -10,11 +10,18 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 
-/** What to play and how: clips, playback mode, volume/pitch and timing modifiers. */
+/**
+ * What to play and how: clips, playback mode, volume/pitch and timing modifiers.
+ *
+ * @param chance probability {@code 0..1} that a trigger actually plays (default 1 = always). It is rolled once per
+ *               fire of a binding, once per ON_ENTER/ON_EXIT sting of a zone, and once per voice of the gaps of
+ *               SHUFFLE_PLAYLIST and SCATTER (a failed roll skips that voice and waits for the next gap). Continuous
+ *               LOOP and LAYERED playback ignores it. See {@link #passesChance(float)}.
+ */
 public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode mode, float volume, float basePitch,
                               float pitchVariance, float volumeVariance, int cooldownTicks, int minGapTicks,
                               int maxGapTicks, AnalogMapping analogMapping, float scatterRadius,
-                              Tempo tempo) {
+                              Tempo tempo, float chance) {
     public static final int MAX_NAME = 48;
     public static final int MAX_CLIPS = 32;
     public static final int MAX_COOLDOWN_TICKS = 72000;
@@ -28,6 +35,9 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
     public static final float MAX_SCATTER_RADIUS = 64f;
     public static final float DEFAULT_SCATTER_RADIUS = 8f;
 
+    /** Always play: {@link #chance()} default. */
+    public static final float ALWAYS = 1f;
+
     /** One vanilla harp note, one shot, unmodified. */
     public static final SoundCueProfile DEFAULT = new SoundCueProfile("Default",
             List.of(new CueClip(new AudioSourceRef.Vanilla(CoreCodec.parseId("minecraft:block.note_block.harp")),
@@ -39,7 +49,15 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
                            float pitchVariance, float volumeVariance, int cooldownTicks, int minGapTicks,
                            int maxGapTicks, AnalogMapping analogMapping) {
         this(cueName, clips, mode, volume, basePitch, pitchVariance, volumeVariance, cooldownTicks, minGapTicks,
-                maxGapTicks, analogMapping, DEFAULT_SCATTER_RADIUS, Tempo.OFF);
+                maxGapTicks, analogMapping, DEFAULT_SCATTER_RADIUS, Tempo.OFF, ALWAYS);
+    }
+
+    /** A cue that always plays (chance 1). */
+    public SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode mode, float volume, float basePitch,
+                           float pitchVariance, float volumeVariance, int cooldownTicks, int minGapTicks,
+                           int maxGapTicks, AnalogMapping analogMapping, float scatterRadius, Tempo tempo) {
+        this(cueName, clips, mode, volume, basePitch, pitchVariance, volumeVariance, cooldownTicks, minGapTicks,
+                maxGapTicks, analogMapping, scatterRadius, tempo, ALWAYS);
     }
 
     public SoundCueProfile {
@@ -65,7 +83,31 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
                 CoreCodec.clamp(volume, 0f, 2f), CoreCodec.clamp(basePitch, 0.5f, 2f),
                 CoreCodec.clamp(pitchVariance, 0f, 0.25f), CoreCodec.clamp(volumeVariance, 0f, 0.25f),
                 CoreCodec.clamp(cooldownTicks, 0, MAX_COOLDOWN_TICKS), minGap, maxGap, analogMapping,
-                CoreCodec.clamp(scatterRadius, MIN_SCATTER_RADIUS, MAX_SCATTER_RADIUS), tempo.sanitized());
+                CoreCodec.clamp(scatterRadius, MIN_SCATTER_RADIUS, MAX_SCATTER_RADIUS), tempo.sanitized(),
+                Float.isNaN(chance) ? ALWAYS : CoreCodec.clamp(chance, 0f, 1f));
+    }
+
+    /**
+     * True if a trigger with this random {@code roll} in {@code [0, 1)} plays: always at chance 1, never at 0.
+     * Allocation-free.
+     */
+    public boolean passesChance(float roll) {
+        return chance >= 1f || roll < chance;
+    }
+
+    /** True when the chance can skip a trigger. */
+    public boolean isChancy() {
+        return chance < 1f;
+    }
+
+    public SoundCueProfile withChance(float v) {
+        return new SoundCueProfile(cueName, clips, mode, volume, basePitch, pitchVariance, volumeVariance,
+                cooldownTicks, minGapTicks, maxGapTicks, analogMapping, scatterRadius, tempo, v);
+    }
+
+    public SoundCueProfile withClips(List<CueClip> v) {
+        return new SoundCueProfile(cueName, v, mode, volume, basePitch, pitchVariance, volumeVariance,
+                cooldownTicks, minGapTicks, maxGapTicks, analogMapping, scatterRadius, tempo, chance);
     }
 
     public void write(FriendlyByteBuf buf) {
@@ -85,6 +127,7 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
         CoreCodec.writeEnum(buf, analogMapping);
         buf.writeFloat(scatterRadius);
         tempo.write(buf);
+        buf.writeFloat(chance);
     }
 
     public static SoundCueProfile read(FriendlyByteBuf buf) {
@@ -105,8 +148,9 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
         AnalogMapping analog = CoreCodec.readEnum(buf, AnalogMapping.values());
         float scatter = buf.readFloat();
         Tempo tempo = Tempo.read(buf);
+        float chance = buf.readFloat();
         return new SoundCueProfile(name, clips, mode, volume, pitch, pitchVar, volVar, cooldown, minGap, maxGap,
-                analog, scatter, tempo);
+                analog, scatter, tempo, chance);
     }
 
     public CompoundTag save() {
@@ -130,6 +174,9 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
         if (!tempo.isOff()) {
             tag.put("tempo", tempo.save());
         }
+        if (chance != ALWAYS) {
+            tag.putFloat("chance", chance);
+        }
         return tag;
     }
 
@@ -147,6 +194,7 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
                 tag.getInt("cooldown"), tag.getInt("minGap"), tag.getInt("maxGap"),
                 CoreCodec.loadEnum(tag, "analog", AnalogMapping.values()),
                 tag.contains("scatterRadius") ? tag.getFloat("scatterRadius") : DEFAULT_SCATTER_RADIUS,
-                tag.contains("tempo", Tag.TAG_COMPOUND) ? Tempo.load(tag.getCompound("tempo")) : Tempo.OFF);
+                tag.contains("tempo", Tag.TAG_COMPOUND) ? Tempo.load(tag.getCompound("tempo")) : Tempo.OFF,
+                tag.contains("chance") ? tag.getFloat("chance") : ALWAYS);
     }
 }

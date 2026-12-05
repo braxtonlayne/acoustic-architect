@@ -2,6 +2,7 @@ package net.acousticarchitect.server;
 
 import java.util.UUID;
 import javax.annotation.Nullable;
+import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.BindingTrigger;
 import net.acousticarchitect.core.cue.PlaybackMode;
 
@@ -20,9 +21,11 @@ public final class ZoneRules {
     /** Upper bound on chunk columns probed for claims in one edit. */
     public static final int MAX_CLAIM_COLUMNS = 1024;
     /** Bit mask of every block trigger. */
-    public static final int BLOCK_TRIGGER_MASK = maskOf(true);
+    public static final int BLOCK_TRIGGER_MASK = BindingTrigger.BLOCK_MASK;
     /** Bit mask of every entity trigger. */
-    public static final int ENTITY_TRIGGER_MASK = maskOf(false);
+    public static final int ENTITY_TRIGGER_MASK = BindingTrigger.ENTITY_MASK;
+    /** Bit mask of every world event trigger. */
+    public static final int WORLD_TRIGGER_MASK = BindingTrigger.WORLD_MASK;
 
     /** Why an edit was refused; {@link #key()} is the translation key shown to the player. */
     public enum Denial {
@@ -35,7 +38,8 @@ public final class ZoneRules {
         ENTITY_RULE_NEEDS_OP("error.acoustic_architect.entity_rule_needs_op"),
         TOO_MANY_ENTITY_BINDINGS("error.acoustic_architect.too_many_entity_bindings"),
         NO_VALID_TRIGGERS("error.acoustic_architect.no_valid_triggers"),
-        DATAPACK_OWNED("error.acoustic_architect.datapack_owned");
+        DATAPACK_OWNED("error.acoustic_architect.datapack_owned"),
+        WORLD_BINDING_NEEDS_OP("error.acoustic_architect.world_binding_needs_op");
 
         private final String key;
 
@@ -54,16 +58,6 @@ public final class ZoneRules {
     public static final String DATAPACK_OWNER_NAME = "datapack";
 
     private ZoneRules() {
-    }
-
-    private static int maskOf(boolean block) {
-        int mask = 0;
-        for (BindingTrigger t : BindingTrigger.values()) {
-            if (t.isBlockTrigger() == block) {
-                mask |= t.bit();
-            }
-        }
-        return mask;
     }
 
     /** True at permission level 2 and above. */
@@ -133,6 +127,12 @@ public final class ZoneRules {
         return isOp(permissionLevel) ? null : Denial.ENTITY_RULE_NEEDS_OP;
     }
 
+    /** World event bindings act on a whole area or dimension, so only operators may create or edit them. */
+    @Nullable
+    public static Denial checkWorldBinding(int permissionLevel) {
+        return isOp(permissionLevel) ? null : Denial.WORLD_BINDING_NEEDS_OP;
+    }
+
     /** A player may own a limited number of entity bindings (ops are exempt). */
     @Nullable
     public static Denial checkEntityBindingCount(int ownedByActor, int permissionLevel) {
@@ -161,6 +161,11 @@ public final class ZoneRules {
      */
     public static int allowedTriggers(int mask, boolean blockTarget) {
         return mask & (blockTarget ? BLOCK_TRIGGER_MASK : ENTITY_TRIGGER_MASK);
+    }
+
+    /** Keeps only the trigger bits that make sense for {@code target}'s kind (see {@link BindingTrigger#maskFor}). */
+    public static int allowedTriggers(int mask, BindingTarget target) {
+        return mask & BindingTrigger.maskFor(target);
     }
 
     /**

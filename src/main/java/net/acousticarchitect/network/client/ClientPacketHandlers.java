@@ -22,6 +22,7 @@ import net.acousticarchitect.network.s2c.PredicateTableSync;
 import net.acousticarchitect.network.s2c.ServerSettings;
 import net.acousticarchitect.network.s2c.StopBindingCue;
 import net.acousticarchitect.network.s2c.UploadStatus;
+import net.acousticarchitect.network.s2c.WorldBindingsSync;
 import net.acousticarchitect.network.s2c.ZoneRemove;
 import net.acousticarchitect.network.s2c.ZoneUpsert;
 
@@ -58,13 +59,23 @@ public final class ClientPacketHandlers {
         if (message.replace()) {
             List<UUID> stale = new ArrayList<>();
             for (AcousticBinding b : cache.bindings().values()) {
-                if (!(b.target() instanceof BindingTarget.Block)) {
+                if (b.target() instanceof BindingTarget.Entity || b.target() instanceof BindingTarget.EntityRule) {
                     stale.add(b.id());
                 }
             }
             for (UUID id : stale) {
                 cache.removeBinding(id);
             }
+        }
+        for (AcousticBinding binding : message.bindings()) {
+            cache.putBinding(binding);
+        }
+    }
+
+    public static void onWorldBindings(WorldBindingsSync message) {
+        ClientZoneCache cache = ClientZoneCache.get();
+        if (message.replace()) {
+            cache.clearWorldBindings();
         }
         for (AcousticBinding binding : message.bindings()) {
             cache.putBinding(binding);

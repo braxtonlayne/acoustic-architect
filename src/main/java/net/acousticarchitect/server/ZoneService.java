@@ -178,12 +178,22 @@ public final class ZoneService {
             return Result.denied(cue.denial());
         }
         AcousticZone saved = zone.withCue(cue.profile());
-        saved = existing == null ? withOwner(saved, player.getUUID(), player.getGameProfile().getName())
-                : withOwner(saved, existing.ownerUuid(), existing.ownerName());
+        saved = existing == null ? saved.withOwner(player.getUUID(), player.getGameProfile().getName())
+                : saved.withOwner(existing.ownerUuid(), existing.ownerName());
+        saved = withSyncAnchor(saved, level);
         ZoneShape oldShape = existing == null ? null : existing.shape();
         data.putZone(saved);
         ZoneSync.zoneUpserted(level, oldShape, saved);
         return Result.ok("message.acoustic_architect.zone_saved", saved.label());
+    }
+
+    /**
+     * Synced playback counts from the moment of saving: the anchor is the level's game time whenever {@code syncedStart}
+     * is on (whatever the client sent), and 0 when it is off. Every save restarts the shared timeline.
+     */
+    static AcousticZone withSyncAnchor(AcousticZone zone, ServerLevel level) {
+        long anchor = zone.syncedStart() ? level.getGameTime() : 0L;
+        return zone.syncAnchorTick() == anchor ? zone : zone.withSyncAnchorTick(anchor);
     }
 
     private static void removeZone(ServerLevel level, AcousticSavedData data, AcousticZone zone) {
@@ -208,13 +218,6 @@ public final class ZoneService {
         return worst;
     }
 
-    private static AcousticZone withOwner(AcousticZone z, UUID owner, String ownerName) {
-        return new AcousticZone(z.id(), owner, ownerName, z.label(), z.shape(), z.channel(), z.priority(),
-                z.fadeInMs(), z.fadeOutMs(), z.suppressVanillaMusic(), z.muteVanillaSound(), z.silenceZone(),
-                z.silencedCategoriesMask(), z.spatialMode(), z.attenuationDistance(), z.occlusion(),
-                z.triggersMask(), z.cue(), z.conditions(), z.acoustics(), z.falloff());
-    }
-
     // =====================================================================================================
     // Bindings
     // =====================================================================================================
@@ -232,10 +235,8 @@ public final class ZoneService {
             return Result.denied(denial);
         }
         BlockPos claimPos;
-        boolean blockTarget;
         BindingTarget target = binding.target();
         if (target instanceof BindingTarget.Block block) {
-            blockTarget = true;
             claimPos = BlockPos.of(block.pos());
             if (level.isOutsideBuildHeight(claimPos) || !level.isLoaded(claimPos)) {
                 return Result.fail("error.acoustic_architect.invalid_target");
@@ -243,7 +244,6 @@ public final class ZoneService {
             denial = ZoneRules.checkReach(player.distanceToSqr(claimPos.getX() + 0.5, claimPos.getY() + 0.5,
                     claimPos.getZ() + 0.5));
         } else if (target instanceof BindingTarget.Entity entityTarget) {
-            blockTarget = false;
             Entity entity = level.getEntity(entityTarget.uuid());
             if (!(entity instanceof LivingEntity) || entity instanceof Player) {
                 return Result.fail("error.acoustic_architect.entity_not_found");
@@ -254,15 +254,17 @@ public final class ZoneService {
                 denial = ZoneRules.checkEntityBindingCount(entityBindingsOwnedBy(data, player.getUUID(), binding.id()),
                         permission);
             }
+        } else if (target instanceof BindingTarget.World) {
+            claimPos = null;
+            denial = ZoneRules.checkWorldBinding(permission);
         } else {
-            blockTarget = false;
             claimPos = null;
             denial = ZoneRules.checkEntityRule(permission);
         }
         if (denial != null) {
             return Result.denied(denial);
         }
-        int triggers = ZoneRules.allowedTriggers(binding.triggersMask(), blockTarget);
+        int triggers = ZoneRules.allowedTriggers(binding.triggersMask(), binding.target());
         if (triggers == 0) {
             return Result.denied(Denial.NO_VALID_TRIGGERS);
         }
@@ -289,8 +291,8 @@ public final class ZoneService {
             return Result.denied(cue.denial());
         }
         AcousticBinding saved = binding.withCue(cue.profile());
-        saved = existing == null ? withOwner(saved, player.getUUID(), player.getGameProfile().getName())
-                : withOwner(saved, existing.ownerUuid(), existing.ownerName());
+        saved = existing == null ? saved.withOwner(player.getUUID(), player.getGameProfile().getName())
+                : saved.withOwner(existing.ownerUuid(), existing.ownerName());
         storeBinding(level, data, existing, saved);
         return Result.ok("message.acoustic_architect.binding_saved", saved.label());
     }
@@ -410,12 +412,6 @@ public final class ZoneService {
         return n;
     }
 
-    private static AcousticBinding withOwner(AcousticBinding b, UUID owner, String ownerName) {
-        return new AcousticBinding(b.id(), owner, ownerName, b.label(), b.target(), b.triggersMask(), b.cue(),
-                b.conditions(), b.channel(), b.priority(), b.fadeInMs(), b.fadeOutMs(), b.spatialMode(),
-                b.attenuationDistance(), b.muteVanillaSound(), b.proximityRadius(), b.directivity(), b.falloff());
-    }
-
     // =====================================================================================================
     // Trusted placement (zone pack import and datapack zones)
     // =====================================================================================================
@@ -448,7 +444,7 @@ public final class ZoneService {
         if (cue.denial() != null) {
             return Result.denied(cue.denial());
         }
-        AcousticZone saved = zone.withCue(cue.profile());
+        AcousticZone saved = withSyncAnchor(zone.withCue(cue.profile()), level);
         data.putZone(saved);
         ZoneSync.zoneUpserted(level, existing == null ? null : existing.shape(), saved);
         return Result.ok("message.acoustic_architect.zone_saved", saved.label());
@@ -459,7 +455,6 @@ public final class ZoneService {
         AcousticSavedData data = AcousticSavedData.get(level);
         AcousticBinding binding = incoming.sanitized();
         AcousticBinding existing = data.getBinding(binding.id());
-        boolean blockTarget = binding.target() instanceof BindingTarget.Block;
         if (binding.target() instanceof BindingTarget.Entity) {
             return Result.fail("error.acoustic_architect.invalid_target");
         }
@@ -482,7 +477,7 @@ public final class ZoneService {
                 }
             }
         }
-        int triggers = ZoneRules.allowedTriggers(binding.triggersMask(), blockTarget);
+        int triggers = ZoneRules.allowedTriggers(binding.triggersMask(), binding.target());
         if (triggers == 0) {
             return Result.denied(Denial.NO_VALID_TRIGGERS);
         }
@@ -677,9 +672,7 @@ public final class ZoneService {
         if (denial != null) {
             return new CueCheck(denial, cue);
         }
-        return new CueCheck(null, new SoundCueProfile(cue.cueName(), clips, cue.mode(), cue.volume(), cue.basePitch(),
-                cue.pitchVariance(), cue.volumeVariance(), cue.cooldownTicks(), cue.minGapTicks(), cue.maxGapTicks(),
-                cue.analogMapping(), cue.scatterRadius(), cue.tempo()));
+        return new CueCheck(null, cue.withClips(clips));
     }
 
     @Nullable

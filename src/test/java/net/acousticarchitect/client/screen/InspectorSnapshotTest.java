@@ -13,6 +13,9 @@ import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.UUID;
 import net.acousticarchitect.core.CoreCodec;
+import net.acousticarchitect.core.access.Editor;
+import net.acousticarchitect.core.spatial.MotionPath;
+import net.acousticarchitect.core.zone.Echo;
 import net.acousticarchitect.core.Fixtures;
 import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.Directivity;
@@ -47,6 +50,8 @@ class InspectorSnapshotTest {
             field.setFloat(s, (float) now + 0.5f);
         } else if (type == double.class) {
             field.setDouble(s, (double) now + 0.5);
+        } else if (type == long.class) {
+            field.setLong(s, (long) now + 1L);
         } else if (type == boolean.class) {
             field.setBoolean(s, !(boolean) now);
         } else if (type.isEnum()) {
@@ -70,12 +75,18 @@ class InspectorSnapshotTest {
                     d.outerAngle(), d.outerGain()));
         } else if (type == ScoreCondition.class) {
             field.set(s, new ScoreCondition("other", "", 1, 2));
+        } else if (type == Echo.class) {
+            field.set(s, ((Echo) now).withMix(((Echo) now).mix() + 0.25f));
+        } else if (type == MotionPath.class) {
+            field.set(s, ((MotionPath) now).equals(Fixtures.richMotion()) ? MotionPath.NONE : Fixtures.richMotion());
         } else if (type == Tempo.class) {
             field.set(s, new Tempo(((Tempo) now).bpm() == 90f ? 100f : 90f, 4, Tempo.Quantize.BAR));
         } else if (type == List.class) {
             List list = (List) now;
             if (field.getName().equals("biomes")) {
                 list.add("minecraft:desert");
+            } else if (field.getName().equals("editors")) {
+                list.add(new Editor(new UUID(42L, 43L), "Extra"));
             } else {
                 list.add(new CueClip(new AudioSourceRef.Vanilla(CoreCodec.parseId("minecraft:extra")),
                         ClipRange.FULL, LayerRule.ALWAYS, 0));

@@ -179,13 +179,15 @@ class InspectorStateTest {
     void blockAndEntityTriggersDoNotOverlap() {
         int block = InspectorState.allowedBindingTriggers(InspectorState.Kind.BLOCK);
         int entity = InspectorState.allowedBindingTriggers(InspectorState.Kind.ENTITY);
+        int world = InspectorState.allowedBindingTriggers(InspectorState.Kind.WORLD);
         assertEquals(0, block & entity);
+        assertEquals(0, (block | entity) & world);
         assertEquals(0, InspectorState.allowedBindingTriggers(InspectorState.Kind.ZONE));
         int all = 0;
         for (BindingTrigger trigger : BindingTrigger.values()) {
             all |= trigger.bit();
         }
-        assertEquals(all, block | entity, "every trigger belongs to blocks or to entities");
+        assertEquals(all, block | entity | world, "every trigger belongs to blocks, entities or world events");
     }
 
     @Test

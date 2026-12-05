@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import javax.annotation.Nullable;
+import net.acousticarchitect.core.access.Editor;
 import net.acousticarchitect.core.binding.AcousticBinding;
 import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.BindingTrigger;
@@ -21,12 +22,15 @@ import net.acousticarchitect.core.cue.Tempo;
 import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
 import net.acousticarchitect.core.predicate.ScoreCondition;
+import net.acousticarchitect.core.spatial.MotionPath;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.Echo;
 import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ReverbPreset;
 import net.acousticarchitect.core.zone.ShapeType;
 import net.acousticarchitect.core.zone.SpatialMode;
+import net.acousticarchitect.core.zone.ToneFilter;
 import net.acousticarchitect.core.zone.ZoneAcoustics;
 import net.acousticarchitect.core.zone.ZoneShape;
 import net.acousticarchitect.core.zone.ZoneTrigger;
@@ -41,7 +45,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class InspectorState {
     /** What is being edited. */
-    public enum Kind { ZONE, BLOCK, ENTITY }
+    public enum Kind { ZONE, BLOCK, ENTITY, WORLD }
 
     /** What an entity binding applies to. The two rules need operator permission on the server. */
     public enum EntityScope { THIS_MOB, EVERY_OF_TYPE, CUSTOM_NAME }
@@ -94,6 +98,24 @@ public final class InspectorState {
     public float reverbMix;
     /** Distance falloff of a zone or binding; bind a dropdown here. */
     public Falloff falloff = Falloff.LINEAR;
+    /** Echo of the zone ({@link Echo#OFF} = none). */
+    public Echo echo = Echo.OFF;
+    /** Tone filter of the zone and its amount {@code 0..1}. */
+    public ToneFilter toneFilter = ToneFilter.NONE;
+    public float filterAmount;
+    /** Synced playback of the zone; the anchor tick is the server's and is only carried along. */
+    public boolean syncedStart;
+    public long syncAnchorTick;
+
+    // ---- wave J, shared by zones and bindings -------------------------------------------------------------------
+    /** Route the sound moves along, relative to the anchor ({@link MotionPath#NONE} = stationary). */
+    public MotionPath motion = MotionPath.NONE;
+    /** Doppler factor {@code 0..}{@link AcousticZone#MAX_DOPPLER}. */
+    public float doppler;
+    /** Group name ({@code ""} = none). */
+    public String group = "";
+    /** Players the owner lets edit this entry (at most {@link Editor#MAX_EDITORS}). */
+    public final List<Editor> editors = new ArrayList<>();
 
     // ---- binding only -------------------------------------------------------------------------------------------
     @Nullable
@@ -137,6 +159,8 @@ public final class InspectorState {
     /** SCATTER radius around a binding's target. */
     public float scatterRadius = SoundCueProfile.DEFAULT_SCATTER_RADIUS;
     public Tempo tempo = Tempo.OFF;
+    /** Probability {@code 0..1} that a trigger plays (1 = always). */
+    public float chance = SoundCueProfile.ALWAYS;
 
     public InspectorState() {
         loadCue(SoundCueProfile.DEFAULT);
@@ -165,6 +189,15 @@ public final class InspectorState {
         reverbPreset = zone.acoustics().reverb();
         reverbMix = zone.acoustics().reverbMix();
         falloff = zone.falloff();
+        echo = zone.acoustics().echo();
+        toneFilter = zone.acoustics().filter();
+        filterAmount = zone.acoustics().filterAmount();
+        syncedStart = zone.syncedStart();
+        syncAnchorTick = zone.syncAnchorTick();
+        motion = zone.motion();
+        doppler = zone.doppler();
+        group = zone.group();
+        refill(editors, zone.editors());
         triggersMask = zone.triggersMask();
         target = null;
         loadCue(zone.cue());
@@ -175,7 +208,8 @@ public final class InspectorState {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape(), channel, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
                 attenuationDistance, occlusion, triggersMask, toCue(), toConditions(),
-                new ZoneAcoustics(reverbPreset, reverbMix), falloff);
+                new ZoneAcoustics(reverbPreset, reverbMix, echo, toneFilter, filterAmount), falloff, motion, doppler,
+                group, syncedStart, syncAnchorTick, editors);
     }
 
     /**
@@ -302,7 +336,8 @@ public final class InspectorState {
     // ---- bindings -----------------------------------------------------------------------------------------------
 
     public void load(AcousticBinding binding) {
-        kind = binding.target() instanceof BindingTarget.Block ? Kind.BLOCK : Kind.ENTITY;
+        kind = binding.target() instanceof BindingTarget.Block ? Kind.BLOCK
+                : binding.target() instanceof BindingTarget.World ? Kind.WORLD : Kind.ENTITY;
         id = binding.id();
         ownerUuid = binding.ownerUuid();
         ownerName = binding.ownerName();
@@ -322,6 +357,10 @@ public final class InspectorState {
         proximityRadius = binding.proximityRadius();
         directivity = binding.directivity();
         falloff = binding.falloff();
+        motion = binding.motion();
+        doppler = binding.doppler();
+        group = binding.group();
+        refill(editors, binding.editors());
         loadCue(binding.cue());
         loadConditions(binding.conditions());
     }
@@ -332,7 +371,7 @@ public final class InspectorState {
         }
         return new AcousticBinding(id, ownerUuid, ownerName, label, target, triggersMask, toCue(), toConditions(),
                 channel, priority, fadeInMs, fadeOutMs, spatialMode, attenuationDistance, muteVanillaSound,
-                proximityRadius, directivity, falloff);
+                proximityRadius, directivity, falloff, motion, doppler, group, editors);
     }
 
     public boolean hasBindingTrigger(BindingTrigger trigger) {
@@ -341,7 +380,12 @@ public final class InspectorState {
 
     /** The triggers that make sense for what is being edited (the server drops the others). */
     public static int allowedBindingTriggers(Kind kind) {
-        return kind == Kind.BLOCK ? BLOCK_TRIGGERS : kind == Kind.ENTITY ? ENTITY_TRIGGERS : 0;
+        return switch (kind) {
+            case BLOCK -> BLOCK_TRIGGERS;
+            case ENTITY -> ENTITY_TRIGGERS;
+            case WORLD -> BindingTrigger.WORLD_MASK;
+            case ZONE -> 0;
+        };
     }
 
     public void setTrigger(int bit, boolean on) {
@@ -415,11 +459,12 @@ public final class InspectorState {
         analogMapping = cue.analogMapping();
         scatterRadius = cue.scatterRadius();
         tempo = cue.tempo();
+        chance = cue.chance();
     }
 
     public SoundCueProfile toCue() {
         return new SoundCueProfile(cueName, clips, mode, volume, basePitch, pitchVariance, volumeVariance,
-                cooldownTicks, minGapTicks, maxGapTicks, analogMapping, scatterRadius, tempo);
+                cooldownTicks, minGapTicks, maxGapTicks, analogMapping, scatterRadius, tempo, chance);
     }
 
     public CueClip clip() {
@@ -522,6 +567,15 @@ public final class InspectorState {
         reverbPreset = o.reverbPreset;
         reverbMix = o.reverbMix;
         falloff = o.falloff;
+        echo = o.echo;
+        toneFilter = o.toneFilter;
+        filterAmount = o.filterAmount;
+        syncedStart = o.syncedStart;
+        syncAnchorTick = o.syncAnchorTick;
+        motion = o.motion;
+        doppler = o.doppler;
+        group = o.group;
+        refill(editors, o.editors);
         target = o.target;
         proximityRadius = o.proximityRadius;
         directivity = o.directivity;
@@ -553,6 +607,7 @@ public final class InspectorState {
         analogMapping = o.analogMapping;
         scatterRadius = o.scatterRadius;
         tempo = o.tempo;
+        chance = o.chance;
     }
 
     private static <T> void refill(List<T> into, List<T> from) {
@@ -583,7 +638,10 @@ public final class InspectorState {
                 && suppressVanillaMusic == o.suppressVanillaMusic && silenceZone == o.silenceZone
                 && silencedCategoriesMask == o.silencedCategoriesMask && occlusion == o.occlusion
                 && reverbPreset == o.reverbPreset && Float.compare(reverbMix, o.reverbMix) == 0
-                && falloff == o.falloff && Objects.equals(target, o.target)
+                && falloff == o.falloff && echo.equals(o.echo) && toneFilter == o.toneFilter
+                && Float.compare(filterAmount, o.filterAmount) == 0 && syncedStart == o.syncedStart
+                && syncAnchorTick == o.syncAnchorTick && motion.equals(o.motion) && Float.compare(doppler, o.doppler) == 0
+                && group.equals(o.group) && sameList(editors, o.editors) && Objects.equals(target, o.target)
                 && Float.compare(proximityRadius, o.proximityRadius) == 0 && directivity.equals(o.directivity)
                 && Objects.equals(entityUuid, o.entityUuid) && Objects.equals(entityType, o.entityType)
                 && Objects.equals(entityName, o.entityName) && time == o.time && weather == o.weather
@@ -597,7 +655,8 @@ public final class InspectorState {
                 && Float.compare(basePitch, o.basePitch) == 0 && Float.compare(pitchVariance, o.pitchVariance) == 0
                 && Float.compare(volumeVariance, o.volumeVariance) == 0 && cooldownTicks == o.cooldownTicks
                 && minGapTicks == o.minGapTicks && maxGapTicks == o.maxGapTicks && analogMapping == o.analogMapping
-                && Float.compare(scatterRadius, o.scatterRadius) == 0 && tempo.equals(o.tempo);
+                && Float.compare(scatterRadius, o.scatterRadius) == 0 && tempo.equals(o.tempo)
+                && Float.compare(chance, o.chance) == 0;
     }
 
     private static <T> boolean sameList(List<T> a, List<T> b) {
