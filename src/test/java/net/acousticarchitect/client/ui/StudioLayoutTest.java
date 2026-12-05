@@ -79,6 +79,27 @@ class StudioLayoutTest {
     }
 
     @Test
+    void undoAndRedoSitTogetherBetweenTheTitleAndTheTutorialButton() {
+        for (int[] s : SIZES) {
+            StudioLayout l = layout(s[0], s[1], false);
+            String at = " at " + s[0] + "x" + s[1];
+            assertInside(l.undo, s[0], s[1], "undo" + at);
+            assertInside(l.redo, s[0], s[1], "redo" + at);
+            assertEquals(l.undo.right(), l.redo.x, "the two buttons touch" + at);
+            assertEquals(l.undo.y, l.redo.y);
+            assertEquals(l.tutorial.y, l.undo.y, "on the header's control line" + at);
+            assertEquals(l.tutorial.h, l.undo.h);
+            assertEquals(l.undo.w, l.redo.w);
+            assertTrue(l.redo.right() < l.tutorial.x, "a gap before the tutorial button" + at);
+            assertTrue(l.title.right() < l.undo.x, "a gap after the title" + at);
+            assertTrue(l.header.contains(l.undo.x, l.undo.y) && l.header.contains(l.redo.x, l.redo.y));
+            for (Rect other : new Rect[] {l.title, l.tutorial, l.masterVolume, l.close}) {
+                assertFalse(l.undo.intersects(other) || l.redo.intersects(other), "header controls collide" + at);
+            }
+        }
+    }
+
+    @Test
     void theDesignMinimumHasWorkableSpace() {
         StudioLayout l = layout(640, 360, false);
         assertFalse(l.compact);

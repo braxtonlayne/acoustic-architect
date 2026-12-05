@@ -9,6 +9,7 @@ import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -19,6 +20,8 @@ import org.lwjgl.glfw.GLFW;
  *   <li>Wheel and Up/Down do the same.</li>
  *   <li>With keyboard focus, typing digits replaces the value; Enter (or leaving the field) commits it clamped to
  *       the range, Escape puts the old value back.</li>
+ *   <li>A field may have an {@link #openEnd open end}: one value just outside the range that is shown as a word
+ *       ("off", "no limit"). Stepping past that end of the range, or clearing the field, selects it.</li>
  * </ul>
  */
 public class AANumberField extends AbstractWidget implements AATickable {
@@ -41,6 +44,12 @@ public class AANumberField extends AbstractWidget implements AATickable {
     private boolean valueDirty = true;
     private String label = "";
     private boolean labelDirty = true;
+    @Nullable
+    private AATooltip tooltip;
+
+    private boolean open;
+    private int openValue, resumeValue;
+    private String openText = "";
 
     public AANumberField(int x, int y, int width, Component label, int min, int max, int value, String suffix,
                          IntConsumer onChange) {
@@ -60,8 +69,53 @@ public class AANumberField extends AbstractWidget implements AATickable {
         this(x, y, width, label, min, max, value, "", onChange);
     }
 
+    public AANumberField tooltip(@Nullable Component text) {
+        tooltip = text == null ? null : AATooltip.of(text);
+        return this;
+    }
+
+    /**
+     * Gives the field an open end: {@code openValue} (outside {@code min..max}) is a valid value shown as
+     * {@code text}. The first step away from it lands on {@code resume}. Call {@link #setValue} afterwards if the
+     * field should start on the open value (the constructor clamped it into the range).
+     */
+    public AANumberField openEnd(int openValue, int resume, String text) {
+        if (openValue >= min && openValue <= max) {
+            throw new IllegalArgumentException("the open value must lie outside the range");
+        }
+        this.open = true;
+        this.openValue = openValue;
+        this.resumeValue = Math.max(min, Math.min(max, resume));
+        this.openText = text;
+        valueDirty = true;
+        return this;
+    }
+
     private int clamp(long v) {
+        if (open && v == openValue) {
+            return openValue;
+        }
         return (int) Math.max(min, Math.min(max, v));
+    }
+
+    /**
+     * The value {@code delta} steps away from {@code value} in a field of {@code min..max}. With an open end
+     * ({@code open}): stepping out of the range on the open value's side selects it, and any step from the open
+     * value lands on {@code resume}.
+     */
+    public static int step(int value, long delta, int min, int max, boolean open, int openValue, int resume) {
+        if (open && value == openValue) {
+            return delta == 0 ? value : resume;
+        }
+        long next = value + delta;
+        if (open && ((openValue < min && next < min) || (openValue > max && next > max))) {
+            return openValue;
+        }
+        return (int) Math.max(min, Math.min(max, next));
+    }
+
+    private int stepped(long delta) {
+        return step(value, delta, min, max, open, openValue, resumeValue);
     }
 
     public int value() {
@@ -99,6 +153,9 @@ public class AANumberField extends AbstractWidget implements AATickable {
                 parsed = parsed * 10 + (typed.charAt(i) - '0');
             }
             change(negative ? -parsed : parsed);
+        } else if (open && typed.length() == 0) {
+            // An emptied field means the open end: "no limit", "off".
+            change(openValue);
         }
         typed.setLength(0);
     }
@@ -125,8 +182,8 @@ public class AANumberField extends AbstractWidget implements AATickable {
         AATheme.well(g, x, y, w, h, editing ? AATheme.ACCENT : hot ? AATheme.BORDER_STRONG : AATheme.BORDER);
 
         int zone = !hot ? 0 : mouseX < x + STEPPER_W ? -1 : mouseX >= x + w - STEPPER_W ? 1 : 0;
-        stepper(g, x + 1, y + 1, AAIcon.MINUS, zone == -1, heldDir == -1, value > min);
-        stepper(g, x + w - STEPPER_W, y + 1, AAIcon.PLUS, zone == 1, heldDir == 1, value < max);
+        stepper(g, x + 1, y + 1, AAIcon.MINUS, zone == -1, heldDir == -1, stepped(-1) != value);
+        stepper(g, x + w - STEPPER_W, y + 1, AAIcon.PLUS, zone == 1, heldDir == 1, stepped(1) != value);
         if (focused && !editing && AATheme.focusVisible(this)) {
             AATheme.focusRing(g, x, y, w, h);
         }
@@ -136,6 +193,8 @@ public class AANumberField extends AbstractWidget implements AATickable {
             StringBuilder sb = valueText.clear().sb;
             if (editing) {
                 sb.append(typed);
+            } else if (open && value == openValue) {
+                sb.append(openText);
             } else {
                 if (value < 0) {
                     sb.append('-');
@@ -157,6 +216,9 @@ public class AANumberField extends AbstractWidget implements AATickable {
         AATheme.text(g, font, valueText, vx, y + AATheme.TEXT_DY, active ? AATheme.TEXT : AATheme.TEXT_DISABLED);
         if (editing && blink / 6 % 2 == 0) {
             AATheme.rect(g, textRight + 1, y + 3, textRight + 2, y + h - 3, AATheme.TEXT);
+        }
+        if (tooltip != null) {
+            tooltip.update(isHovered && !editing && heldDir == 0);
         }
     }
 
@@ -181,7 +243,7 @@ public class AANumberField extends AbstractWidget implements AATickable {
         heldDir = dir;
         heldTicks = 0;
         if (dir != 0) {
-            change((long) value + dir * stepSize());
+            change(stepped(dir * stepSize()));
         }
     }
 
@@ -194,7 +256,7 @@ public class AANumberField extends AbstractWidget implements AATickable {
     public void aaTick() {
         blink++;
         if (heldDir != 0 && ++heldTicks > 8 && heldTicks % 2 == 0) {
-            change((long) value + heldDir * stepSize());
+            change(stepped(heldDir * stepSize()));
         }
     }
 
@@ -204,7 +266,7 @@ public class AANumberField extends AbstractWidget implements AATickable {
             return false;
         }
         commit();
-        change((long) value + (delta > 0 ? 1 : -1) * stepSize());
+        change(stepped((delta > 0 ? 1 : -1) * stepSize()));
         return true;
     }
 
@@ -216,11 +278,11 @@ public class AANumberField extends AbstractWidget implements AATickable {
         switch (keyCode) {
             case GLFW.GLFW_KEY_UP -> {
                 commit();
-                change((long) value + stepSize());
+                change(stepped(stepSize()));
             }
             case GLFW.GLFW_KEY_DOWN -> {
                 commit();
-                change((long) value - stepSize());
+                change(stepped(-stepSize()));
             }
             case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
                 if (!editing) {
@@ -285,6 +347,6 @@ public class AANumberField extends AbstractWidget implements AATickable {
     @Override
     protected void updateWidgetNarration(NarrationElementOutput output) {
         output.add(NarratedElementType.TITLE, Component.empty().append(getMessage()).append(": ")
-                .append(Integer.toString(value)).append(suffix));
+                .append(open && value == openValue ? openText : Integer.toString(value) + suffix));
     }
 }
