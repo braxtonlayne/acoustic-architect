@@ -8,6 +8,7 @@ import net.acousticarchitect.AcousticArchitect;
 import net.acousticarchitect.core.EntityTypeIds;
 import net.acousticarchitect.core.binding.AcousticBinding;
 import net.acousticarchitect.core.binding.BindingTrigger;
+import net.acousticarchitect.core.group.GroupState;
 import net.acousticarchitect.core.spatial.BindingIndex;
 import net.acousticarchitect.item.AcousticReelItem;
 import net.acousticarchitect.server.ZoneService;
@@ -323,6 +324,8 @@ public final class TriggerEvents {
         LivingEntity entity;
         @Nullable
         ServerLevel level;
+        @Nullable
+        GroupState groups;
 
         @Nullable
         @Override
@@ -338,7 +341,7 @@ public final class TriggerEvents {
 
         @Override
         public void fire(AcousticBinding binding, BindingTrigger trigger) {
-            CueSender.play(level, binding, trigger, entity.getX(), entity.getY(0.5), entity.getZ(), entity.getId(), -1);
+            CueSender.fire(level, groups, binding, trigger, entity.getX(), entity.getY(0.5), entity.getZ(), entity.getId(), -1);
         }
     }
 
@@ -348,12 +351,14 @@ public final class TriggerEvents {
         EntityCue cue = ENTITY_CUE;
         cue.entity = entity;
         cue.level = state.level();
+        cue.groups = state.data().groups();
         try {
             TriggerDispatch.fireEntity(state.data().bindings(), entity.getUUID(), cue, trigger,
                     cue.level.getGameTime(), TriggerRegistry.cooldowns(), cue);
         } finally {
             cue.entity = null;
             cue.level = null;
+            cue.groups = null;
         }
     }
 

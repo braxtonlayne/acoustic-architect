@@ -443,6 +443,9 @@ public final class E2eScenario {
                 step("30 tempo layers: stem fade starts on a bar line", this::stepTempoLayers);
                 step("31 custom music disc: burn, jukebox plays it, comparator, eject and break stop it", this::stepDisc);
                 step("32 sound around corners: an open doorway occludes less than a shut one", this::stepSoundAroundCorners);
+                step("36 trigger chance: 0% never fires, 100% always fires", this::stepTriggerChance);
+                step("37 zone groups: /acoustic group off silences, on restores", this::stepGroups);
+                step("38 world events: thunder start fires a world binding", this::stepWorldEvents);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
                 if (res.failed() == 0) {
                     progress.finished(); // everything passed: the next run is a full one
@@ -3866,6 +3869,198 @@ public final class E2eScenario {
                     }
                     return null;
                 }));
+            }
+        }
+
+        // ---- steps 36-38: trigger chance, groups, world events (wave J) ------------------------------------------------
+
+        /** A one-shot bell on every redstone edge of the step-1 stone block, with a trigger chance. */
+        private AcousticBinding edgeBinding(String label, float chance, String group) throws Exception {
+            AcousticBinding b = binding(label, new BindingTarget.Block(stonePos.asLong()),
+                    BindingTrigger.REDSTONE_RISING.bit() | BindingTrigger.REDSTONE_FALLING.bit(), PlaybackMode.ONE_SHOT,
+                    BELL, ClipRange.FULL, 0, AnalogMapping.NONE);
+            return b.withCue(b.cue().withChance(chance)).withGroup(group);
+        }
+
+        private int edgeCues(UUID binding) {
+            return cues(binding, BindingTrigger.REDSTONE_RISING) + cues(binding, BindingTrigger.REDSTONE_FALLING);
+        }
+
+        /** Pulls the step-1 lever {@code n} times, 250 ms apart: every pull is one rising or falling edge. */
+        private void pullEdges(int n) throws Exception {
+            for (int i = 0; i < n; i++) {
+                pull();
+                Thread.sleep(250);
+            }
+        }
+
+        /**
+         * 36: the server rolls a binding's chance once per fire. Two bindings on the same block: chance 0 never sends a
+         * cue, chance 1 sends one for every edge. Then a zone sting, rolled by the client: an ON_ENTER zone at chance 0
+         * stays silent on every entry while one at chance 1 plays each time.
+         */
+        private void stepTriggerChance() throws Exception {
+            teleport(stonePos.getX() + 0.5, homeY, stonePos.getZ() + 3.5, 180f, 0f); // within edit reach
+            AcousticBinding never = edgeBinding("E2E Chance 0", 0f, "");
+            AcousticBinding always = edgeBinding("E2E Chance 1", 1f, "");
+            BlockPos center = home.offset(-60, 0, 100);
+            UUID owner = onClient(() -> mc.player.getUUID());
+            String name = onClient(() -> mc.player.getGameProfile().getName());
+            SoundCueProfile sting = new SoundCueProfile("E2E sting", List.of(new CueClip(
+                    new AudioSourceRef.Vanilla(CoreCodec.parseId(BELL)), ClipRange.FULL)),
+                    PlaybackMode.ONE_SHOT, 1f, 1f, 0f, 0f, 0, 0, 0, AnalogMapping.NONE);
+            ZoneShape box = new ZoneShape.Box(center.offset(-3, -1, -3), center.offset(3, 4, 3));
+            AcousticZone silent = AcousticZone.create(owner, name, box).withLabel("E2E Sting 0").withChannel(Channel.SFX)
+                    .withTriggersMask(net.acousticarchitect.core.zone.ZoneTrigger.ON_ENTER.bit())
+                    .withCue(sting.withChance(0f));
+            AcousticZone loud = AcousticZone.create(owner, name, box).withLabel("E2E Sting 1").withChannel(Channel.SFX)
+                    .withTriggersMask(silent.triggersMask()).withCue(sting.withChance(1f));
+            UUID silentId = silent.id();
+            UUID loudId = loud.id();
+            try {
+                upsert(never);
+                upsert(always);
+                waitClient("both chance bindings in the client cache", 5_000, () -> {
+                    AcousticBinding[] at = ClientZoneCache.get().bindings().at(stonePos.asLong());
+                    return at != null && java.util.Arrays.stream(at).filter(b -> b.id().equals(never.id())
+                            || b.id().equals(always.id())).count() == 2;
+                });
+                pullEdges(10);
+                long t0 = System.nanoTime();
+                while (edgeCues(always.id()) < 10 && System.nanoTime() - t0 < 5_000_000_000L) {
+                    Thread.sleep(20);
+                }
+                Thread.sleep(500);
+                info("10 lever edges: chance 1 got " + edgeCues(always.id()) + " cues, chance 0 got " + edgeCues(never.id()));
+                check(edgeCues(always.id()) == 10, "chance 1 should fire on every edge, got " + edgeCues(always.id()));
+                check(edgeCues(never.id()) == 0, "chance 0 fired " + edgeCues(never.id()) + " times");
+
+                teleport(center.getX() + 0.5, homeY, center.getZ() + 8.5, 180f, 0f); // within reach, outside
+                putZone(silent);
+                putZone(loud);
+                for (int visit = 1; visit <= 3; visit++) {
+                    enter(center);
+                    waitClient("the chance-1 sting on entry " + visit, 6_000, () -> !instancesFor(loudId).isEmpty());
+                    check(onClient(() -> instancesFor(silentId).isEmpty()), "the chance-0 sting played on entry " + visit);
+                    teleport(center.getX() + 0.5, homeY, center.getZ() + 8.5, 180f, 0f);
+                    waitClient("the sting to end", 10_000, () -> instancesFor(loudId).isEmpty());
+                    check(onClient(() -> instancesFor(silentId).isEmpty()), "the chance-0 sting played after entry " + visit);
+                }
+                info("3 entries: the chance-1 sting played each time, the chance-0 sting never");
+                checkLogClean("trigger chance");
+            } finally {
+                quietly("delete chance 0 binding", () -> deleteBinding(never.id()));
+                quietly("delete chance 1 binding", () -> deleteBinding(always.id()));
+                quietly("delete sting 0 zone", () -> removeZone(silentId));
+                quietly("delete sting 1 zone", () -> removeZone(loudId));
+                quietly("leave sting zones", this::leaveToHome);
+            }
+        }
+
+        /**
+         * 37: {@code /acoustic group e2e_grp off} fades out a playing zone of the group and stops the server firing a
+         * binding of the group; {@code on} brings both back. {@code /acoustic group list} shows the group.
+         */
+        private void stepGroups() throws Exception {
+            String group = "e2e_grp";
+            BlockPos center = home.offset(-60, 0, 120);
+            UUID owner = onClient(() -> mc.player.getUUID());
+            String name = onClient(() -> mc.player.getGameProfile().getName());
+            teleport(stonePos.getX() + 0.5, homeY, stonePos.getZ() + 3.5, 180f, 0f);
+            AcousticBinding bell = edgeBinding("E2E Group bell", 1f, group);
+            teleport(center.getX() + 0.5, homeY, center.getZ() + 8.5, 180f, 0f);
+            AcousticZone zone = AcousticZone.create(owner, name, new ZoneShape.Box(center.offset(-3, -1, -3), center.offset(3, 4, 3)))
+                    .withLabel("E2E Group zone").withChannel(Channel.MUSIC).withFades(500, 500)
+                    .withCue(loopCue("E2E group loop", List.of(musicClip(net.acousticarchitect.core.cue.LayerRule.ALWAYS)),
+                            PlaybackMode.LOOP))
+                    .withGroup(group);
+            UUID id = zone.id();
+            try {
+                putZone(zone);
+                enter(center);
+                waitClient("the group's zone to play", 8_000, () -> !instancesFor(id).isEmpty());
+                List<String> out = runCommand("acoustic group " + group + " off");
+                info("off> " + out);
+                check(out.toString().contains("group.off"), "no success message from group off: " + out);
+                waitClient("the client to know the group is off", 5_000, () -> !ClientZoneCache.get().groups().isEnabled(group));
+                long gone = waitClient("the zone to fade out", 8_000, () -> instancesFor(id).isEmpty());
+                info("zone silent " + gone + " ms after the client saw the group switched off");
+                Thread.sleep(1_000);
+                check(onClient(() -> instancesFor(id).isEmpty()), "the zone came back while its group is off");
+                out = runCommand("acoustic group list");
+                info("list> " + out);
+                check(out.toString().contains(group) && out.toString().contains("group.state.off"),
+                        "group list does not show " + group + " as off: " + out);
+
+                teleport(stonePos.getX() + 0.5, homeY, stonePos.getZ() + 3.5, 180f, 0f);
+                upsert(bell);
+                waitClient("the group bell in the client cache", 5_000, () -> ClientZoneCache.get().bindings().get(bell.id()) != null);
+                pullEdges(2);
+                Thread.sleep(500);
+                check(edgeCues(bell.id()) == 0, "a binding of a disabled group fired " + edgeCues(bell.id()) + " times");
+
+                out = runCommand("acoustic group " + group + " on");
+                check(out.toString().contains("group.on"), "no success message from group on: " + out);
+                waitClient("the client to know the group is on", 5_000, () -> ClientZoneCache.get().groups().isEnabled(group));
+                pullEdges(2);
+                waitCueFor(bell.id(), BindingTrigger.REDSTONE_RISING, 1, "group back on", 4_000);
+                check(edgeCues(bell.id()) == 2, "the bell should fire on both edges once on, got " + edgeCues(bell.id()));
+                enter(center);
+                waitClient("the zone to play again", 8_000, () -> !instancesFor(id).isEmpty());
+                info("group on: the zone plays again and the binding fires on both edges");
+                checkLogClean("zone groups");
+            } finally {
+                quietly("switch the group back on", () -> runCommand("acoustic group " + group + " on"));
+                quietly("delete group bell", () -> deleteBinding(bell.id()));
+                quietly("delete group zone", () -> removeZone(id));
+                quietly("leave group zone", this::leaveToHome);
+            }
+        }
+
+        /** Sets the overworld's weather; thunder ramps over about 100 ticks, so wait for {@code isThundering}. */
+        private void setThunder(boolean thunder) throws Exception {
+            onServer(sv -> {
+                if (thunder) {
+                    sv.overworld().setWeatherParameters(0, 6000, true, true);
+                } else {
+                    sv.overworld().setWeatherParameters(6000, 0, false, false);
+                }
+                return null;
+            });
+        }
+
+        /** 38: a dimension-wide world binding fires on the edges of thunder, started and stopped through the server. */
+        private void stepWorldEvents() throws Exception {
+            UUID owner = onClient(() -> mc.player.getUUID());
+            String name = onClient(() -> mc.player.getGameProfile().getName());
+            SoundCueProfile cue = new SoundCueProfile("E2E thunder", List.of(new CueClip(
+                    new AudioSourceRef.Vanilla(CoreCodec.parseId(BELL)), ClipRange.FULL)),
+                    PlaybackMode.ONE_SHOT, 1f, 1f, 0f, 0f, 0, 0, 0, AnalogMapping.NONE);
+            AcousticBinding storm = AcousticBinding.create(owner, name, BindingTarget.World.dimensionWide(),
+                    BindingTrigger.THUNDER_START.bit() | BindingTrigger.THUNDER_END.bit())
+                    .withLabel("E2E Thunder").withCue(cue).withSpatial(SpatialMode.UI_2D, 16f);
+            UUID id = storm.id();
+            try {
+                setThunder(false);
+                waitServer("clear weather", 15_000, sv -> !sv.overworld().isThundering());
+                upsert(storm);
+                waitClient("the world binding on the client", 5_000, () -> ClientZoneCache.get().worldBindings().stream()
+                        .anyMatch(b -> b.id().equals(id)));
+                Thread.sleep(300);
+                check(cues(id, BindingTrigger.THUNDER_START) == 0 && cues(id, BindingTrigger.THUNDER_END) == 0,
+                        "a thunder cue before any thunder");
+                setThunder(true);
+                waitCueFor(id, BindingTrigger.THUNDER_START, 1, "thunder started", 15_000);
+                check(onServer(sv -> sv.overworld().isThundering()), "the cue came before the server was thundering");
+                setThunder(false);
+                waitCueFor(id, BindingTrigger.THUNDER_END, 1, "thunder ended", 15_000);
+                Thread.sleep(300);
+                check(cues(id, BindingTrigger.THUNDER_START) == 1, "THUNDER_START fired "
+                        + cues(id, BindingTrigger.THUNDER_START) + " times for one storm");
+                checkLogClean("world events");
+            } finally {
+                quietly("clear the weather", () -> setThunder(false));
+                quietly("delete thunder binding", () -> deleteBinding(id));
             }
         }
 
