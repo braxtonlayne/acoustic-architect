@@ -140,6 +140,21 @@
       ]
     },
     {
+      "text": "groups",
+      "duration": 130,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "grp_title",
+          "rows": [
+            { "kind": "list_row", "label": "grp_off" },
+            { "kind": "list_row", "label": "grp_on" }
+          ],
+          "pointer": 0
+        },
+        { "type": "callout", "at": 30, "point": [4.5, 3.4, 1.5], "text": "grp_door", "color": "event" }
+      ]
+    },
+    {
       "text": "adventure",
       "duration": 150,
       "actions": [

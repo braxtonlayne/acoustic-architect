@@ -1,0 +1,103 @@
+{
+  "id": "sharing",
+  "icon": "minecraft:writable_book",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:smooth_stone",
+    "camera": { "yaw": 30, "pitch": 30, "zoom": 1 },
+    "blocks": [
+      { "pos": [4, 1, 3], "block": "minecraft:note_block" }
+    ]
+  },
+  "steps": [
+    {
+      "text": "why",
+      "duration": 110,
+      "actions": [
+        { "type": "highlight_box", "at": 5, "from": [2, 1, 2], "to": [6, 3, 4], "color": "music" },
+        { "type": "entity", "at": 10, "entity": "player", "point": [4.5, 1, 6.2], "yaw": 180 },
+        { "type": "callout", "at": 30, "point": [4.5, 3.4, 3.5], "text": "yours", "color": "music" },
+        { "type": "entity", "at": 15, "entity": "minecraft:villager", "point": [7.2, 1, 6.2], "yaw": 180 }
+      ]
+    },
+    {
+      "text": "studio",
+      "duration": 140,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.sharing",
+          "rows": [
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.editor_name", "value": "friend" },
+            { "kind": "button", "label": "screen.acoustic_architect.inspector.editor_add" },
+            { "kind": "list_row", "label": "friend" }
+          ],
+          "pointer": 1
+        },
+        { "type": "entity", "at": 10, "entity": "player", "point": [4.5, 1, 6.2], "yaw": 180 },
+        { "type": "entity", "at": 15, "entity": "minecraft:villager", "point": [7.2, 1, 6.2], "yaw": 180 }
+      ]
+    },
+    {
+      "text": "command",
+      "duration": 140,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "cmd_title",
+          "rows": [
+            { "kind": "list_row", "label": "cmd_add" },
+            { "kind": "list_row", "label": "cmd_list" },
+            { "kind": "list_row", "label": "cmd_remove" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "can",
+      "duration": 140,
+      "actions": [
+        { "type": "entity", "at": 0, "entity": "minecraft:villager", "point": [7.2, 1, 6.2], "to": [5.2, 1, 5.2], "walk": 40, "yaw": 180 },
+        { "type": "highlight_box", "at": 10, "from": [2, 1, 2], "to": [6, 3, 4], "color": "music", "id": "zone", "keep": true },
+        { "type": "callout", "at": 60, "point": [4.5, 3.4, 3.5], "text": "edits", "color": "music" },
+        {
+          "type": "studio", "at": 30, "title": "screen.acoustic_architect.inspector.section.shape",
+          "rows": [
+            { "kind": "list_row", "label": "edit_row" }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "cannot",
+      "duration": 130,
+      "actions": [
+        { "type": "entity", "at": 0, "entity": "minecraft:villager", "point": [5.2, 1, 5.2], "yaw": 180 },
+        { "type": "clear", "at": 0, "target": "zone" },
+        { "type": "highlight_box", "at": 5, "from": [2, 1, 2], "to": [6, 3, 4], "color": "silence" },
+        {
+          "type": "studio", "at": 15, "title": "screen.acoustic_architect.inspector.section.sharing",
+          "rows": [
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.editor_name", "value": "friend" },
+            { "kind": "button", "label": "screen.acoustic_architect.inspector.editor_add" }
+          ],
+          "pointer": 1
+        },
+        { "type": "callout", "at": 40, "point": [4.5, 3.4, 3.5], "text": "owner_only", "color": "silence" }
+      ]
+    },
+    {
+      "text": "limits",
+      "duration": 130,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.sharing",
+          "rows": [
+            { "kind": "list_row", "label": "friend" },
+            { "kind": "list_row", "label": "count" }
+          ],
+          "pointer": 1
+        }
+      ]
+    }
+  ]
+}

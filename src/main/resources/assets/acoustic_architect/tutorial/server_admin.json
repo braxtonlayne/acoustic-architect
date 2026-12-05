@@ -91,6 +91,22 @@
         {"type": "item", "at": 60, "point": [6.5, 2.6, 4.0], "item": "minecraft:note_block"},
         {"type": "callout", "at": 75, "point": [6.5, 3.1, 4.0], "text": "unused", "color": "silence"}
       ]
+    },
+    {
+      "text": "more_commands",
+      "duration": 130,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "cmds_title",
+          "rows": [
+            { "kind": "list_row", "label": "cmd_group" },
+            { "kind": "list_row", "label": "cmd_editors" },
+            { "kind": "list_row", "label": "cmd_burn" },
+            { "kind": "list_row", "label": "cmd_give" }
+          ],
+          "pointer": 0
+        }
+      ]
     }
   ]
 }

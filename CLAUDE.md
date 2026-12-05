@@ -133,6 +133,31 @@ warnings from our code and no stubbed methods, TODOs or placeholder logic.
   (`studioControl` in `E2eScenario`), not by clicking at positions.
 - The overlay draws the selected zone's route (`OverlayGeometry.route`); bindings have no selection, so no route.
 
+## Wave J notes (protocol 3)
+- Data and runtime are described in docs/SPEC.md "Wave J data additions"; the player-facing summary is next to it.
+  New fields are appended everywhere (record components, buffer order, NBT keys written only when not default).
+- World event bindings (`BindingTarget.World`) live in their own list, `BindingIndex.worldBindings()`, not in the chunk
+  index, and are op-only (level 2, `WORLD_BINDING_NEEDS_OP`). They sync to every player of the dimension through
+  `WorldBindingsSync`. Raid triggers come from `RaidMixin`, which has not been tested in game yet (no raid in e2e).
+- Groups: per dimension, the disabled names are in `AcousticSavedData.groups()` and reach clients through `GroupSync`
+  (full on login, respawn and dimension change, a delta when switched). Operators switch them with `/acoustic group`.
+- Chance is rolled on the server for bindings (everyone hears the same) and on the client for zones (per sting, per
+  playlist or scatter clip). LOOP and LAYERED ignore it; a failed roll still uses up the cooldown.
+- Synced start: `ZoneService` writes the zone's `syncAnchorTick` (game time) on every save, so each save restarts the
+  shared timeline; clients never choose it. A synced zone's route follows the same timeline.
+- Echo goes on aux send 1 (reverb keeps send 0); the tone filter and the occlusion low-pass share one direct filter
+  per source (`DirectFilterMix`). Only the mod's own sounds get either.
+- Doppler works through the relative velocity of our sources only: the OpenAL listener stays at rest and vanilla
+  sources never get a velocity, so vanilla sound is never shifted.
+- `AANetwork.register()` assigns message ids in registration order: new messages go at the end, never in the middle.
+- Custom discs are vanilla `RecordItem`s whose track plays through our own playback (`DiscPlay`/`DiscStop`); a disc
+  stores only the track hash, so deleting the file (audio gc does not count discs) silences it.
+- Trusted editors (`core.access.Editor`) edit and delete like the owner but cannot change the editors list or the owner
+  (`ZoneRules.checkManageEditors`).
+- Tutorial chapters for all of this: custom_discs, sound_corners, echo_and_filter, moving_sounds, synced_playback,
+  zone_groups, world_events, sharing; chance in playback_modes, discs in custom_audio, the wave J commands in
+  mapmaker_commands and server_admin. Texts quote Studio labels from en_us.json, so rename a label and re-read them.
+
 ## Tutorial (`/acousticarchitect tutorial`)
 - Chapters are data: `assets/acoustic_architect/tutorial/<id>.json` + an entry in `tutorial/index.json` + `tutorial.acoustic_architect.<id>.*`
   lang keys. The format and every action are documented in `docs/TUTORIAL_FORMAT.md`; `TutorialContentTest` validates all

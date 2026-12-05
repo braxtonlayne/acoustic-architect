@@ -1,0 +1,114 @@
+{
+  "id": "world_events",
+  "icon": "minecraft:lightning_rod",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:grass_block",
+    "camera": { "yaw": 30, "pitch": 30, "zoom": 1 },
+    "blocks": [
+      { "pos": [4, 1, 4], "block": "minecraft:lightning_rod" }
+    ]
+  },
+  "steps": [
+    {
+      "text": "idea",
+      "duration": 110,
+      "actions": [
+        { "type": "highlight_sphere", "at": 5, "center": [4.5, 1.5, 4.5], "radius": 4.5, "color": "event" },
+        { "type": "sound", "at": 25, "for": 70, "point": [4.5, 1.8, 4.5], "channel": "ambient", "play": "minecraft:block.note_block.bell" },
+        { "type": "callout", "at": 40, "point": [4.5, 2.8, 4.5], "text": "not_a_block", "color": "event" }
+      ]
+    },
+    {
+      "text": "tab",
+      "duration": 140,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.tabs",
+          "rows": [
+            { "kind": "tab", "label": "screen.acoustic_architect.inspector.tab.world" },
+            { "kind": "dropdown", "label": "screen.acoustic_architect.world.pick", "value": "screen.acoustic_architect.world.pick.none" },
+            { "kind": "button", "label": "screen.acoustic_architect.world.new" }
+          ],
+          "pointer": 2
+        },
+        { "type": "item", "at": 30, "point": [4.5, 3.4, 6], "item": "acoustic_architect:tuning_baton", "click": "sneak_right" }
+      ]
+    },
+    {
+      "text": "area",
+      "duration": 140,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.world",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.world_area", "value": "screen.acoustic_architect.inspector.world_area.radius" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.center_x", "value": "num_x" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.center_z", "value": "num_z" },
+            { "kind": "button", "label": "screen.acoustic_architect.inspector.world_here" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.world_radius", "value": "num_r" }
+          ],
+          "pointer": 4
+        },
+        { "type": "highlight_sphere", "at": 30, "center": [4.5, 1.5, 4.5], "radius": 4, "color": "event" },
+        { "type": "callout", "at": 50, "point": [4.5, 2.6, 4.5], "text": "area_centre", "color": "event" }
+      ]
+    },
+    {
+      "text": "triggers",
+      "duration": 150,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.world",
+          "rows": [
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.raid_start", "value": "screen.acoustic_architect.tutorial.toggle.on" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.raid_end" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.thunder_start", "value": "screen.acoustic_architect.tutorial.toggle.on" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.thunder_end" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.player_death" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.night_skipped" }
+          ],
+          "pointer": 2
+        }
+      ]
+    },
+    {
+      "text": "advancement",
+      "duration": 130,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.world",
+          "rows": [
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.advancement_earned", "value": "screen.acoustic_architect.tutorial.toggle.on" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.world_advancement", "value": "adv_id" }
+          ],
+          "pointer": 1
+        }
+      ]
+    },
+    {
+      "text": "where",
+      "duration": 150,
+      "actions": [
+        { "type": "sound", "at": 15, "for": 50, "point": [2.5, 1.5, 6.5], "channel": "sfx", "play": "minecraft:block.note_block.bell" },
+        { "type": "callout", "at": 25, "point": [2.5, 2, 6.5], "text": "died_here", "color": "silence" },
+        { "type": "entity", "at": 60, "entity": "player", "point": [6.5, 1, 6.5], "to": [7.5, 1, 5], "walk": 40 },
+        { "type": "sound", "at": 75, "for": 60, "point": [7, 1.5, 6], "channel": "ambient", "play": "minecraft:block.note_block.chime" },
+        { "type": "callout", "at": 90, "point": [7, 2.6, 6], "text": "follows", "color": "accent" }
+      ]
+    },
+    {
+      "text": "tips",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.chance" }
+          ],
+          "pointer": 0
+        }
+      ]
+    }
+  ]
+}
