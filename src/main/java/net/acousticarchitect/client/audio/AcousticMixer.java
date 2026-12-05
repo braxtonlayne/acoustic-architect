@@ -40,7 +40,12 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeConfigSpec;
 
@@ -91,6 +96,11 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     private final ObjectOpenHashSet<UUID> proximityActiveSet = new ObjectOpenHashSet<>();
     private final ObjectArrayList<UUID> proximityActive = new ObjectArrayList<>();
     private final LevelSolids solids = new LevelSolids();
+    /** Made on the first path search; about 1 MB, so sounds that are never occluded do not pay for it. */
+    @Nullable
+    private SoundPathFinder pathFinder;
+    /** Where the next occlusion cycle starts looking for sounds that need a path search (round-robin). */
+    private int searchCursor;
     private final ObjectOpenHashSet<String> warnedMissing = new ObjectOpenHashSet<>();
     private final LayerState layers = new LayerState();
     private final AudioResolver.Located[] stemAudio = new AudioResolver.Located[SoundCueProfile.MAX_LAYERS];
@@ -796,14 +806,62 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         }
         Vec3 c = camera.getPosition();
         solids.level = level;
-        for (int i = 0; i < live.size(); i++) {
+        boolean corners = AAConfig.CLIENT.soundAroundCorners.get();
+        int searches = PathOcclusion.MAX_SEARCHES_PER_CYCLE;
+        int n = live.size();
+        int first = n == 0 ? 0 : searchCursor % n;
+        int resume = -1;
+        int lx = Mth.floor(c.x);
+        int ly = Mth.floor(c.y);
+        int lz = Mth.floor(c.z);
+        long listenerKey = BlockPos.asLong(lx, ly, lz);
+        for (int k = 0; k < n; k++) {
+            int i = first + k;
+            i = i >= n ? i - n : i;
             AcousticSoundInstance inst = live.get(i);
-            if (inst.isOcclusionEnabled()) {
-                int cells = OcclusionRay.count(solids, c.x, c.y, c.z, inst.getX(), inst.getY(), inst.getZ(),
-                        OCCLUSION_MAX_CELLS);
-                inst.setOcclusionTarget(OcclusionRay.amountFor(cells));
+            if (!inst.isOcclusionEnabled()) {
+                continue;
+            }
+            int cells = OcclusionRay.count(solids, c.x, c.y, c.z, inst.getX(), inst.getY(), inst.getZ(),
+                    OCCLUSION_MAX_CELLS);
+            float ray = OcclusionRay.amountFor(cells);
+            PathOcclusion.State path = inst.pathState();
+            if (cells == 0 || !corners) {
+                path.clear();
+                inst.setOcclusionRoute(cells == 0 ? PathOcclusion.ROUTE_NONE : PathOcclusion.ROUTE_DIRECT);
+                inst.setOcclusionTarget(ray);
+                continue;
+            }
+            path.tick();
+            int sx = Mth.floor(inst.getX());
+            int sy = Mth.floor(inst.getY());
+            int sz = Mth.floor(inst.getZ());
+            long sourceKey = BlockPos.asLong(sx, sy, sz);
+            double dx = inst.getX() - c.x;
+            double dy = inst.getY() - c.y;
+            double dz = inst.getZ() - c.z;
+            double straight = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (!path.fresh(listenerKey, sourceKey, cells)) {
+                if (searches > 0) {
+                    searches--;
+                    if (pathFinder == null) {
+                        pathFinder = new SoundPathFinder();
+                    }
+                    boolean found = pathFinder.find(solids, lx, ly, lz, sx, sy, sz, straight);
+                    path.store(listenerKey, sourceKey, cells, found, pathFinder.length(), pathFinder.turns());
+                } else if (resume < 0) {
+                    resume = i; // out of budget: this sound goes first next cycle
+                }
+            }
+            if (path.matches(listenerKey, sourceKey) && path.found()) {
+                inst.setOcclusionTarget(PathOcclusion.target(ray, true, path.length(), path.turns(), straight));
+                inst.setOcclusionRoute(path.length());
+            } else {
+                inst.setOcclusionTarget(ray);
+                inst.setOcclusionRoute(PathOcclusion.ROUTE_DIRECT);
             }
         }
+        searchCursor = Math.max(resume, 0);
         solids.level = null;
     }
 
@@ -833,6 +891,13 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         inst.setReverb(ReverbRouting.choose(own, emitter, listenerReverb));
     }
 
+    /** A shut door, trapdoor or fence gate: not a full cube, but sound does not get through it. */
+    private static boolean isClosedPanel(BlockState state) {
+        Block block = state.getBlock();
+        return (block instanceof DoorBlock || block instanceof TrapDoorBlock || block instanceof FenceGateBlock)
+                && !state.getValue(BlockStateProperties.OPEN);
+    }
+
     private static final class LevelSolids implements OcclusionRay.Solids {
         private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         @Nullable
@@ -842,7 +907,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         public boolean blocksSound(int x, int y, int z) {
             pos.set(x, y, z);
             BlockState state = level.getBlockState(pos);
-            return state.isSolidRender(level, pos);
+            return state.isSolidRender(level, pos) || isClosedPanel(state);
         }
     }
 

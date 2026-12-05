@@ -76,12 +76,15 @@ public final class AAConfig {
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> mutedCreators;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> mutedZones;
         public final ForgeConfigSpec.BooleanValue debugHud;
+        public final ForgeConfigSpec.BooleanValue soundAroundCorners;
 
         Client(ForgeConfigSpec.Builder b) {
             masterVolume = b.comment("Master volume for all Acoustic Architect audio (multiplied with the vanilla category sliders).")
                     .defineInRange("masterVolume", 1.0, 0.0, 1.0);
             debugHud = b.comment("Show the acoustic debug panel (zones you are in, the winner per channel, what is playing). Also toggled by the Debug HUD key in Controls.")
                     .define("debugHud", false);
+            soundAroundCorners = b.comment("Sounds behind a wall with an open doorway nearby are muffled less: the sound finds a short path through open cells to you. Zones still need their occlusion setting on.")
+                    .define("soundAroundCorners", true);
             maxClientCacheMB = b.comment("Size of the downloaded custom audio cache (.minecraft/cache/acoustic_architect).")
                     .defineInRange("maxClientCacheMB", 512, 16, 16_384);
             syncPreloadRadius = b.comment("Download custom audio for zones within this many blocks.")

@@ -93,6 +93,8 @@
   "hud.acoustic_architect.nothing_playing": "  nothing playing",
   "hud.acoustic_architect.playing": "  playing %s / %s, volume %s%%",
   "hud.acoustic_architect.playing_fading": "  fading %s / %s, volume %s%%",
+  "hud.acoustic_architect.route.direct": "    occluded: direct",
+  "hud.acoustic_architect.route.path": "    occluded: path %s blocks",
   "hud.acoustic_architect.title": "Acoustic debug",
   "hud.acoustic_architect.zone": "  %s (priority %s, %s)",
   "hud.acoustic_architect.zone_winner": "> %s (priority %s, %s)",

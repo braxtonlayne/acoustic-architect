@@ -98,6 +98,8 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     private float occlusionTarget;
     private float occlusionCurrent;
     private float occlusionApplied;
+    private final PathOcclusion.State pathState = new PathOcclusion.State();
+    private int occlusionRoute = PathOcclusion.ROUTE_NONE;
     private volatile float occlusionPending;
     private final Consumer<com.mojang.blaze3d.audio.Channel> occlusionTask =
             channel -> OcclusionFilter.apply(channel, this, occlusionPending);
@@ -618,6 +620,26 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
 
     public boolean isOcclusionEnabled() {
         return occlusionEnabled;
+    }
+
+    /** The cached propagation-path search of this sound (client thread; written by the mixer). */
+    PathOcclusion.State pathState() {
+        return pathState;
+    }
+
+    /** Sets what the debug HUD shows: {@link PathOcclusion#ROUTE_NONE}, {@link PathOcclusion#ROUTE_DIRECT} or the path length. */
+    void setOcclusionRoute(int route) {
+        occlusionRoute = route;
+    }
+
+    /** ROUTE_NONE when not occluded, ROUTE_DIRECT through the wall, else the path length in blocks. */
+    public int occlusionRoute() {
+        return occlusionRoute;
+    }
+
+    /** The occlusion amount the sound is ramping toward (the current amount lags it by the ramp). */
+    public float occlusionTargetAmount() {
+        return occlusionTarget;
     }
 
     public float occlusionAmount() {
