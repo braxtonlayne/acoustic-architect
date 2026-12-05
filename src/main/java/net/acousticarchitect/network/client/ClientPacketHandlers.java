@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import net.acousticarchitect.client.ClientZoneCache;
+import net.acousticarchitect.client.ClientPredicates;
 import net.acousticarchitect.client.CueSink;
 import net.acousticarchitect.core.binding.AcousticBinding;
 import net.acousticarchitect.core.binding.BindingTarget;
@@ -16,6 +17,8 @@ import net.acousticarchitect.network.s2c.EditResult;
 import net.acousticarchitect.network.s2c.EntityBindingsSync;
 import net.acousticarchitect.network.s2c.LibraryList;
 import net.acousticarchitect.network.s2c.PlayBindingCue;
+import net.acousticarchitect.network.s2c.PredicateBitsSync;
+import net.acousticarchitect.network.s2c.PredicateTableSync;
 import net.acousticarchitect.network.s2c.ServerSettings;
 import net.acousticarchitect.network.s2c.StopBindingCue;
 import net.acousticarchitect.network.s2c.UploadStatus;
@@ -101,6 +104,14 @@ public final class ClientPacketHandlers {
         if (fetcher != null) {
             fetcher.onUnavailable(message.sha256());
         }
+    }
+
+    public static void onPredicateTable(PredicateTableSync message) {
+        ClientPredicates.get().replace(message.ids(), message.predicates());
+    }
+
+    public static void onPredicateBits(PredicateBitsSync message) {
+        ClientPredicates.get().setBits(message.words());
     }
 
     public static void onLibraryList(LibraryList message) {

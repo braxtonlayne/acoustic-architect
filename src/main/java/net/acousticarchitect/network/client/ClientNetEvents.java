@@ -1,6 +1,7 @@
 package net.acousticarchitect.network.client;
 
 import net.acousticarchitect.AcousticArchitect;
+import net.acousticarchitect.client.ClientPredicates;
 import net.acousticarchitect.client.ClientSelection;
 import net.acousticarchitect.client.ClientZoneCache;
 import net.minecraftforge.api.distmarker.Dist;
@@ -32,6 +33,7 @@ public final class ClientNetEvents {
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientZoneCache.get().clear();
+        ClientPredicates.get().clear();
         ClientSelection.clearAll();
         ClientNetState.reset();
         NetworkAudioFetcher.disconnectCurrent();

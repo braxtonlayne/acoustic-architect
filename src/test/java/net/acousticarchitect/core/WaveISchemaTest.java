@@ -456,6 +456,14 @@ class WaveISchemaTest {
                 return 64;
             }
 
+            public boolean scoreMatches(net.acousticarchitect.core.predicate.ScoreCondition score) {
+                return true;
+            }
+
+            public boolean advancementMatches(net.minecraft.resources.ResourceLocation advancement, boolean done) {
+                return true;
+            }
+
             public boolean biomeMatches(List<String> biomesOrTags) {
                 return biome;
             }

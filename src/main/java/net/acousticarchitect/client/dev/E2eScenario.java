@@ -434,6 +434,7 @@ public final class E2eScenario {
                 step("21 distance falloff: SMOOTH louder than LINEAR mid-range, silent past the distance", this::stepFalloff);
                 step("22 sound cone: a block binding facing north is louder to the north than the south", this::stepCone);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
+                step("20 score and advancement conditions: zone and binding", this::stepServerConditions);
                 if (res.failed() == 0) {
                     progress.finished(); // everything passed: the next run is a full one
                 } else {
@@ -2967,6 +2968,110 @@ public final class E2eScenario {
         }
 
         // ---- step 11: mandate verify ------------------------------------------------------------------------------------
+
+        // ---- step 20: score and advancement conditions ------------------------------------------------------------------
+
+        private void stepServerConditions() throws Exception {
+            net.acousticarchitect.core.predicate.ScoreCondition score =
+                    new net.acousticarchitect.core.predicate.ScoreCondition("e2e_phase", "", 1, 3);
+            net.acousticarchitect.core.cue.Conditions scoreConditions = net.acousticarchitect.core.cue.Conditions.ALWAYS.withScore(score);
+            net.minecraft.resources.ResourceLocation adv = CoreCodec.parseId("minecraft:story/mine_stone");
+            net.acousticarchitect.core.cue.Conditions advConditions =
+                    net.acousticarchitect.core.cue.Conditions.ALWAYS.withAdvancement(adv, false);
+            String player = onClient(() -> mc.player.getGameProfile().getName());
+            BlockPos center = home.offset(-40, 0, 44);
+            BlockPos pos = home.offset(0, 0, -9);
+            UUID zoneId = null;
+            UUID bindingId = null;
+            runCommand("scoreboard objectives add e2e_phase dummy");
+            runCommand("scoreboard players reset " + player + " e2e_phase");
+            runCommand("advancement revoke @s only minecraft:story/mine_stone");
+            try {
+                // A zone that only plays while the player's e2e_phase score is 1..3.
+                AcousticZone z = makeZone("E2E Score", center, loopCue("E2E score", List.of(musicClip(net.acousticarchitect.core.cue.LayerRule.ALWAYS)),
+                        PlaybackMode.LOOP), net.acousticarchitect.core.zone.ZoneAcoustics.NONE);
+                zoneId = z.id();
+                UUID zid = zoneId;
+                putZone(z.withConditions(scoreConditions));
+                waitClient("the score table entry on the client", 5_000, () ->
+                        ClientZoneCache.get().zone(zid) != null && ClientZoneCache.get().zone(zid).conditions().score() != null);
+                enter(center);
+                waitTicks(40);
+                check(onClient(() -> instancesFor(zid).isEmpty()), "the score zone plays with no score set");
+                check(!onClient(() -> net.acousticarchitect.client.ClientPredicates.get().score(score)), "score predicate true with no score");
+                info("no score: zone silent");
+                runCommand("scoreboard players set " + player + " e2e_phase 2");
+                long ms = waitClient("the score zone to play after the score was set", 10_000, () -> !instancesFor(zid).isEmpty());
+                info("score 2: zone playing " + ms + " ms after the command (pass every 10 ticks)");
+                runCommand("scoreboard players set " + player + " e2e_phase 9");
+                waitClient("the score zone to stop when the score leaves 1..3", 12_000, () -> instancesFor(zid).isEmpty());
+                info("score 9: zone faded out and stopped");
+                runCommand("scoreboard players set " + player + " e2e_phase 1");
+                waitClient("the score zone to play again", 10_000, () -> !instancesFor(zid).isEmpty());
+                info("score 1: zone playing again");
+                List<String> listed = runCommand("acoustic list 8");
+                check(listed.toString().contains("list.conditions") && listed.toString().contains("e2e_phase"),
+                        "/acoustic list does not show the score condition: " + listed);
+                leaveToHome();
+                waitClient("the score zone to be gone", 8_000, () -> instancesFor(zid).isEmpty());
+                checkLogClean("score condition");
+
+                // A binding that fires only while the advancement is NOT completed.
+                onServer(sv -> {
+                    sv.overworld().setBlock(pos, Blocks.STONE.defaultBlockState(), 3);
+                    return null;
+                });
+                AcousticBinding b = binding("E2E Advancement", new BindingTarget.Block(pos.asLong()), BindingTrigger.BLOCK_INTERACT.bit(),
+                        PlaybackMode.LOOP, MUSIC, MUSIC_4S, 0, AnalogMapping.NONE).withConditions(advConditions);
+                bindingId = b.id();
+                UUID bid = bindingId;
+                upsert(b);
+                waitClient("the binding in the client cache", 5_000, () -> ClientZoneCache.get().bindings().at(pos.asLong()) != null);
+                waitClient("the not-done advancement predicate to be true", 8_000,
+                        () -> net.acousticarchitect.client.ClientPredicates.get().advancement(adv, false));
+                List<String> out = runCommand("acoustic play " + bid);
+                check(out.toString().contains("play.done"), "no success message from /acoustic play: " + out);
+                waitCueFor(bid, BindingTrigger.BLOCK_INTERACT, 1, "advancement not done", 5_000);
+                waitClient("the binding to play while the advancement is not done", 6_000, () -> !instancesFor(bid).isEmpty());
+                runCommand("acoustic stop " + bid);
+                waitClient("the binding to stop", 8_000, () -> instancesFor(bid).isEmpty());
+                // Granting the advancement turns the condition off: the server no longer sends the cue.
+                out = runCommand("advancement grant @s only minecraft:story/mine_stone");
+                info("grant> " + out);
+                waitClient("the not-done predicate to turn false", 8_000,
+                        () -> !net.acousticarchitect.client.ClientPredicates.get().advancement(adv, false));
+                int cuesBefore = cues(bid, BindingTrigger.BLOCK_INTERACT);
+                runCommand("acoustic play " + bid);
+                waitTicks(30);
+                check(cues(bid, BindingTrigger.BLOCK_INTERACT) == cuesBefore, "the cue was still sent after the advancement was granted");
+                check(onClient(() -> instancesFor(bid).isEmpty()), "the binding played after the advancement was granted");
+                info("advancement granted: the binding no longer fires");
+                // Revoking brings it back.
+                runCommand("advancement revoke @s only minecraft:story/mine_stone");
+                waitClient("the not-done predicate to turn true again", 8_000,
+                        () -> net.acousticarchitect.client.ClientPredicates.get().advancement(adv, false));
+                runCommand("acoustic play " + bid);
+                waitCueFor(bid, BindingTrigger.BLOCK_INTERACT, cuesBefore + 1, "advancement revoked", 5_000);
+                runCommand("acoustic stop " + bid);
+                checkLogClean("advancement condition");
+            } finally {
+                UUID zid = zoneId;
+                UUID bid = bindingId;
+                quietly("leave score zone", this::leaveToHome);
+                if (zid != null) {
+                    quietly("delete score zone", () -> removeZone(zid));
+                }
+                if (bid != null) {
+                    quietly("delete advancement binding", () -> deleteBinding(bid));
+                }
+                quietly("remove stone", () -> onServer(sv -> {
+                    sv.overworld().setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+                    return null;
+                }));
+                quietly("revoke advancement", () -> runCommand("advancement revoke @s only minecraft:story/mine_stone"));
+                quietly("remove objective", () -> runCommand("scoreboard objectives remove e2e_phase"));
+            }
+        }
 
         private void stepPerf() throws Exception {
             com.sun.management.ThreadMXBean tmx = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();

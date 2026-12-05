@@ -176,6 +176,8 @@
 ### Wave I data additions (protocol 2)
 Zone packs and datapack zones store each zone/binding as SNBT of its `save()` tag, so the new data rides along as optional keys and older files still load with today's behavior: cue `scatterRadius` (default 8) and `tempo` (`bpm`, `beats`, `quantize`; absent = off), clip `delay` (ticks, default 0), conditions `biomes` (list of ids or `#tags`, max 8; absent = any), zone/binding `falloff` (LINEAR | SMOOTH | FLAT; unknown or absent = LINEAR), binding `directivity` (`enabled`, `followFacing`, `yaw`, `pitch`, `inner`, `outer`, `outerGain`; absent = off). Playback modes SCATTER and SEQUENCE are appended after LAYERED.
 
+Conditions also take two server-evaluated kinds, optional keys in the conditions tag: `score` (`objective` up to 16 chars, `holder` empty = the listening player's own score or a fixed holder name such as `#global`, `min`, `max`; true when the score exists and is in range) and `advancement` (id) with `advancementDone` (default true; false = the player has not completed it). The server numbers the distinct ones per dimension (`PredicateIndex`), sends the table (`PredicateTableSync`) when it changes, and sends a bitset of the true ids (`PredicateBitsSync`) only when it changes: advancement events and login/respawn/dimension change re-read advancements, a budgeted pass every 10 ticks re-reads scores.
+
 ## 8. Phases (compile + test after each)
 1. Core data & spatial indexing (+ JUnit: containment for all shapes, priority sorting, NBT and ByteBuf round-trips).
 2. Network sync & security/quotas (+ JUnit: chunked assembly, hash mismatch rejection, quota enforcement).
