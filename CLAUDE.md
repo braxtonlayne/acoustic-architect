@@ -117,4 +117,7 @@ warnings from our code and no stubbed methods, TODOs or placeholder logic.
   chapters. Pure code in `net.acousticarchitect.tutorial`, the screen in `client.tutorial`.
 - Block/item/entity/sound ids only resolve in game: e2e step 19 walks every chapter (an `only.txt` in the e2e output dir
   with step numbers, e.g. `1` and `19`, runs just those steps).
+- E2E runs resume: rerunning into the same output dir with unchanged `src/main`, fixtures, `build.gradle` and
+  `gradle.properties` skips steps and tutorial chapters that already passed (`<dir>/e2e-progress.txt`). The file is
+  deleted only when a run ends with everything passed; delete it yourself to force a full run.
 - When a feature changes, update its chapter.

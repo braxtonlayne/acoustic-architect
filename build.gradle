@@ -44,6 +44,16 @@ legacyForge {
             if (project.hasProperty('e2e')) {
                 systemProperty 'acoustic_architect.e2e', project.property('e2e').toString()
                 systemProperty 'acoustic_architect.e2e.fixtures', file('src/test/resources/fixtures').absolutePath
+                // Fingerprint of everything the run exercises: an interrupted run into the same folder resumes only
+                // while this is unchanged (net.acousticarchitect.client.dev.E2eProgress).
+                def digest = java.security.MessageDigest.getInstance('SHA-256')
+                def inputs = (fileTree('src/main').files + fileTree('src/test/resources/fixtures').files
+                        + [file('build.gradle'), file('gradle.properties')]).sort { it.path }
+                inputs.each { f ->
+                    digest.update(projectDir.toPath().relativize(f.toPath()).toString().replace('\\', '/').getBytes('UTF-8'))
+                    digest.update(f.bytes)
+                }
+                systemProperty 'acoustic_architect.e2e.fingerprint', digest.digest().encodeHex().toString()
             }
         }
         server {

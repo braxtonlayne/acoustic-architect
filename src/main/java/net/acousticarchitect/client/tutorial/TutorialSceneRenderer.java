@@ -35,7 +35,10 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -87,6 +90,12 @@ public final class TutorialSceneRenderer {
     private final IdentityHashMap<BlockSpec, BlockState> states = new IdentityHashMap<>();
     private final Map<String, ItemStack> stacks = new HashMap<>();
     private final Map<String, Entity> entities = new HashMap<>();
+    /**
+     * One display block entity per block state that has a renderer (chests, bells, signs, banners, skulls...), made the
+     * first time the state is drawn in a chapter. A state maps to null when it has no block entity or its renderer
+     * failed, so the lookup is a single map read afterwards.
+     */
+    private final IdentityHashMap<BlockState, BlockEntity> blockEntities = new IdentityHashMap<>();
     private final List<String> problems = new ArrayList<>();
     @Nullable
     private TutorialChapter chapter;
@@ -115,6 +124,7 @@ public final class TutorialSceneRenderer {
         states.clear();
         stacks.clear();
         entities.clear();
+        blockEntities.clear();
         floor = state(next.scene().floor());
     }
 
@@ -394,7 +404,12 @@ public final class TutorialSceneRenderer {
 
     private void block(PoseStack pose, MultiBufferSource buffers, BlockState state, float x, float y, float z,
                        float scale) {
-        if (state.getRenderShape() != RenderShape.MODEL || scale <= 0f) {
+        RenderShape shape = state.getRenderShape();
+        if (shape == RenderShape.INVISIBLE || scale <= 0f) {
+            return;
+        }
+        BlockEntity be = blockEntity(state);
+        if (shape != RenderShape.MODEL && be == null) {
             return;
         }
         pose.pushPose();
@@ -404,9 +419,47 @@ public final class TutorialSceneRenderer {
             pose.scale(scale, scale, scale);
             pose.translate(-0.5f, -0.5f, -0.5f);
         }
-        mc.getBlockRenderer().renderSingleBlock(state, pose, buffers, LightTexture.FULL_BRIGHT,
-                OverlayTexture.NO_OVERLAY, ModelData.EMPTY, null);
+        if (shape == RenderShape.MODEL) {
+            mc.getBlockRenderer().renderSingleBlock(state, pose, buffers, LightTexture.FULL_BRIGHT,
+                    OverlayTexture.NO_OVERLAY, ModelData.EMPTY, null);
+        }
+        if (be != null) {
+            try {
+                // Same call the item renderer uses for chests in an inventory: draws the block entity in model space.
+                mc.getBlockEntityRenderDispatcher().renderItem(be, pose, buffers, LightTexture.FULL_BRIGHT,
+                        OverlayTexture.NO_OVERLAY);
+            } catch (RuntimeException e) {
+                blockEntities.put(state, null);
+                problems.add("block entity of " + state + " failed to render: " + e);
+                AcousticArchitect.LOG.warn("Tutorial: could not draw the block entity of {}", state, e);
+            }
+        }
         pose.popPose();
+    }
+
+    /** The display block entity for {@code state}, or null when it has none with a renderer. */
+    @Nullable
+    private BlockEntity blockEntity(BlockState state) {
+        if (blockEntities.containsKey(state)) {
+            return blockEntities.get(state);
+        }
+        BlockEntity be = null;
+        if (state.getBlock() instanceof EntityBlock entityBlock) {
+            try {
+                be = entityBlock.newBlockEntity(BlockPos.ZERO, state);
+                if (be != null && mc.getBlockEntityRenderDispatcher().getRenderer(be) == null) {
+                    be = null; // ticking-only block entities (furnaces, hoppers) draw nothing of their own
+                }
+                if (be != null && mc.level != null) {
+                    be.setLevel(mc.level);
+                }
+            } catch (RuntimeException e) {
+                be = null;
+                problems.add("block entity of " + state + " could not be created: " + e);
+            }
+        }
+        blockEntities.put(state, be);
+        return be;
     }
 
     private void entity(PoseStack pose, MultiBufferSource buffers, TutorialAction a, Entity entity, float alpha,

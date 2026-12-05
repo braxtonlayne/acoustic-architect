@@ -35,6 +35,13 @@ final class E2eResults {
         line("PASS  " + step + "  (" + millis + " ms)");
     }
 
+    /** A step that passed in the interrupted run this one resumes, skipped now and counted as passed. */
+    synchronized void carried(String step, String earlierSummary) {
+        passed++;
+        summary.add(earlierSummary + "  [earlier run]");
+        line("---- skipped, passed in the interrupted run: " + step);
+    }
+
     synchronized void fail(String step, String why, long millis) {
         failed++;
         summary.add("FAIL  " + step + "  -- " + why);

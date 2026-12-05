@@ -89,7 +89,7 @@
         {"type": "item", "at": 5, "point": [1.5, 2.6, 4.0], "item": "acoustic_architect:acoustic_reel"},
         {"type": "callout", "at": 20, "point": [1.5, 3.3, 4.0], "text": "reel_only", "color": "silence"},
         {"type": "item", "at": 60, "point": [6.5, 2.6, 4.0], "item": "minecraft:note_block"},
-        {"type": "callout", "at": 75, "point": [6.5, 3.3, 4.0], "text": "unused", "color": "silence"}
+        {"type": "callout", "at": 75, "point": [6.5, 3.1, 4.0], "text": "unused", "color": "silence"}
       ]
     }
   ]

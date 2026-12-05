@@ -363,6 +363,7 @@ public final class E2eScenario {
         private final CountingSink sink;
         private int logLinesSeen;
         private java.util.Set<String> only;
+        private E2eProgress progress;
 
         // world layout, filled by setUp
         private BlockPos home;
@@ -394,6 +395,11 @@ public final class E2eScenario {
             try {
                 Files.createDirectories(out);
                 res.line("Acoustic Architect end-to-end run, " + java.time.LocalDateTime.now());
+                progress = E2eProgress.open(out, System.getProperty("acoustic_architect.e2e.fingerprint"));
+                if (progress.resumed()) {
+                    res.line("Resuming an interrupted run: the mod's sources and resources are unchanged since it "
+                            + "stopped. Delete " + E2eProgress.FILE + " to run everything.");
+                }
                 clientThreadId = onClient(() -> Thread.currentThread().getId());
                 logLinesSeen = readLog().size();
                 step("1  world loads, network channel, ServerSettings", this::stepWorld);
@@ -425,6 +431,12 @@ public final class E2eScenario {
                 step("18 custom-audio subtitle text and options", this::stepSubtitles);
                 step("19 tutorial: command, every chapter and step, screenshots", this::stepTutorial);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
+                if (res.failed() == 0) {
+                    progress.finished(); // everything passed: the next run is a full one
+                } else {
+                    // keep the progress: rerunning unchanged code skips what passed and retries only what failed
+                    res.line("Kept " + E2eProgress.FILE + ": a rerun with unchanged sources retries only the failed steps.");
+                }
             } catch (Throwable t) {
                 LOG.error("E2E: script crashed", t);
                 res.line("SCRIPT CRASHED: " + t);
@@ -459,16 +471,45 @@ public final class E2eScenario {
             return only;
         }
 
+        /**
+         * Steps 2 to 10 build on each other (the zone, bindings and uploads of one are used by the next), so a resumed
+         * run skips them only when all of them passed. Step 1 lays out the world and always runs; the others stand
+         * alone.
+         */
+        private static final java.util.Set<String> CHAINED = java.util.Set.of("2", "3", "3b", "4", "5", "6", "6b",
+                "6c", "6d", "6e", "6f", "6g", "6h", "6i", "7", "8", "8b", "9", "10");
+
+        private boolean skipOnResume(String number) {
+            if (!progress.resumed() || number.equals("1") || !progress.passed(number)) {
+                return false;
+            }
+            if (CHAINED.contains(number)) {
+                for (String chained : CHAINED) {
+                    if (!progress.passed(chained)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
         private void step(String name, Step step) {
-            if (!onlySteps().isEmpty() && !onlySteps().contains(name.substring(0, name.indexOf(' ')))) {
+            String number = name.substring(0, name.indexOf(' '));
+            if (!onlySteps().isEmpty() && !onlySteps().contains(number)) {
                 res.line("---- skipped (only.txt): " + name);
+                return;
+            }
+            if (skipOnResume(number)) {
+                res.carried(name, progress.passLine(number));
                 return;
             }
             long t0 = System.nanoTime();
             res.line("---- " + name);
             try {
                 step.run();
-                res.pass(name, (System.nanoTime() - t0) / 1_000_000L);
+                long ms = (System.nanoTime() - t0) / 1_000_000L;
+                res.pass(name, ms);
+                progress.recordPass(number, "PASS  " + name + "  (" + ms + " ms)");
             } catch (Throwable t) {
                 LOG.error("E2E: step failed: {}", name, t);
                 try {
@@ -2086,6 +2127,11 @@ public final class E2eScenario {
                 String id = onClient(() -> tutorialScreen().chapterId());
                 int count = onClient(() -> tutorialScreen().stepCount());
                 check(count > 0, id + " has no steps");
+                if (progress.resumed() && progress.chapterDone(id)) {
+                    info("chapter " + id + " was walked in the interrupted run (" + count + " steps): skipped");
+                    steps += count;
+                    continue;
+                }
                 for (int s = 0; s < count; s++) {
                     int stepIndex = s;
                     onClientRun(() -> tutorialScreen().showStep(stepIndex));
@@ -2097,6 +2143,7 @@ public final class E2eScenario {
                     shot("tutorial_" + id + "_" + (s + 1));
                     steps++;
                 }
+                progress.recordChapter(id);
             }
             List<String> problems = onClient(() -> tutorialScreen().problems());
             for (String p : problems) {
