@@ -24,6 +24,8 @@ import net.acousticarchitect.network.s2c.EntityBindingsSync;
 import net.acousticarchitect.network.s2c.LibraryList;
 import net.acousticarchitect.network.s2c.OpenTutorial;
 import net.acousticarchitect.network.s2c.PlayBindingCue;
+import net.acousticarchitect.network.s2c.PredicateBitsSync;
+import net.acousticarchitect.network.s2c.PredicateTableSync;
 import net.acousticarchitect.network.s2c.ServerSettings;
 import net.acousticarchitect.network.s2c.StopBindingCue;
 import net.acousticarchitect.network.s2c.UploadStatus;
@@ -86,7 +88,9 @@ public final class AANetwork {
         c2s(id++, RequestAudio.class, RequestAudio::encode, RequestAudio::decode, RequestAudio::handle);
         c2s(id++, RequestLibrary.class, RequestLibrary::encode, RequestLibrary::decode, RequestLibrary::handle);
         // Added after the first release of the list above: new messages go at the end so existing ids never move.
-        s2c(id, OpenTutorial.class, OpenTutorial::encode, OpenTutorial::decode, OpenTutorial::handle);
+        s2c(id++, OpenTutorial.class, OpenTutorial::encode, OpenTutorial::decode, OpenTutorial::handle);
+        s2c(id++, PredicateTableSync.class, PredicateTableSync::encode, PredicateTableSync::decode, PredicateTableSync::handle);
+        s2c(id, PredicateBitsSync.class, PredicateBitsSync::encode, PredicateBitsSync::decode, PredicateBitsSync::handle);
     }
 
     /** Sends a message to one player without allocating a distributor. */

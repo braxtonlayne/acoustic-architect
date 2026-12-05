@@ -3,7 +3,9 @@ package net.acousticarchitect.client.audio;
 import java.util.IdentityHashMap;
 import java.util.List;
 import net.acousticarchitect.core.cue.BiomeMatcher;
+import net.acousticarchitect.client.ClientPredicates;
 import net.acousticarchitect.core.cue.ConditionContext;
+import net.acousticarchitect.core.predicate.ScoreCondition;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -76,6 +78,16 @@ final class ClientConditions implements ConditionContext, BiomeMatcher.Probe {
             tagKeys.put(id, tag);
         }
         return biome.is(tag);
+    }
+
+    @Override
+    public boolean scoreMatches(ScoreCondition score) {
+        return ClientPredicates.get().score(score);
+    }
+
+    @Override
+    public boolean advancementMatches(ResourceLocation advancement, boolean done) {
+        return ClientPredicates.get().advancement(advancement, done);
     }
 
     @Override

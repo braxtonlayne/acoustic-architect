@@ -3,6 +3,7 @@ package net.acousticarchitect.server;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.acousticarchitect.core.binding.AcousticBinding;
+import net.acousticarchitect.core.predicate.PredicateIndex;
 import net.acousticarchitect.core.spatial.BindingIndex;
 import net.acousticarchitect.core.spatial.ChunkSpatialIndex;
 import net.acousticarchitect.core.zone.AcousticZone;
@@ -23,6 +24,8 @@ public final class AcousticSavedData extends SavedData {
     private final ChunkSpatialIndex<AcousticZone> zones =
             new ChunkSpatialIndex<>(AcousticZone::id, AcousticZone::shape, AcousticZone.PRIORITY_ORDER);
     private final BindingIndex bindings = new BindingIndex();
+    /** The score and advancement conditions of every zone and binding here, with their sync ids. */
+    private final PredicateIndex predicates = new PredicateIndex();
 
     public AcousticSavedData() {
     }
@@ -37,7 +40,7 @@ public final class AcousticSavedData extends SavedData {
         ListTag zoneList = tag.getList("zones", Tag.TAG_COMPOUND);
         for (int i = 0; i < zoneList.size(); i++) {
             try {
-                data.zones.put(AcousticZone.load(zoneList.getCompound(i)).sanitized());
+                data.indexPut(AcousticZone.load(zoneList.getCompound(i)).sanitized());
             } catch (RuntimeException e) {
                 LOG.warn("Skipping corrupt acoustic zone #{}: {}", i, e.toString());
             }
@@ -45,7 +48,7 @@ public final class AcousticSavedData extends SavedData {
         ListTag bindingList = tag.getList("bindings", Tag.TAG_COMPOUND);
         for (int i = 0; i < bindingList.size(); i++) {
             try {
-                data.bindings.put(AcousticBinding.load(bindingList.getCompound(i)).sanitized());
+                data.indexPut(AcousticBinding.load(bindingList.getCompound(i)).sanitized());
             } catch (RuntimeException e) {
                 LOG.warn("Skipping corrupt acoustic binding #{}: {}", i, e.toString());
             }
@@ -79,6 +82,29 @@ public final class AcousticSavedData extends SavedData {
         return bindings;
     }
 
+    /** The distinct score and advancement conditions in use here (mutated only by the put/remove methods). */
+    public PredicateIndex predicates() {
+        return predicates;
+    }
+
+    private void indexPut(AcousticZone zone) {
+        AcousticZone old = zones.get(zone.id());
+        if (old != null) {
+            predicates.remove(old.conditions());
+        }
+        predicates.add(zone.conditions());
+        zones.put(zone);
+    }
+
+    private void indexPut(AcousticBinding binding) {
+        AcousticBinding old = bindings.get(binding.id());
+        if (old != null) {
+            predicates.remove(old.conditions());
+        }
+        predicates.add(binding.conditions());
+        bindings.put(binding);
+    }
+
     @Nullable
     public AcousticZone getZone(UUID id) {
         return zones.get(id);
@@ -90,7 +116,7 @@ public final class AcousticSavedData extends SavedData {
     }
 
     public void putZone(AcousticZone zone) {
-        zones.put(zone);
+        indexPut(zone);
         setDirty();
     }
 
@@ -98,13 +124,14 @@ public final class AcousticSavedData extends SavedData {
     public AcousticZone removeZone(UUID id) {
         AcousticZone removed = zones.remove(id);
         if (removed != null) {
+            predicates.remove(removed.conditions());
             setDirty();
         }
         return removed;
     }
 
     public void putBinding(AcousticBinding binding) {
-        bindings.put(binding);
+        indexPut(binding);
         setDirty();
     }
 
@@ -112,6 +139,7 @@ public final class AcousticSavedData extends SavedData {
     public AcousticBinding removeBinding(UUID id) {
         AcousticBinding removed = bindings.remove(id);
         if (removed != null) {
+            predicates.remove(removed.conditions());
             setDirty();
         }
         return removed;

@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Objects;
 import javax.annotation.Nullable;
 import net.acousticarchitect.core.CoreCodec;
+import net.acousticarchitect.core.predicate.AdvancementPredicate;
+import net.acousticarchitect.core.predicate.ScoreCondition;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
@@ -17,13 +19,23 @@ import net.minecraft.resources.ResourceLocation;
  * dimension means any dimension, and the Y range is inclusive on both ends (default -2048..2048 = any).
  * {@code biomes} (at most {@link #MAX_BIOMES}) are biome ids ({@code minecraft:plains}) or biome tags
  * ({@code #minecraft:is_forest}); the player's biome must match one of them. Empty means any biome.
+ * {@code score} (scoreboard range) and {@code advancement}/{@code advancementDone} (completed or not) can only be
+ * evaluated by the server; the client answers them from the bitset the server syncs (see {@link ConditionContext}).
  */
 public record Conditions(TimeOfDay time, Weather weather, int maxSkyLight, int maxBlockLight,
-                         @Nullable ResourceLocation dimension, int minY, int maxY, List<String> biomes) {
+                         @Nullable ResourceLocation dimension, int minY, int maxY, List<String> biomes,
+                         @Nullable ScoreCondition score, @Nullable ResourceLocation advancement,
+                         boolean advancementDone) {
     public static final int MAX_BIOMES = 8;
     public static final int Y_MIN = -2048;
     public static final int Y_MAX = 2048;
     public static final Conditions ALWAYS = new Conditions(TimeOfDay.ANY, Weather.ANY, 15, 15, null, Y_MIN, Y_MAX, List.of());
+
+    /** Conditions with no score or advancement condition. */
+    public Conditions(TimeOfDay time, Weather weather, int maxSkyLight, int maxBlockLight,
+                      @Nullable ResourceLocation dimension, int minY, int maxY, List<String> biomes) {
+        this(time, weather, maxSkyLight, maxBlockLight, dimension, minY, maxY, biomes, null, null, false);
+    }
 
     /** Conditions with no biome filter. */
     public Conditions(TimeOfDay time, Weather weather, int maxSkyLight, int maxBlockLight,
@@ -35,10 +47,35 @@ public record Conditions(TimeOfDay time, Weather weather, int maxSkyLight, int m
         Objects.requireNonNull(time, "time");
         Objects.requireNonNull(weather, "weather");
         biomes = List.copyOf(biomes);
+        if (advancement == null) {
+            advancementDone = false;
+        }
     }
 
     public Conditions withBiomes(List<String> v) {
-        return new Conditions(time, weather, maxSkyLight, maxBlockLight, dimension, minY, maxY, v);
+        return new Conditions(time, weather, maxSkyLight, maxBlockLight, dimension, minY, maxY, v, score, advancement,
+                advancementDone);
+    }
+
+    public Conditions withScore(@Nullable ScoreCondition v) {
+        return new Conditions(time, weather, maxSkyLight, maxBlockLight, dimension, minY, maxY, biomes, v, advancement,
+                advancementDone);
+    }
+
+    /** Requires the advancement to be completed ({@code done}) or not completed; null removes the condition. */
+    public Conditions withAdvancement(@Nullable ResourceLocation v, boolean done) {
+        return new Conditions(time, weather, maxSkyLight, maxBlockLight, dimension, minY, maxY, biomes, score, v, done);
+    }
+
+    /** The advancement condition as an index key, or null. Allocates: for indexing, not for evaluation. */
+    @Nullable
+    public AdvancementPredicate advancementPredicate() {
+        return advancement == null ? null : new AdvancementPredicate(advancement, advancementDone);
+    }
+
+    /** True if the server must evaluate part of these conditions. */
+    public boolean hasServerPredicates() {
+        return score != null || advancement != null;
     }
 
     /** Zero-allocation evaluation against {@code ctx}. */
@@ -65,6 +102,12 @@ public record Conditions(TimeOfDay time, Weather weather, int maxSkyLight, int m
         if (y < minY || y > maxY) {
             return false;
         }
+        if (score != null && !ctx.scoreMatches(score)) {
+            return false;
+        }
+        if (advancement != null && !ctx.advancementMatches(advancement, advancementDone)) {
+            return false;
+        }
         return biomes.isEmpty() || ctx.biomeMatches(biomes);
     }
 
@@ -84,7 +127,8 @@ public record Conditions(TimeOfDay time, Weather weather, int maxSkyLight, int m
             }
         }
         return new Conditions(time, weather, CoreCodec.clamp(maxSkyLight, 0, 15),
-                CoreCodec.clamp(maxBlockLight, 0, 15), dimension, lo, Math.max(lo, hi), clean);
+                CoreCodec.clamp(maxBlockLight, 0, 15), dimension, lo, Math.max(lo, hi), clean,
+                score == null ? null : score.sanitized(), advancement, advancementDone);
     }
 
     public void write(FriendlyByteBuf buf) {
@@ -98,6 +142,14 @@ public record Conditions(TimeOfDay time, Weather weather, int maxSkyLight, int m
         buf.writeVarInt(biomes.size());
         for (int i = 0; i < biomes.size(); i++) {
             buf.writeUtf(biomes.get(i), CoreCodec.MAX_ID_LEN + 1);
+        }
+        buf.writeBoolean(score != null);
+        if (score != null) {
+            score.write(buf);
+        }
+        CoreCodec.writeNullableId(buf, advancement);
+        if (advancement != null) {
+            buf.writeBoolean(advancementDone);
         }
     }
 
@@ -114,7 +166,10 @@ public record Conditions(TimeOfDay time, Weather weather, int maxSkyLight, int m
         for (int i = 0; i < count; i++) {
             biomes.add(buf.readUtf(CoreCodec.MAX_ID_LEN + 1));
         }
-        return new Conditions(time, weather, sky, block, dim, minY, maxY, biomes);
+        ScoreCondition score = buf.readBoolean() ? ScoreCondition.read(buf) : null;
+        ResourceLocation advancement = CoreCodec.readNullableId(buf);
+        boolean done = advancement != null && buf.readBoolean();
+        return new Conditions(time, weather, sky, block, dim, minY, maxY, biomes, score, advancement, done);
     }
 
     public CompoundTag save() {
@@ -135,6 +190,13 @@ public record Conditions(TimeOfDay time, Weather weather, int maxSkyLight, int m
             }
             tag.put("biomes", list);
         }
+        if (score != null) {
+            tag.put("score", score.save());
+        }
+        if (advancement != null) {
+            tag.putString("advancement", advancement.toString());
+            tag.putBoolean("advancementDone", advancementDone);
+        }
         return tag;
     }
 
@@ -145,8 +207,13 @@ public record Conditions(TimeOfDay time, Weather weather, int maxSkyLight, int m
         for (int i = 0; i < list.size() && i < MAX_BIOMES; i++) {
             biomes.add(list.getString(i));
         }
+        ScoreCondition score = tag.contains("score", Tag.TAG_COMPOUND)
+                ? ScoreCondition.load(tag.getCompound("score")) : null;
+        ResourceLocation advancement = tag.contains("advancement", Tag.TAG_STRING)
+                ? CoreCodec.parseId(tag.getString("advancement")) : null;
+        boolean done = !tag.contains("advancementDone") || tag.getBoolean("advancementDone");
         return new Conditions(CoreCodec.loadEnum(tag, "time", TimeOfDay.values()),
                 CoreCodec.loadEnum(tag, "weather", Weather.values()), tag.getByte("sky"), tag.getByte("block"), dim,
-                tag.getInt("minY"), tag.getInt("maxY"), biomes);
+                tag.getInt("minY"), tag.getInt("maxY"), biomes, score, advancement, done);
     }
 }

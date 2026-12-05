@@ -73,6 +73,16 @@ class AllocationTest {
         }
 
         @Override
+        public boolean scoreMatches(net.acousticarchitect.core.predicate.ScoreCondition score) {
+            return true;
+        }
+
+        @Override
+        public boolean advancementMatches(net.minecraft.resources.ResourceLocation advancement, boolean done) {
+            return true;
+        }
+
+        @Override
         public boolean biomeMatches(java.util.List<String> biomesOrTags) {
             return true;
         }

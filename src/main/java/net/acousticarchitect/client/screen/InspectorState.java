@@ -116,6 +116,15 @@ public final class InspectorState {
     public int minConditionY = Conditions.Y_MIN, maxConditionY = Conditions.Y_MAX;
     /** Biome ids / #tags the player must be in (empty = any); at most {@link Conditions#MAX_BIOMES}. */
     public List<String> biomes = new ArrayList<>();
+    /**
+     * Score and advancement conditions are set with commands or data packs, not in the Studio; they are kept here
+     * so editing a zone or binding does not drop them.
+     */
+    @Nullable
+    public net.acousticarchitect.core.predicate.ScoreCondition scoreCondition;
+    @Nullable
+    public ResourceLocation advancementCondition;
+    public boolean advancementDone = true;
 
     // ---- cue ----------------------------------------------------------------------------------------------------
     public String cueName = "";
@@ -378,11 +387,14 @@ public final class InspectorState {
         minConditionY = c.minY();
         maxConditionY = c.maxY();
         biomes = new ArrayList<>(c.biomes());
+        scoreCondition = c.score();
+        advancementCondition = c.advancement();
+        advancementDone = c.advancement() == null || c.advancementDone();
     }
 
     public Conditions toConditions() {
         return new Conditions(time, weather, maxSkyLight, maxBlockLight, dimension, minConditionY, maxConditionY,
-                biomes);
+                biomes).withScore(scoreCondition).withAdvancement(advancementCondition, advancementDone);
     }
 
     // ---- cue ----------------------------------------------------------------------------------------------------

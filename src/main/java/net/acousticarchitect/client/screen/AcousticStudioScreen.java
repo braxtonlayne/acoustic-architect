@@ -2427,6 +2427,7 @@ public final class AcousticStudioScreen extends AAScreen {
         if (state.kind != Kind.ZONE || state.time != TimeOfDay.ANY || state.weather != Weather.ANY
                 || state.maxSkyLight < 15 || state.maxBlockLight < 15 || state.dimension != null
                 || state.minConditionY != Conditions.Y_MIN || state.maxConditionY != Conditions.Y_MAX
+                || state.scoreCondition != null || state.advancementCondition != null
                 || (state.triggersMask & ~ZoneTrigger.WHILE_INSIDE.bit()) != 0) {
             return AATheme.ZONE_CONDITIONAL;
         }

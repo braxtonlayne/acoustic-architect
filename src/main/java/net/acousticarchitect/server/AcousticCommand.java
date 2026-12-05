@@ -35,6 +35,8 @@ import net.minecraft.world.phys.Vec3;
 import net.acousticarchitect.AAConfig;
 import net.acousticarchitect.AcousticArchitect;
 import net.acousticarchitect.core.binding.AcousticBinding;
+import net.acousticarchitect.core.cue.Conditions;
+import net.acousticarchitect.core.predicate.ScoreCondition;
 import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.cue.CueClip;
@@ -414,6 +416,7 @@ public final class AcousticCommand {
                     zone.ownerName(), hashes(zone.cue()), shortId(zone.id()));
             line.withStyle(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
                     Component.literal(zone.id().toString()))));
+            appendConditions(line, zone.conditions());
             if (canTeleport) {
                 line.append(" ").append(teleportLink((s.minX() + s.maxX() + 1) / 2.0, s.minY(),
                         (s.minZ() + s.maxZ() + 1) / 2.0));
@@ -435,6 +438,7 @@ public final class AcousticCommand {
                     shortId(binding.id()));
             line.withStyle(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
                     Component.literal(binding.id().toString()))));
+            appendConditions(line, binding.conditions());
             if (canTeleport && binding.target() instanceof BindingTarget.Block block) {
                 line.append(" ").append(teleportLink(block.x() + 0.5, block.y(), block.z() + 0.5));
             }
@@ -444,6 +448,32 @@ public final class AcousticCommand {
             source.sendSuccess(() -> line, false);
         }
         return zones.size() + bindings.size();
+    }
+
+    /** Adds a readable note when the entry has a score or advancement condition (the ones only commands can set). */
+    private static void appendConditions(MutableComponent line, Conditions c) {
+        if (!c.hasServerPredicates()) {
+            return;
+        }
+        MutableComponent parts = Component.empty();
+        ScoreCondition score = c.score();
+        if (score != null) {
+            Component holder = score.isOwn()
+                    ? Component.translatable("commands.acoustic_architect.list.condition.holder_self")
+                    : Component.literal(score.holder());
+            parts.append(Component.translatable("commands.acoustic_architect.list.condition.score",
+                    score.objective(), holder, score.min(), score.max()));
+        }
+        if (c.advancement() != null) {
+            if (score != null) {
+                parts.append("; ");
+            }
+            parts.append(Component.translatable(c.advancementDone()
+                    ? "commands.acoustic_architect.list.condition.advancement_done"
+                    : "commands.acoustic_architect.list.condition.advancement_not_done", c.advancement().toString()));
+        }
+        line.append(" ").append(Component.translatable("commands.acoustic_architect.list.conditions", parts)
+                .withStyle(ChatFormatting.YELLOW));
     }
 
     private static Component targetText(BindingTarget target) {
