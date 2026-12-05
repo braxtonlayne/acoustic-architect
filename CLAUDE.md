@@ -111,6 +111,18 @@ warnings from our code and no stubbed methods, TODOs or placeholder logic.
 - Door/lever/button/plate triggers come from `VanillaGameEvent` (those blocks never fire NeighborNotify).
 - Every sound goes through Minecraft's streaming channel pool (~8 channels). Keep concurrent cues low.
 
+## Wave I notes (protocol 2)
+- New data is described in docs/SPEC.md "Wave I data additions": SCATTER/SEQUENCE modes, `CueClip.delayTicks`,
+  `Tempo`, biome/score/advancement conditions (score and advancement are evaluated on the server and synced as a
+  predicate bitset, `core.predicate`), `Directivity` on bindings, `Falloff` on zones and bindings, the Speaker block.
+- Records keep their older constructors as secondary ones. A `withX` copy must use the canonical constructor, or the
+  newer fields silently reset (this lost every zone's falloff once); `CopyMethodsKeepFieldsTest` guards it.
+- Studio undo/redo: `client.screen.DraftHistory` (unapplied inspector changes) and `EditHistory` (accepted server
+  edits, kept in `StudioSession`). Any field added to `InspectorState` must also go into `copyFrom`/`sameAs`
+  (`InspectorSnapshotTest` names a missed one).
+- E2E steps are numbered in run order; new steps go before step 11 (the perf step always runs last). Steps create
+  zones/bindings only within edit reach of the player, and delete them before leaving.
+
 ## Tutorial (`/acousticarchitect tutorial`)
 - Chapters are data: `assets/acoustic_architect/tutorial/<id>.json` + an entry in `tutorial/index.json` + `tutorial.acoustic_architect.<id>.*`
   lang keys. The format and every action are documented in `docs/TUTORIAL_FORMAT.md`; `TutorialContentTest` validates all
