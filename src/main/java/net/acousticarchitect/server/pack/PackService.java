@@ -66,7 +66,7 @@ public final class PackService {
                 if (player.distanceToSqr(block.x() + 0.5, block.y() + 0.5, block.z() + 0.5) <= radiusSq) {
                     bindings.add(b);
                 }
-            } else if (b.target() instanceof BindingTarget.EntityRule) {
+            } else if (b.target() instanceof BindingTarget.EntityRule || b.target() instanceof BindingTarget.World) {
                 bindings.add(b);
             }
         }

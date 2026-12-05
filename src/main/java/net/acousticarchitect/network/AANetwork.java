@@ -32,6 +32,7 @@ import net.acousticarchitect.network.s2c.PredicateTableSync;
 import net.acousticarchitect.network.s2c.ServerSettings;
 import net.acousticarchitect.network.s2c.StopBindingCue;
 import net.acousticarchitect.network.s2c.UploadStatus;
+import net.acousticarchitect.network.s2c.WorldBindingsSync;
 import net.acousticarchitect.network.s2c.ZoneRemove;
 import net.acousticarchitect.network.s2c.ZoneUpsert;
 import net.minecraft.network.FriendlyByteBuf;
@@ -44,7 +45,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 /** The mod's single {@link SimpleChannel} and the registration of every message. */
 public final class AANetwork {
     /** Bump when any message layout changes; client and server must match exactly. */
-    public static final String PROTOCOL_VERSION = "2";
+    public static final String PROTOCOL_VERSION = "3";
     /**
      * Upload chunk payload size. A C2S custom payload is capped at 32767 bytes in 1.20.1, so the 32 KiB
      * {@code ChunkedTransferAssembler.CHUNK_SIZE} cannot be used for uploads (downloads, S2C, use it).
@@ -97,7 +98,9 @@ public final class AANetwork {
         // Wave J: custom discs.
         s2c(id++, DiscPlay.class, DiscPlay::encode, DiscPlay::decode, DiscPlay::handle);
         s2c(id++, DiscStop.class, DiscStop::encode, DiscStop::decode, DiscStop::handle);
-        c2s(id, BurnDisc.class, BurnDisc::encode, BurnDisc::decode, BurnDisc::handle);
+        c2s(id++, BurnDisc.class, BurnDisc::encode, BurnDisc::decode, BurnDisc::handle);
+        // Protocol 3 (wave J).
+        s2c(id, WorldBindingsSync.class, WorldBindingsSync::encode, WorldBindingsSync::decode, WorldBindingsSync::handle);
     }
 
     /** Sends a message to one player without allocating a distributor. */

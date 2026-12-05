@@ -9,6 +9,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 import net.acousticarchitect.core.binding.AcousticBinding;
 import net.acousticarchitect.core.binding.BindingTarget;
+import net.acousticarchitect.core.group.GroupState;
 import net.acousticarchitect.core.spatial.BindingIndex;
 import net.acousticarchitect.core.spatial.ChunkSpatialIndex;
 import net.acousticarchitect.core.zone.AcousticZone;
@@ -35,6 +36,8 @@ public final class ClientZoneCache {
     private final ChunkSpatialIndex<AcousticZone> zones =
             new ChunkSpatialIndex<>(AcousticZone::id, AcousticZone::shape, AcousticZone.PRIORITY_ORDER);
     private final BindingIndex bindings = new BindingIndex();
+    /** Disabled zone/binding groups of the current dimension (filled by a group sync; empty = all enabled). */
+    private final GroupState groups = new GroupState();
     /** zone id -> chunk keys the zone was received for. */
     private final Object2ObjectOpenHashMap<UUID, LongOpenHashSet> zoneChunks = new Object2ObjectOpenHashMap<>();
     /** chunk key -> zone ids received for it. */
@@ -72,6 +75,28 @@ public final class ClientZoneCache {
 
     public BindingIndex bindings() {
         return bindings;
+    }
+
+    /**
+     * World event bindings of the current dimension (synced whole by {@code WorldBindingsSync}, edited by the usual
+     * binding deltas). Live, read-only view; allocation-free.
+     */
+    public ObjectArrayList<AcousticBinding> worldBindings() {
+        return bindings.worldBindings();
+    }
+
+    /** Drops every world event binding (the first message of a world binding sync). */
+    public void clearWorldBindings() {
+        ObjectArrayList<AcousticBinding> world = bindings.worldBindings();
+        while (!world.isEmpty()) {
+            bindings.remove(world.get(world.size() - 1).id());
+        }
+        revision++;
+    }
+
+    /** Disabled groups of the current dimension; {@link GroupState#isEnabled} is allocation-free. */
+    public GroupState groups() {
+        return groups;
     }
 
     /** Increases on every change, so readers can cheaply detect that cached derived data is stale. */
@@ -175,6 +200,7 @@ public final class ClientZoneCache {
         chunkBindings.clear();
         mutedByChunk.clear();
         silenceZoneCount = 0;
+        groups.clear();
         revision++;
     }
 

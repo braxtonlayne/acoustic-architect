@@ -14,6 +14,7 @@ import net.acousticarchitect.network.s2c.BindingRemove;
 import net.acousticarchitect.network.s2c.BindingUpsert;
 import net.acousticarchitect.network.s2c.ChunkAcousticData;
 import net.acousticarchitect.network.s2c.EntityBindingsSync;
+import net.acousticarchitect.network.s2c.WorldBindingsSync;
 import net.acousticarchitect.network.s2c.ZoneRemove;
 import net.acousticarchitect.network.s2c.ZoneUpsert;
 import net.acousticarchitect.server.AcousticSavedData;
@@ -23,8 +24,8 @@ import net.minecraft.world.level.ChunkPos;
 
 /**
  * Sends zones and bindings to the players that need them: full chunk contents when a player starts tracking a
- * chunk, and deltas on every edit, only to players tracking a chunk the entry touches. Entity-UUID and entity-rule
- * bindings are not located in a chunk; they go to every player in the dimension.
+ * chunk, and deltas on every edit, only to players tracking a chunk the entry touches. Entity-UUID, entity-rule and
+ * world event bindings are not located in a chunk; they go to every player in the dimension.
  */
 public final class ZoneSync {
     private ZoneSync() {
@@ -57,7 +58,7 @@ public final class ZoneSync {
     public static void sendEntityBindings(ServerPlayer player, AcousticSavedData data) {
         List<AcousticBinding> all = new ArrayList<>();
         for (AcousticBinding b : data.bindings().values()) {
-            if (!(b.target() instanceof BindingTarget.Block)) {
+            if (b.target() instanceof BindingTarget.Entity || b.target() instanceof BindingTarget.EntityRule) {
                 all.add(b);
             }
         }
@@ -68,6 +69,19 @@ public final class ZoneSync {
         for (int from = 0; from < all.size(); from += EntityBindingsSync.MAX_BINDINGS) {
             int to = Math.min(all.size(), from + EntityBindingsSync.MAX_BINDINGS);
             AANetwork.sendTo(player, new EntityBindingsSync(from == 0, all.subList(from, to)));
+        }
+    }
+
+    /** Sends every world event binding of the dimension (replacing what the client had). */
+    public static void sendWorldBindings(ServerPlayer player, AcousticSavedData data) {
+        List<AcousticBinding> all = data.bindings().worldBindings();
+        if (all.isEmpty()) {
+            AANetwork.sendTo(player, new WorldBindingsSync(true, List.of()));
+            return;
+        }
+        for (int from = 0; from < all.size(); from += WorldBindingsSync.MAX_BINDINGS) {
+            int to = Math.min(all.size(), from + WorldBindingsSync.MAX_BINDINGS);
+            AANetwork.sendTo(player, new WorldBindingsSync(from == 0, all.subList(from, to)));
         }
     }
 

@@ -42,16 +42,20 @@ public final class PackTransform {
         return zone.withShape(shift(zone.shape(), dx, dy, dz));
     }
 
-    /** The binding moved by (dx, dy, dz); only block targets have a position, other targets are unchanged. */
+    /** The binding moved by (dx, dy, dz): block targets and the centre of an area-limited world target move. */
     public static AcousticBinding shift(AcousticBinding binding, int dx, int dy, int dz) {
         if (binding.target() instanceof BindingTarget.Block block) {
             BlockPos moved = BlockPos.of(block.pos()).offset(dx, dy, dz);
             return binding.withTarget(new BindingTarget.Block(moved.asLong()));
         }
+        if (binding.target() instanceof BindingTarget.World world && !world.isDimensionWide()) {
+            BlockPos moved = BlockPos.of(world.center()).offset(dx, dy, dz);
+            return binding.withTarget(new BindingTarget.World(moved.asLong(), world.radius(), world.advancement()));
+        }
         return binding;
     }
 
-    /** True if the binding can be carried to another world: block and entity-rule targets, never one entity's uuid. */
+    /** True if the binding can be carried to another world: block, entity-rule and world targets, never one entity's uuid. */
     public static boolean isPortable(AcousticBinding binding) {
         return !(binding.target() instanceof BindingTarget.Entity);
     }

@@ -3,6 +3,7 @@ package net.acousticarchitect.server;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.acousticarchitect.core.binding.AcousticBinding;
+import net.acousticarchitect.core.group.GroupState;
 import net.acousticarchitect.core.predicate.PredicateIndex;
 import net.acousticarchitect.core.spatial.BindingIndex;
 import net.acousticarchitect.core.spatial.ChunkSpatialIndex;
@@ -26,6 +27,8 @@ public final class AcousticSavedData extends SavedData {
     private final BindingIndex bindings = new BindingIndex();
     /** The score and advancement conditions of every zone and binding here, with their sync ids. */
     private final PredicateIndex predicates = new PredicateIndex();
+    /** Groups switched off in this dimension; saved under {@code "groups"} only when any is off. */
+    private final GroupState groups = new GroupState();
 
     public AcousticSavedData() {
     }
@@ -53,6 +56,9 @@ public final class AcousticSavedData extends SavedData {
                 LOG.warn("Skipping corrupt acoustic binding #{}: {}", i, e.toString());
             }
         }
+        if (tag.contains("groups", Tag.TAG_COMPOUND)) {
+            data.groups.replaceWith(GroupState.load(tag.getCompound("groups")));
+        }
         return data;
     }
 
@@ -69,6 +75,9 @@ public final class AcousticSavedData extends SavedData {
             bindingList.add(binding.save());
         }
         tag.put("bindings", bindingList);
+        if (!groups.allEnabled()) {
+            tag.put("groups", groups.save());
+        }
         return tag;
     }
 
@@ -80,6 +89,20 @@ public final class AcousticSavedData extends SavedData {
     /** The binding index (read-only use; mutate through the put/remove methods). */
     public BindingIndex bindings() {
         return bindings;
+    }
+
+    /** Disabled groups of this dimension (read-only use; change them through {@link #setGroupEnabled}). */
+    public GroupState groups() {
+        return groups;
+    }
+
+    /** Switches a group on or off; returns true (and marks the data dirty) if that changed anything. */
+    public boolean setGroupEnabled(String group, boolean enabled) {
+        boolean changed = groups.setEnabled(group, enabled);
+        if (changed) {
+            setDirty();
+        }
+        return changed;
     }
 
     /** The distinct score and advancement conditions in use here (mutated only by the put/remove methods). */

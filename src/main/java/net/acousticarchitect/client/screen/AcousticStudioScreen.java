@@ -1747,6 +1747,7 @@ public final class AcousticStudioScreen extends AAScreen {
             case ZONE -> fillZone(form, f);
             case BLOCK -> fillBlock(form, f);
             case ENTITY -> fillEntity(form, f);
+            case WORLD -> fillBindingTriggers(form);
         }
         fillCue(form, f);
         fillRouting(form);

@@ -13,6 +13,7 @@ import net.acousticarchitect.core.binding.AcousticBinding;
 import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.BindingTrigger;
 import net.acousticarchitect.core.binding.Directivity;
+import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ZoneShape;
@@ -54,6 +55,65 @@ class CopyMethodsKeepFieldsTest {
         assertTrue(checked.contains("withCue") && checked.contains("withConditions"), "copy methods found: " + checked);
     }
 
+    @Test
+    void zoneCopiesKeepTheWaveJFields() throws Exception {
+        AcousticZone zone = Fixtures.richZone(Fixtures.allShapes().get(0));
+        List<String> checked = new ArrayList<>();
+        for (Method m : copyMethods(AcousticZone.class)) {
+            AcousticZone copy = (AcousticZone) m.invoke(zone, argumentsFor(m, zone));
+            String n = m.getName();
+            keeps(n, "withMotion", zone.motion(), copy.motion());
+            keeps(n, "withDoppler", zone.doppler(), copy.doppler());
+            keeps(n, "withGroup", zone.group(), copy.group());
+            keeps(n, "withSyncedStart", zone.syncedStart(), copy.syncedStart());
+            keeps(n, "withSyncAnchorTick", zone.syncAnchorTick(), copy.syncAnchorTick());
+            keeps(n, "withEditors", zone.editors(), copy.editors());
+            keeps(n, "withAcoustics", zone.acoustics(), copy.acoustics());
+            keeps(n, "withCue", zone.cue().chance(), copy.cue().chance());
+            checked.add(n);
+        }
+        assertTrue(checked.containsAll(List.of("withMotion", "withDoppler", "withGroup", "withSyncedStart",
+                "withSyncAnchorTick", "withEditors", "withOwner")), "copy methods found: " + checked);
+    }
+
+    @Test
+    void bindingCopiesKeepTheWaveJFields() throws Exception {
+        AcousticBinding binding = Fixtures.richBinding(Fixtures.allTargets().get(0));
+        List<String> checked = new ArrayList<>();
+        for (Method m : copyMethods(AcousticBinding.class)) {
+            AcousticBinding copy = (AcousticBinding) m.invoke(binding, argumentsFor(m, binding));
+            String n = m.getName();
+            keeps(n, "withMotion", binding.motion(), copy.motion());
+            keeps(n, "withDoppler", binding.doppler(), copy.doppler());
+            keeps(n, "withGroup", binding.group(), copy.group());
+            keeps(n, "withEditors", binding.editors(), copy.editors());
+            keeps(n, "withCue", binding.cue().chance(), copy.cue().chance());
+            checked.add(n);
+        }
+        assertTrue(checked.containsAll(List.of("withMotion", "withDoppler", "withGroup", "withEditors", "withOwner")),
+                "copy methods found: " + checked);
+    }
+
+    @Test
+    void cueCopiesKeepTheChance() throws Exception {
+        SoundCueProfile cue = Fixtures.richCue();
+        List<String> checked = new ArrayList<>();
+        for (Method m : copyMethods(SoundCueProfile.class)) {
+            SoundCueProfile copy = (SoundCueProfile) m.invoke(cue, argumentsFor(m, cue));
+            keeps(m.getName(), "withChance", cue.chance(), copy.chance());
+            keeps(m.getName(), "withClips", cue.clips(), copy.clips());
+            checked.add(m.getName());
+        }
+        assertTrue(checked.containsAll(List.of("withChance", "withClips")), "copy methods found: " + checked);
+    }
+
+    /** Unless {@code method} is the setter of the field, the copy must keep it. */
+    private static void keeps(String method, String setter, Object before, Object after) {
+        if (!method.equals(setter)) {
+            assertEquals(before, after, method + " reset what " + setter + " sets");
+        }
+    }
+
     private static List<Method> copyMethods(Class<?> type, String... skip) {
         List<Method> out = new ArrayList<>();
         outer:
@@ -85,6 +145,9 @@ class CopyMethodsKeepFieldsTest {
     private static Object valueOf(Class<?> t, Record source) throws Exception {
         if (t == int.class) {
             return 1;
+        }
+        if (t == long.class) {
+            return 99L;
         }
         if (t == float.class) {
             return 8f;

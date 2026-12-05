@@ -309,6 +309,9 @@ public final class AcousticCommand {
         if (pos == null && binding.target() instanceof BindingTarget.Block block) {
             pos = new Vec3(block.x() + 0.5, block.y() + 0.5, block.z() + 0.5);
         }
+        if (pos == null && binding.target() instanceof BindingTarget.World world && !world.isDimensionWide()) {
+            pos = new Vec3(world.x() + 0.5, world.y() + 0.5, world.z() + 0.5);
+        }
         if (pos == null) {
             pos = source.getPosition();
         }
@@ -554,6 +557,11 @@ public final class AcousticCommand {
         }
         if (target instanceof BindingTarget.Entity entity) {
             return Component.translatable("commands.acoustic_architect.target.entity", shortId(entity.uuid()));
+        }
+        if (target instanceof BindingTarget.World world) {
+            return world.isDimensionWide() ? Component.translatable("commands.acoustic_architect.target.world_all")
+                    : Component.translatable("commands.acoustic_architect.target.world", world.radius(), world.x(),
+                    world.y(), world.z());
         }
         BindingTarget.EntityRule rule = (BindingTarget.EntityRule) target;
         return Component.translatable("commands.acoustic_architect.target.rule",
