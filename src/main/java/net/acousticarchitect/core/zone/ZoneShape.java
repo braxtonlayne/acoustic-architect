@@ -418,6 +418,16 @@ public sealed interface ZoneShape permits ZoneShape.Box, ZoneShape.Sphere, ZoneS
             return bits.clone();
         }
 
+        /** Number of 64-bit words of the bitset; with {@link #bitWord} this reads it without copying. */
+        public int bitWords() {
+            return bits.length;
+        }
+
+        /** Word {@code i} of the bitset (allocation-free, unlike {@link #bits()}). */
+        public long bitWord(int i) {
+            return bits[i];
+        }
+
         /** True if the block at the given integer coordinates is part of the room. */
         public boolean containsBlock(int x, int y, int z) {
             int rx = x - minX;

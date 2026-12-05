@@ -71,6 +71,11 @@ class AllocationTest {
         public double y() {
             return 64.5;
         }
+
+        @Override
+        public boolean biomeMatches(java.util.List<String> biomesOrTags) {
+            return true;
+        }
     }
 
     @Test

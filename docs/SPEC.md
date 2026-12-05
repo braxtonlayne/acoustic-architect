@@ -173,6 +173,9 @@
   with ids `UUID.nameUUIDFromBytes("<ns>:<path>#<index>")` (bindings `#b<index>`) and the nil "datapack" owner: reloads update
   in place, entries dropped from the datapack are removed, and no player or op can edit or delete them (`DATAPACK_OWNED`).
 
+### Wave I data additions (protocol 2)
+Zone packs and datapack zones store each zone/binding as SNBT of its `save()` tag, so the new data rides along as optional keys and older files still load with today's behavior: cue `scatterRadius` (default 8) and `tempo` (`bpm`, `beats`, `quantize`; absent = off), clip `delay` (ticks, default 0), conditions `biomes` (list of ids or `#tags`, max 8; absent = any), zone/binding `falloff` (LINEAR | SMOOTH | FLAT; unknown or absent = LINEAR), binding `directivity` (`enabled`, `followFacing`, `yaw`, `pitch`, `inner`, `outer`, `outerGain`; absent = off). Playback modes SCATTER and SEQUENCE are appended after LAYERED.
+
 ## 8. Phases (compile + test after each)
 1. Core data & spatial indexing (+ JUnit: containment for all shapes, priority sorting, NBT and ByteBuf round-trips).
 2. Network sync & security/quotas (+ JUnit: chunked assembly, hash mismatch rejection, quota enforcement).

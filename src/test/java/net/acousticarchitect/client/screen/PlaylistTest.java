@@ -17,7 +17,8 @@ class PlaylistTest {
     @Test
     void onlyPlaylistAndLayeredCuesAreClipLists() {
         for (PlaybackMode mode : PlaybackMode.values()) {
-            boolean list = mode == PlaybackMode.SHUFFLE_PLAYLIST || mode == PlaybackMode.LAYERED;
+            boolean list = mode == PlaybackMode.SHUFFLE_PLAYLIST || mode == PlaybackMode.LAYERED
+                    || mode == PlaybackMode.SCATTER || mode == PlaybackMode.SEQUENCE;
             assertEquals(list, Playlist.multiClip(mode), mode.name());
             assertEquals(list, Playlist.canAdd(mode, 1), mode.name());
             assertEquals(mode == PlaybackMode.LAYERED ? SoundCueProfile.MAX_LAYERS : SoundCueProfile.MAX_CLIPS,

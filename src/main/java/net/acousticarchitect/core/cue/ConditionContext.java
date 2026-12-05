@@ -18,4 +18,11 @@ public interface ConditionContext {
     ResourceLocation dimension();
 
     double y();
+
+    /**
+     * True if the player's current biome is one of {@code biomesOrTags} (ids like {@code minecraft:plains} or tags
+     * like {@code #minecraft:is_forest}). Called only with a non-empty list. Must not allocate per call: cache the
+     * parsed form per list instance (see {@link BiomeMatcher}).
+     */
+    boolean biomeMatches(java.util.List<String> biomesOrTags);
 }

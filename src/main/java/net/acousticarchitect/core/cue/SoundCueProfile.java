@@ -13,7 +13,8 @@ import net.minecraft.resources.ResourceLocation;
 /** What to play and how: clips, playback mode, volume/pitch and timing modifiers. */
 public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode mode, float volume, float basePitch,
                               float pitchVariance, float volumeVariance, int cooldownTicks, int minGapTicks,
-                              int maxGapTicks, AnalogMapping analogMapping) {
+                              int maxGapTicks, AnalogMapping analogMapping, float scatterRadius,
+                              Tempo tempo) {
     public static final int MAX_NAME = 48;
     public static final int MAX_CLIPS = 32;
     public static final int MAX_COOLDOWN_TICKS = 72000;
@@ -23,6 +24,9 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
      * streaming channels (the mixer keeps at most 4 for itself), so extra clips are dropped by {@link #sanitized()}.
      */
     public static final int MAX_LAYERS = 4;
+    public static final float MIN_SCATTER_RADIUS = 0.5f;
+    public static final float MAX_SCATTER_RADIUS = 64f;
+    public static final float DEFAULT_SCATTER_RADIUS = 8f;
 
     /** One vanilla harp note, one shot, unmodified. */
     public static final SoundCueProfile DEFAULT = new SoundCueProfile("Default",
@@ -30,10 +34,19 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
                     ClipRange.FULL)),
             PlaybackMode.ONE_SHOT, 1f, 1f, 0f, 0f, 0, 0, 0, AnalogMapping.NONE);
 
+    /** A cue with the default scatter radius and no tempo. */
+    public SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode mode, float volume, float basePitch,
+                           float pitchVariance, float volumeVariance, int cooldownTicks, int minGapTicks,
+                           int maxGapTicks, AnalogMapping analogMapping) {
+        this(cueName, clips, mode, volume, basePitch, pitchVariance, volumeVariance, cooldownTicks, minGapTicks,
+                maxGapTicks, analogMapping, DEFAULT_SCATTER_RADIUS, Tempo.OFF);
+    }
+
     public SoundCueProfile {
         Objects.requireNonNull(cueName, "cueName");
         Objects.requireNonNull(mode, "mode");
         Objects.requireNonNull(analogMapping, "analogMapping");
+        Objects.requireNonNull(tempo, "tempo");
         clips = List.copyOf(clips);
         if (clips.isEmpty()) {
             throw new IllegalArgumentException("A cue needs at least one clip");
@@ -51,7 +64,8 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
         return new SoundCueProfile(CoreCodec.truncate(cueName, MAX_NAME), out, mode,
                 CoreCodec.clamp(volume, 0f, 2f), CoreCodec.clamp(basePitch, 0.5f, 2f),
                 CoreCodec.clamp(pitchVariance, 0f, 0.25f), CoreCodec.clamp(volumeVariance, 0f, 0.25f),
-                CoreCodec.clamp(cooldownTicks, 0, MAX_COOLDOWN_TICKS), minGap, maxGap, analogMapping);
+                CoreCodec.clamp(cooldownTicks, 0, MAX_COOLDOWN_TICKS), minGap, maxGap, analogMapping,
+                CoreCodec.clamp(scatterRadius, MIN_SCATTER_RADIUS, MAX_SCATTER_RADIUS), tempo.sanitized());
     }
 
     public void write(FriendlyByteBuf buf) {
@@ -69,6 +83,8 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
         buf.writeVarInt(minGapTicks);
         buf.writeVarInt(maxGapTicks);
         CoreCodec.writeEnum(buf, analogMapping);
+        buf.writeFloat(scatterRadius);
+        tempo.write(buf);
     }
 
     public static SoundCueProfile read(FriendlyByteBuf buf) {
@@ -87,8 +103,10 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
         int minGap = buf.readVarInt();
         int maxGap = buf.readVarInt();
         AnalogMapping analog = CoreCodec.readEnum(buf, AnalogMapping.values());
+        float scatter = buf.readFloat();
+        Tempo tempo = Tempo.read(buf);
         return new SoundCueProfile(name, clips, mode, volume, pitch, pitchVar, volVar, cooldown, minGap, maxGap,
-                analog);
+                analog, scatter, tempo);
     }
 
     public CompoundTag save() {
@@ -108,6 +126,10 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
         tag.putInt("minGap", minGapTicks);
         tag.putInt("maxGap", maxGapTicks);
         CoreCodec.saveEnum(tag, "analog", analogMapping);
+        tag.putFloat("scatterRadius", scatterRadius);
+        if (!tempo.isOff()) {
+            tag.put("tempo", tempo.save());
+        }
         return tag;
     }
 
@@ -123,6 +145,8 @@ public record SoundCueProfile(String cueName, List<CueClip> clips, PlaybackMode 
         return new SoundCueProfile(tag.getString("name"), clips, CoreCodec.loadEnum(tag, "mode", PlaybackMode.values()),
                 tag.getFloat("volume"), tag.getFloat("pitch"), tag.getFloat("pitchVar"), tag.getFloat("volumeVar"),
                 tag.getInt("cooldown"), tag.getInt("minGap"), tag.getInt("maxGap"),
-                CoreCodec.loadEnum(tag, "analog", AnalogMapping.values()));
+                CoreCodec.loadEnum(tag, "analog", AnalogMapping.values()),
+                tag.contains("scatterRadius") ? tag.getFloat("scatterRadius") : DEFAULT_SCATTER_RADIUS,
+                tag.contains("tempo", Tag.TAG_COMPOUND) ? Tempo.load(tag.getCompound("tempo")) : Tempo.OFF);
     }
 }

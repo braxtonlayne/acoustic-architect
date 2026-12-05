@@ -615,11 +615,11 @@ public final class MixerPlanner {
                 p.active = false;
                 p.retryAt = tick + FAILED_RETRY_TICKS; // a loop only ends abnormally (device change, stream error)
             }
-            case ONE_SHOT, ONCE_PER_PLAYER_SESSION -> {
+            case ONE_SHOT, ONCE_PER_PLAYER_SESSION, SEQUENCE -> {
                 p.active = false;
                 consumed.add(p.src.id());
             }
-            case SHUFFLE_PLAYLIST -> {
+            case SHUFFLE_PLAYLIST, SCATTER -> {
                 int min = p.src.cue().minGapTicks();
                 int max = Math.max(min, p.src.cue().maxGapTicks());
                 p.gapUntil = tick + min + (max > min ? random.nextInt(max - min + 1) : 0);

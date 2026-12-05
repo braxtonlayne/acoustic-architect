@@ -195,6 +195,8 @@
   "screen.acoustic_architect.enum.playback_mode.loop": "Loop",
   "screen.acoustic_architect.enum.playback_mode.once_per_player_session": "Once per session",
   "screen.acoustic_architect.enum.playback_mode.one_shot": "One shot",
+  "screen.acoustic_architect.enum.playback_mode.scatter": "Scatter",
+  "screen.acoustic_architect.enum.playback_mode.sequence": "Sequence",
   "screen.acoustic_architect.enum.playback_mode.shuffle_playlist": "Shuffle playlist",
   "screen.acoustic_architect.enum.reverb_preset.auto": "Auto (from room size)",
   "screen.acoustic_architect.enum.reverb_preset.cave": "Cave",

@@ -212,7 +212,7 @@ public final class ZoneService {
         return new AcousticZone(z.id(), owner, ownerName, z.label(), z.shape(), z.channel(), z.priority(),
                 z.fadeInMs(), z.fadeOutMs(), z.suppressVanillaMusic(), z.muteVanillaSound(), z.silenceZone(),
                 z.silencedCategoriesMask(), z.spatialMode(), z.attenuationDistance(), z.occlusion(),
-                z.triggersMask(), z.cue(), z.conditions(), z.acoustics());
+                z.triggersMask(), z.cue(), z.conditions(), z.acoustics(), z.falloff());
     }
 
     // =====================================================================================================
@@ -413,7 +413,7 @@ public final class ZoneService {
     private static AcousticBinding withOwner(AcousticBinding b, UUID owner, String ownerName) {
         return new AcousticBinding(b.id(), owner, ownerName, b.label(), b.target(), b.triggersMask(), b.cue(),
                 b.conditions(), b.channel(), b.priority(), b.fadeInMs(), b.fadeOutMs(), b.spatialMode(),
-                b.attenuationDistance(), b.muteVanillaSound(), b.proximityRadius());
+                b.attenuationDistance(), b.muteVanillaSound(), b.proximityRadius(), b.directivity(), b.falloff());
     }
 
     // =====================================================================================================
@@ -649,7 +649,7 @@ public final class ZoneService {
                 if (entry != null) {
                     clips.add(new CueClip(new AudioSourceRef.Custom(custom.sha256(), entry.displayName(),
                             entry.format(), entry.sampleRate(), entry.channels(), entry.totalFrames()), clip.range(),
-                            clip.layer()));
+                            clip.layer(), clip.delayTicks()));
                     continue;
                 }
             }
@@ -662,7 +662,7 @@ public final class ZoneService {
         }
         return new CueCheck(null, new SoundCueProfile(cue.cueName(), clips, cue.mode(), cue.volume(), cue.basePitch(),
                 cue.pitchVariance(), cue.volumeVariance(), cue.cooldownTicks(), cue.minGapTicks(), cue.maxGapTicks(),
-                cue.analogMapping()));
+                cue.analogMapping(), cue.scatterRadius(), cue.tempo()));
     }
 
     @Nullable
