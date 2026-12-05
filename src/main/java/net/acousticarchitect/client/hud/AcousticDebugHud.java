@@ -19,6 +19,7 @@ import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
 import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ShapeType;
+import net.acousticarchitect.core.zone.ToneFilter;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -127,6 +128,8 @@ public final class AcousticDebugHud {
             h = AcousticHudModel.mix(h, AcousticHudModel.volumePercent(inst.getVolume()));
             h = AcousticHudModel.mix(h, inst.isFadingOut() ? 1 : 0);
             h = AcousticHudModel.mix(h, inst.occlusionRoute());
+            h = AcousticHudModel.mix(h, inst.zoneFx().echoKey());
+            h = AcousticHudModel.mix(h, inst.zoneFx().toneKey());
         }
         return h;
     }
@@ -152,7 +155,7 @@ public final class AcousticDebugHud {
             CueSource s = inst.source();
             playing.add(new AcousticHudModel.PlayingEntry(s.id(), s.channel(), PlaybackLabel.describe(s.cue(), inst.clip()),
                     clipName(inst.clip()), inst.getVolume(), inst.isFadingOut(), s.falloff(), s.directivity(),
-                    inst.occlusionRoute()));
+                    inst.occlusionRoute(), inst.zoneFx().echoKey(), inst.zoneFx().toneKey()));
         }
         List<String> built = AcousticHudModel.build(zones, playing, text);
         return built.toArray(new String[0]);
@@ -224,6 +227,19 @@ public final class AcousticDebugHud {
         public String routeLine(int pathBlocks) {
             return pathBlocks == 0 ? Component.translatable("hud.acoustic_architect.route.direct").getString()
                     : Component.translatable("hud.acoustic_architect.route.path", pathBlocks).getString();
+        }
+
+        @Override
+        public String echoLine(int delayMs, int feedbackPercent, int mixPercent) {
+            return Component.translatable("hud.acoustic_architect.echo", delayMs, feedbackPercent, mixPercent)
+                    .getString();
+        }
+
+        @Override
+        public String filterLine(ToneFilter filter, int amountPercent) {
+            return Component.translatable("hud.acoustic_architect.filter",
+                    Component.translatable("hud.acoustic_architect.filter." + filter.name().toLowerCase(Locale.ROOT))
+                            .getString(), amountPercent).getString();
         }
 
         @Override

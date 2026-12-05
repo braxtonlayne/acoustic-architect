@@ -8,10 +8,13 @@ import com.sun.management.ThreadMXBean;
 import java.lang.management.ManagementFactory;
 import java.util.List;
 import java.util.UUID;
+import net.acousticarchitect.client.audio.ZoneFxRouting;
 import net.acousticarchitect.core.binding.Directivity;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.Echo;
 import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ShapeType;
+import net.acousticarchitect.core.zone.ToneFilter;
 import org.junit.jupiter.api.Test;
 
 class AcousticHudModelTest {
@@ -240,5 +243,36 @@ class AcousticHudModelTest {
                 new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false)), TEXT),
                 AcousticHudModel.build(List.of(), List.of(
                         new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false, Falloff.LINEAR, Directivity.OFF, 5)), TEXT));
+    }
+
+    @Test
+    void echoAndFilterLinesFollowTheRoutedKeys() {
+        AcousticHudModel.Text text = new AcousticHudModel.Text() {
+            @Override public String title() { return "T"; }
+            @Override public String channelHeader(Channel c) { return "[" + c + "]"; }
+            @Override public String noZones() { return "nz"; }
+            @Override public String zoneLine(String l, int p, String sh, boolean w) { return "z " + l; }
+            @Override public String nothingPlaying() { return "idle"; }
+            @Override public String playingLine(String c, String clip, int v, boolean f) { return "play " + c; }
+            @Override public String shape(ShapeType t) { return "s"; }
+            @Override public String echoLine(int ms, int fb, int mix) { return "  echo " + ms + " " + fb + " " + mix; }
+            @Override public String filterLine(ToneFilter f, int amount) { return "  filter " + f + " " + amount; }
+        };
+        long echo = ZoneFxRouting.echoKey(new Echo(0.12f, 0.1f, 0.5f, 0.4f, -1f, 0.35f));
+        int tone = ZoneFxRouting.toneKey(ToneFilter.RADIO, 0.7f);
+        List<String> lines = AcousticHudModel.build(List.of(), List.of(
+                new AcousticHudModel.PlayingEntry(ZONE_A, Channel.MUSIC, "fx", "clip", 1f, false, Falloff.LINEAR,
+                        Directivity.OFF, -1, echo, tone),
+                new AcousticHudModel.PlayingEntry(ZONE_B, Channel.MUSIC, "dry", "clip", 1f, false, Falloff.LINEAR,
+                        Directivity.OFF, -1)), text);
+        int at = lines.indexOf("play fx");
+        assertEquals("  echo 120 40 35", lines.get(at + 1));
+        assertEquals("  filter RADIO 70", lines.get(at + 2));
+        assertEquals("play dry", lines.get(at + 3));
+        // the default Text adds no lines
+        assertEquals(AcousticHudModel.build(List.of(), List.of(
+                new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false)), TEXT),
+                AcousticHudModel.build(List.of(), List.of(new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k",
+                        1f, false, Falloff.LINEAR, Directivity.OFF, -1, echo, tone)), TEXT));
     }
 }
