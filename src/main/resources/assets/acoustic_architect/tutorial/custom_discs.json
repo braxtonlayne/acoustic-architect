@@ -1,0 +1,131 @@
+{
+  "id": "custom_discs",
+  "icon": "acoustic_architect:custom_disc",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:smooth_stone",
+    "camera": { "yaw": 32, "pitch": 28, "zoom": 1 },
+    "blocks": [
+      { "pos": [3, 1, 3], "block": "minecraft:jukebox" },
+      { "pos": [4, 1, 3], "block": "minecraft:comparator", "state": { "facing": "east" } },
+      { "pos": [5, 1, 3], "block": "minecraft:redstone_wire" },
+      { "pos": [6, 1, 3], "block": "minecraft:redstone_lamp" }
+    ]
+  },
+  "steps": [
+    {
+      "text": "recipe",
+      "duration": 130,
+      "actions": [
+        { "type": "item", "at": 5, "point": [3.5, 5.2, 3.5], "item": "minecraft:coal" },
+        { "type": "item", "at": 11, "point": [2.5, 4.1, 3.5], "item": "minecraft:coal" },
+        { "type": "item", "at": 17, "point": [3.5, 4.1, 3.5], "item": "minecraft:iron_nugget" },
+        { "type": "item", "at": 23, "point": [4.5, 4.1, 3.5], "item": "minecraft:coal" },
+        { "type": "item", "at": 29, "point": [3.5, 3, 3.5], "item": "minecraft:coal" },
+        { "type": "item", "at": 70, "point": [6.2, 4.1, 3.5], "item": "acoustic_architect:blank_disc" },
+        { "type": "callout", "at": 80, "point": [6.2, 4.1, 3.5], "text": "result", "color": "event" }
+      ]
+    },
+    {
+      "text": "stored",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.browser.tabs",
+          "rows": [
+            { "kind": "tab", "label": "screen.acoustic_architect.browser.library" },
+            { "kind": "list_row", "label": "library_row" }
+          ],
+          "pointer": 1
+        },
+        { "type": "callout", "at": 30, "point": [3.5, 1.5, 3.5], "text": "needs_upload", "color": "accent" }
+      ]
+    },
+    {
+      "text": "burn",
+      "duration": 130,
+      "actions": [
+        { "type": "item", "at": 5, "point": [2, 3.2, 5], "item": "acoustic_architect:blank_disc" },
+        {
+          "type": "studio", "at": 15, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "list_row", "label": "library_row" },
+            { "kind": "button", "label": "screen.acoustic_architect.clipper.burn" }
+          ],
+          "pointer": 1
+        },
+        { "type": "item", "at": 75, "point": [5, 3.2, 5], "item": "acoustic_architect:custom_disc" },
+        { "type": "callout", "at": 85, "point": [5, 3.2, 5], "text": "new_disc", "color": "event" }
+      ]
+    },
+    {
+      "text": "command",
+      "duration": 130,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "cmd_title",
+          "rows": [
+            { "kind": "list_row", "label": "cmd_burn" },
+            { "kind": "list_row", "label": "cmd_give" }
+          ],
+          "pointer": 0
+        },
+        { "type": "item", "at": 40, "point": [2, 3.2, 5], "item": "acoustic_architect:blank_disc" },
+        { "type": "callout", "at": 55, "point": [2, 3.2, 5], "text": "hold_blank", "color": "accent" }
+      ]
+    },
+    {
+      "text": "jukebox",
+      "duration": 150,
+      "actions": [
+        { "type": "entity", "at": 0, "entity": "player", "point": [3.5, 1, 6.2], "to": [3.5, 1, 4.6], "walk": 30, "yaw": 180 },
+        { "type": "item", "at": 35, "point": [3.5, 3.3, 3.5], "item": "acoustic_architect:custom_disc", "click": "right" },
+        { "type": "blockstate", "at": 70, "pos": [3, 1, 3], "state": { "has_record": "true" } },
+        { "type": "highlight_box", "at": 70, "from": [3, 1, 3], "to": [3, 1, 3], "color": "event", "for": 70 },
+        { "type": "sound", "at": 75, "for": 70, "point": [3.5, 1.8, 3.5], "channel": "sfx", "play": "minecraft:block.note_block.bell" },
+        { "type": "callout", "at": 85, "point": [3.5, 1.5, 3.5], "text": "plays", "color": "event" }
+      ]
+    },
+    {
+      "text": "volume",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "options_title",
+          "rows": [
+            { "kind": "slider", "label": "slider_master" },
+            { "kind": "slider", "label": "slider_records" }
+          ],
+          "pointer": 1
+        },
+        { "type": "sound", "at": 20, "for": 90, "point": [3.5, 1.8, 3.5], "channel": "sfx", "fade": "out", "play": "minecraft:block.note_block.bell" }
+      ]
+    },
+    {
+      "text": "comparator",
+      "duration": 150,
+      "actions": [
+        { "type": "callout", "at": 10, "point": [4.5, 1.6, 3.5], "text": "comp_label", "color": "accent" },
+        { "type": "blockstate", "at": 50, "pos": [4, 1, 3], "state": { "powered": "true" } },
+        { "type": "blockstate", "at": 55, "pos": [5, 1, 3], "state": { "power": 15 } },
+        { "type": "blockstate", "at": 65, "pos": [6, 1, 3], "state": { "lit": "true" } },
+        { "type": "callout", "at": 80, "point": [6.5, 2, 3.5], "text": "level", "color": "event" }
+      ]
+    },
+    {
+      "text": "keep",
+      "duration": 130,
+      "actions": [
+        { "type": "item", "at": 5, "point": [3.5, 3.3, 3.5], "item": "acoustic_architect:custom_disc" },
+        { "type": "callout", "at": 25, "point": [3.5, 3.3, 3.5], "text": "link_only", "color": "accent" },
+        {
+          "type": "studio", "at": 40, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "list_row", "label": "library_row" }
+          ],
+          "pointer": 0
+        }
+      ]
+    }
+  ]
+}

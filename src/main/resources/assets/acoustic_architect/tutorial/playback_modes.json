@@ -155,6 +155,39 @@
       ]
     },
     {
+      "text": "chance",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.one_shot" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.chance" }
+          ],
+          "pointer": 1
+        },
+        { "type": "sound", "at": 30, "for": 30, "point": [4.5, 2, 4.5], "channel": "sfx", "play": "minecraft:block.note_block.harp" },
+        { "type": "sound", "at": 75, "for": 20, "point": [4.5, 2, 4.5], "channel": "sfx" },
+        { "type": "callout", "at": 40, "point": [4.5, 3.4, 4.5], "text": "half", "color": "event" }
+      ]
+    },
+    {
+      "text": "chance_where",
+      "duration": 130,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.shuffle_playlist" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.chance" }
+          ],
+          "pointer": 1
+        },
+        { "type": "callout", "at": 20, "point": [2.5, 2.4, 4.5], "text": "zone_chance", "color": "music" },
+        { "type": "callout", "at": 60, "point": [6.5, 2.4, 4.5], "text": "bind_chance", "color": "event" }
+      ]
+    },
+    {
       "text": "more_modes",
       "duration": 140,
       "actions": [

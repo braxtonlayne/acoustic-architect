@@ -129,6 +129,22 @@
         { "type": "sound", "at": 70, "for": 45, "point": [3.5, 2.0, 3.5], "channel": "music", "play": "minecraft:block.note_block.harp" },
         { "type": "callout", "at": 85, "point": [3.5, 3.4, 3.5], "text": "everyone_hears", "color": "music" }
       ]
+    },
+    {
+      "text": "disc",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.clipper.waveform",
+          "rows": [
+            { "kind": "list_row", "label": "library_row" },
+            { "kind": "button", "label": "screen.acoustic_architect.clipper.burn" }
+          ],
+          "pointer": 1
+        },
+        { "type": "item", "at": 40, "point": [3.5, 3.3, 3.5], "item": "acoustic_architect:custom_disc" },
+        { "type": "callout", "at": 55, "point": [3.5, 3.3, 3.5], "text": "disc_here", "color": "event" }
+      ]
     }
   ]
 }

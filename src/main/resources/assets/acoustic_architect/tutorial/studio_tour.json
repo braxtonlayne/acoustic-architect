@@ -54,7 +54,8 @@
             { "kind": "button", "label": "screen.acoustic_architect.transport.test_loop" },
             { "kind": "button", "label": "screen.acoustic_architect.transport.stop" },
             { "kind": "button", "label": "screen.acoustic_architect.transport.normalize" },
-            { "kind": "button", "label": "screen.acoustic_architect.transport.bake" }
+            { "kind": "button", "label": "screen.acoustic_architect.transport.bake" },
+            { "kind": "button", "label": "screen.acoustic_architect.clipper.burn" }
           ]
         }
       ]
@@ -67,12 +68,12 @@
           "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.tabs",
           "rows": [
             { "kind": "tab", "label": "screen.acoustic_architect.inspector.tab.zone" },
-            { "kind": "section", "label": "screen.acoustic_architect.inspector.section.zone" },
             { "kind": "section", "label": "screen.acoustic_architect.inspector.section.cue" },
             { "kind": "section", "label": "screen.acoustic_architect.inspector.section.routing" },
+            { "kind": "section", "label": "screen.acoustic_architect.inspector.section.motion" },
             { "kind": "section", "label": "screen.acoustic_architect.inspector.section.acoustics" },
             { "kind": "section", "label": "screen.acoustic_architect.inspector.section.conditions" },
-            { "kind": "section", "label": "screen.acoustic_architect.inspector.section.vanilla" }
+            { "kind": "section", "label": "screen.acoustic_architect.inspector.section.sharing" }
           ],
           "pointer": 0
         }

@@ -1,0 +1,104 @@
+{
+  "id": "zone_groups",
+  "icon": "minecraft:lever",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:smooth_stone",
+    "camera": { "yaw": 30, "pitch": 30, "zoom": 1 },
+    "blocks": [
+      { "pos": [1, 1, 6], "block": "minecraft:note_block" },
+      { "pos": [7, 1, 2], "block": "minecraft:note_block" }
+    ]
+  },
+  "steps": [
+    {
+      "text": "idea",
+      "duration": 110,
+      "actions": [
+        { "type": "highlight_box", "at": 5, "from": [0, 1, 5], "to": [3, 3, 8], "color": "music" },
+        { "type": "highlight_box", "at": 15, "from": [6, 1, 1], "to": [8, 3, 3], "color": "ambient" },
+        { "type": "callout", "at": 30, "point": [1.5, 3.4, 6.5], "text": "in_crypt", "color": "music" },
+        { "type": "callout", "at": 45, "point": [7.5, 3.4, 2.5], "text": "in_crypt", "color": "ambient" }
+      ]
+    },
+    {
+      "text": "name",
+      "duration": 130,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.sharing",
+          "rows": [
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.group", "value": "crypt" },
+            { "kind": "list_row", "label": "status_on" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "off",
+      "duration": 140,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "cmd_title",
+          "rows": [
+            { "kind": "list_row", "label": "cmd_off" }
+          ],
+          "pointer": 0
+        },
+        { "type": "highlight_box", "at": 30, "from": [0, 1, 5], "to": [3, 3, 8], "color": "silence" },
+        { "type": "highlight_box", "at": 35, "from": [6, 1, 1], "to": [8, 3, 3], "color": "silence" },
+        { "type": "sound", "at": 10, "for": 25, "point": [1.5, 1.8, 6.5], "channel": "music", "fade": "out", "play": "minecraft:block.note_block.harp" },
+        { "type": "sound", "at": 10, "for": 25, "point": [7.5, 1.8, 2.5], "channel": "ambient", "fade": "out", "play": "minecraft:block.note_block.harp" },
+        { "type": "callout", "at": 55, "point": [4.5, 3, 4.5], "text": "all_silent", "color": "silence" }
+      ]
+    },
+    {
+      "text": "on",
+      "duration": 130,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "cmd_title",
+          "rows": [
+            { "kind": "list_row", "label": "cmd_on" }
+          ],
+          "pointer": 0
+        },
+        { "type": "highlight_box", "at": 20, "from": [0, 1, 5], "to": [3, 3, 8], "color": "music" },
+        { "type": "highlight_box", "at": 25, "from": [6, 1, 1], "to": [8, 3, 3], "color": "ambient" },
+        { "type": "entity", "at": 10, "entity": "player", "point": [2, 1, 4.4], "to": [1.5, 1, 6.4], "walk": 30 },
+        { "type": "sound", "at": 60, "for": 60, "point": [1.5, 1.8, 6.5], "channel": "music", "fade": "in", "play": "minecraft:block.note_block.harp" },
+        { "type": "callout", "at": 70, "point": [1.5, 3.4, 6.5], "text": "replays", "color": "music" }
+      ]
+    },
+    {
+      "text": "list",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "cmd_title",
+          "rows": [
+            { "kind": "list_row", "label": "cmd_list" },
+            { "kind": "list_row", "label": "line_crypt" },
+            { "kind": "list_row", "label": "line_boss" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "rules",
+      "duration": 130,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.sharing",
+          "rows": [
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.group", "value": "crypt" },
+            { "kind": "list_row", "label": "status_off" }
+          ],
+          "pointer": 1
+        }
+      ]
+    }
+  ]
+}

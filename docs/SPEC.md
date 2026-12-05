@@ -189,6 +189,12 @@ Conditions also take two server-evaluated kinds, optional keys in the conditions
 - **Synced playback** — zone `syncedStart` + `syncAnchorTick` (keys `synced`, `syncAnchor`). `ZoneService` sets the anchor to the level's game time on every save while synced (0 when off); clients never choose it.
 - **Shared editing** — `core.access.Editor(UUID id, String name ≤16)` and `editors` (max 16, first of each id kept) on zones and bindings (key `editors`). `isOwnerOrEditor(uuid)` is allocation-free; the permission rules that use it come later.
 
+### Wave J for players (summary; the in-game tutorial has a chapter for each)
+- **Custom music discs** — Blank Disc (`acoustic_architect:blank_disc`): 4 coal or charcoal around 1 iron nugget makes 2, stacks to 16. A stored custom sound is burned onto one with "Burn to disc" in the clip editor header (toast "Disc burned") or `/acoustic disc burn <track>` (any player holding a blank; `<track>` is a name or a hash prefix of 6+ hex digits), and `/acoustic disc give <player> <track>` (operators, no blank needed). Needs `allowCustomUploads`. The Custom Disc plays in any vanilla jukebox, positional, 64 blocks, fades out when ejected or broken, is heard from the right point by late arrivals, follows the Jukebox/Note Blocks slider, and gives a comparator level 1..15 fixed by the track. It stores only the track hash.
+- **Sound around corners** — client config `soundAroundCorners` (default true): an occluded sound whose straight line is blocked looks for a short path of open cells to the listener and is muffled less (`PathOcclusion`). Shut doors, trapdoors and fence gates block like walls; open ones let sound through. Only zones with Occlusion on.
+- **Studio** — Cue: Chance 0..100%. Zone: Synced start. Motion (3D only): route points, Speed, At the end, Doppler. Acoustics: Tone filter + Filter amount; Echo section. Group & editors (Group, trusted editors, owner or op only). Fourth tab World Events for operators. Clip editor: Burn to disc.
+- **Commands** — `/acoustic group <name> on|off` and `group list` (operators); `/acoustic editors <id> list|add <player>|remove <name>` (owner or operator); `/acoustic disc burn|give`.
+
 ## 8. Phases (compile + test after each)
 1. Core data & spatial indexing (+ JUnit: containment for all shapes, priority sorting, NBT and ByteBuf round-trips).
 2. Network sync & security/quotas (+ JUnit: chunked assembly, hash mismatch rejection, quota enforcement).

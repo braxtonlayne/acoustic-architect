@@ -1,10 +1,10 @@
 {
   "categories": [
     { "id": "basics", "chapters": ["getting_started"] },
-    { "id": "zones", "chapters": ["box_zone", "zone_shapes", "flood_room", "zone_priority", "zone_triggers", "zone_conditions", "zone_editing"] },
-    { "id": "sound", "chapters": ["playback_modes", "scatter_and_sequence", "layered_music", "reverb_space", "directional_sound"] },
-    { "id": "bindings", "chapters": ["door_binding", "block_triggers", "redstone_binding", "speaker", "entity_binding", "entity_rules", "acoustic_reel"] },
-    { "id": "studio", "chapters": ["custom_audio", "clip_editor", "studio_tour"] },
-    { "id": "servers", "chapters": ["listener_settings", "debug_hud", "mapmaker_commands", "zone_packs", "datapack_zones", "server_admin"] }
+    { "id": "zones", "chapters": ["box_zone", "zone_shapes", "flood_room", "zone_priority", "zone_triggers", "zone_conditions", "zone_editing", "zone_groups"] },
+    { "id": "sound", "chapters": ["playback_modes", "scatter_and_sequence", "layered_music", "synced_playback", "reverb_space", "echo_and_filter", "sound_corners", "directional_sound", "moving_sounds"] },
+    { "id": "bindings", "chapters": ["door_binding", "block_triggers", "redstone_binding", "speaker", "entity_binding", "entity_rules", "world_events", "acoustic_reel"] },
+    { "id": "studio", "chapters": ["custom_audio", "custom_discs", "clip_editor", "studio_tour"] },
+    { "id": "servers", "chapters": ["listener_settings", "debug_hud", "mapmaker_commands", "sharing", "zone_packs", "datapack_zones", "server_admin"] }
   ]
 }
