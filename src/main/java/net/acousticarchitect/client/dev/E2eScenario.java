@@ -433,8 +433,8 @@ public final class E2eScenario {
                 step("20 Acoustic Speaker block: place, redstone cue, break", this::stepSpeaker);
                 step("21 distance falloff: SMOOTH louder than LINEAR mid-range, silent past the distance", this::stepFalloff);
                 step("22 sound cone: a block binding facing north is louder to the north than the south", this::stepCone);
+                step("23 score and advancement conditions: zone and binding", this::stepServerConditions);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
-                step("20 score and advancement conditions: zone and binding", this::stepServerConditions);
                 if (res.failed() == 0) {
                     progress.finished(); // everything passed: the next run is a full one
                 } else {
