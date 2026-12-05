@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import net.acousticarchitect.network.AANetwork;
+import net.acousticarchitect.network.c2s.BurnDisc;
 import net.acousticarchitect.network.c2s.CreateFloodRoom;
 import net.acousticarchitect.network.c2s.DeleteBinding;
 import net.acousticarchitect.network.c2s.DeleteZone;
@@ -24,6 +25,7 @@ public final class EditHandlers {
     private static final int EDIT_BURST = 20;
     /** A flood fill costs this many edits' worth of budget. */
     private static final int FLOOD_COST = 5;
+    private static final int BURN_COST = 2;
 
     private static final Map<UUID, TokenBucket> LIMITERS = new HashMap<>();
 
@@ -44,6 +46,11 @@ public final class EditHandlers {
 
     public static void deleteBinding(ServerPlayer player, DeleteBinding msg) {
         reply(player, msg.requestId(), 1, () -> ZoneService.deleteBinding(player, msg.id()));
+    }
+
+    /** A burn costs two edits' worth of budget (it touches the inventory and the library). */
+    public static void burnDisc(ServerPlayer player, BurnDisc msg) {
+        reply(player, msg.requestId(), BURN_COST, () -> net.acousticarchitect.server.disc.DiscService.burn(player, msg.sha256()));
     }
 
     public static void createFloodRoom(ServerPlayer player, CreateFloodRoom msg) {

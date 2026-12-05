@@ -441,6 +441,7 @@ public final class E2eScenario {
                 step("28 sequence binding by redstone: clip order and delays", this::stepSequenceBinding);
                 step("29 scatter zone: one-shots at different points inside the box", this::stepScatterZone);
                 step("30 tempo layers: stem fade starts on a bar line", this::stepTempoLayers);
+                step("31 custom music disc: burn, jukebox plays it, comparator, eject and break stop it", this::stepDisc);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
                 if (res.failed() == 0) {
                     progress.finished(); // everything passed: the next run is a full one
@@ -3546,6 +3547,137 @@ public final class E2eScenario {
                     return null;
                 }));
                 quietly("leave the speaker", this::leaveToHome);
+            }
+        }
+
+        // ---- step 31: custom music disc in a vanilla jukebox -------------------------------------------------------------
+
+        private void stepDisc() throws Exception {
+            check(uploadedSha != null, "step 7 (custom upload) must run before the disc step");
+            BlockPos floor = home.offset(-12, -1, 16);
+            BlockPos jukebox = floor.above();
+            long key = jukebox.asLong();
+            UUID bindingId = net.acousticarchitect.disc.DiscIds.bindingId(key);
+            teleport(jukebox.getX() - 1.5, homeY, jukebox.getZ() + 0.5, -90f, 12f);
+            BlockHitResult onTop = new BlockHitResult(Vec3.atCenterOf(floor).add(0, 0.5, 0), Direction.UP, floor, false);
+            try {
+                onServer(sv -> {
+                    ServerLevel level = sv.overworld();
+                    level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+                    level.setBlock(jukebox, Blocks.JUKEBOX.defaultBlockState(), 3);
+                    ServerPlayer p = player(sv);
+                    p.getInventory().clearContent();
+                    p.getInventory().setItem(p.getInventory().selected,
+                            new net.minecraft.world.item.ItemStack(AAItems.BLANK_DISC.get(), 2));
+                    return null;
+                });
+                AAConfig.SERVER.allowCustomUploads.set(true);
+                // A track the server does not have is refused and costs no disc.
+                List<EditResult> replies = new ArrayList<>();
+                String missing = "f".repeat(64);
+                onClientRun(() -> net.acousticarchitect.network.client.DiscBurner.burn(missing, replies::add));
+                waitClient("the refusal of an unknown track", 5_000, () -> !replies.isEmpty());
+                EditResult refused = onClient(() -> replies.get(0));
+                check(!refused.success() && refused.translationKey().equals("error.acoustic_architect.custom_audio_missing"),
+                        "burning an unknown track gave " + refused);
+                check(onServer(sv -> player(sv).getMainHandItem().getCount()) == 2, "a refused burn used up a blank disc");
+                // Burn the uploaded track onto one of the two blank discs.
+                replies.clear();
+                String sha = uploadedSha;
+                onClientRun(() -> net.acousticarchitect.network.client.DiscBurner.burn(sha, replies::add));
+                waitClient("the burn reply", 5_000, () -> !replies.isEmpty());
+                EditResult burned = onClient(() -> replies.get(0));
+                check(burned.success() && burned.translationKey().equals("message.acoustic_architect.disc_burned"),
+                        "burn gave " + burned);
+                net.minecraft.world.item.ItemStack disc = onServer(sv -> {
+                    ServerPlayer p = player(sv);
+                    check(p.getMainHandItem().is(AAItems.BLANK_DISC.get()) && p.getMainHandItem().getCount() == 1,
+                            "the burn should leave one blank disc, hand holds " + p.getMainHandItem());
+                    for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+                        if (p.getInventory().getItem(i).is(AAItems.CUSTOM_DISC.get())) {
+                            return p.getInventory().getItem(i).copy();
+                        }
+                    }
+                    return net.minecraft.world.item.ItemStack.EMPTY;
+                });
+                check(!disc.isEmpty(), "no custom disc after the burn");
+                net.acousticarchitect.disc.DiscData data = net.acousticarchitect.disc.DiscData.read(disc);
+                check(data != null && data.source().sha256().equals(sha), "disc data " + data);
+                check(data.lengthTicks() > 0 && data.comparatorLevel() >= 1, "disc length/comparator " + data);
+                info("burned a disc of " + data.trackName() + ", " + net.acousticarchitect.disc.DiscData.formatLength(data.lengthTicks())
+                        + ", comparator " + data.comparatorLevel() + ", burner " + data.burnerName());
+                // Put it in the jukebox the vanilla way (right-click with the disc).
+                onServer(sv -> {
+                    ServerPlayer p = player(sv);
+                    p.getInventory().clearContent();
+                    p.setItemInHand(InteractionHand.MAIN_HAND, disc.copy());
+                    InteractionResult used = p.getMainHandItem().useOn(
+                            new net.minecraft.world.item.context.UseOnContext(p, InteractionHand.MAIN_HAND,
+                                    new BlockHitResult(Vec3.atCenterOf(jukebox), Direction.UP, jukebox, false)));
+                    check(used.consumesAction(), "inserting the disc returned " + used);
+                    return null;
+                });
+                waitServer("the jukebox to play the custom disc", 3_000, sv ->
+                        net.acousticarchitect.server.disc.JukeboxDiscs.isPlaying(sv.overworld(), jukebox));
+                int level = onServer(sv -> sv.overworld().getBlockState(jukebox).getAnalogOutputSignal(sv.overworld(), jukebox));
+                check(level == data.comparatorLevel() && level > 0, "comparator reads " + level + ", expected " + data.comparatorLevel());
+                long ms = waitClient("the custom audio to play at the jukebox", 15_000, () -> !instancesFor(bindingId).isEmpty());
+                AcousticSoundInstance heard = onClient(() -> instancesFor(bindingId).get(0));
+                check(heard.source().cue().clips().get(0).source() instanceof AudioSourceRef.Custom c && c.sha256().equals(sha),
+                        "the jukebox plays something other than the burned track");
+                check(Math.abs(heard.getX() - (jukebox.getX() + 0.5)) < 0.01 && Math.abs(heard.getZ() - (jukebox.getZ() + 0.5)) < 0.01,
+                        "the sound is not at the jukebox: " + heard.getX() + ", " + heard.getZ());
+                info("custom disc audible " + ms + " ms after insertion, comparator " + level);
+                // Eject (empty-handed right-click): the sound stops, the comparator drops to 0.
+                onServer(sv -> {
+                    ServerPlayer p = player(sv);
+                    p.getInventory().clearContent();
+                    BlockState state = sv.overworld().getBlockState(jukebox);
+                    InteractionResult ejected = state.use(sv.overworld(), p, InteractionHand.MAIN_HAND,
+                            new BlockHitResult(Vec3.atCenterOf(jukebox), Direction.UP, jukebox, false));
+                    check(ejected.consumesAction(), "ejecting returned " + ejected);
+                    return null;
+                });
+                check(!onServer(sv -> net.acousticarchitect.server.disc.JukeboxDiscs.isPlaying(sv.overworld(), jukebox)),
+                        "the jukebox still counts as playing after the eject");
+                check(onServer(sv -> sv.overworld().getBlockState(jukebox).getAnalogOutputSignal(sv.overworld(), jukebox)) == 0,
+                        "comparator not 0 after the eject");
+                waitClient("the custom audio to stop after the eject", 5_000, () -> instancesFor(bindingId).isEmpty());
+                // Breaking a playing jukebox stops it too.
+                onServer(sv -> {
+                    ServerPlayer p = player(sv);
+                    p.getInventory().clearContent();
+                    p.setItemInHand(InteractionHand.MAIN_HAND, disc.copy());
+                    p.getMainHandItem().useOn(new net.minecraft.world.item.context.UseOnContext(p, InteractionHand.MAIN_HAND,
+                            new BlockHitResult(Vec3.atCenterOf(jukebox), Direction.UP, jukebox, false)));
+                    return null;
+                });
+                waitClient("the custom audio to play again", 15_000, () -> !instancesFor(bindingId).isEmpty());
+                onServer(sv -> {
+                    sv.overworld().destroyBlock(jukebox, false);
+                    return null;
+                });
+                waitClient("the custom audio to stop when the jukebox breaks", 5_000, () -> instancesFor(bindingId).isEmpty());
+                check(!onServer(sv -> net.acousticarchitect.server.disc.JukeboxDiscs.isPlaying(sv.overworld(), jukebox)),
+                        "the jukebox is still known after it broke");
+                info("eject and break both stopped the custom disc");
+                checkLogClean("custom disc");
+            } finally {
+                quietly("clean up the disc step", () -> onServer(sv -> {
+                    ServerLevel level = sv.overworld();
+                    level.setBlock(jukebox, Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(floor, Blocks.AIR.defaultBlockState(), 3);
+                    for (net.minecraft.world.entity.item.ItemEntity item : level.getEntitiesOfClass(
+                            net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(jukebox).inflate(8))) {
+                        item.discard();
+                    }
+                    ServerPlayer p = player(sv);
+                    p.getInventory().clearContent();
+                    p.getInventory().setItem(p.getInventory().selected,
+                            new net.minecraft.world.item.ItemStack(AAItems.TUNING_BATON.get()));
+                    return null;
+                }));
+                quietly("leave the disc step", this::leaveToHome);
             }
         }
 

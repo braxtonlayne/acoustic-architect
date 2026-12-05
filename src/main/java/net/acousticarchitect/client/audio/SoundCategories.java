@@ -1,6 +1,8 @@
 package net.acousticarchitect.client.audio;
 
+import java.util.UUID;
 import net.acousticarchitect.core.binding.BindingTrigger;
+import net.acousticarchitect.disc.DiscIds;
 import net.acousticarchitect.core.zone.Channel;
 import net.minecraft.sounds.SoundSource;
 
@@ -11,6 +13,11 @@ import net.minecraft.sounds.SoundSource;
  */
 public final class SoundCategories {
     private SoundCategories() {
+    }
+
+    /** Like {@link #forCue(Channel, BindingTrigger)}, but jukebox discs (see {@link DiscIds}) use the RECORDS slider. */
+    public static SoundSource forCue(Channel channel, BindingTrigger trigger, UUID sourceId) {
+        return DiscIds.isDisc(sourceId) ? SoundSource.RECORDS : forCue(channel, trigger);
     }
 
     /** @param trigger the binding trigger, or null for a zone */

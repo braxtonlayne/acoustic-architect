@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " C ",
+    "CNC",
+    " C "
+  ],
+  "key": {
+    "C": { "tag": "minecraft:coals" },
+    "N": { "item": "minecraft:iron_nugget" }
+  },
+  "result": { "item": "acoustic_architect:blank_disc", "count": 2 }
+}

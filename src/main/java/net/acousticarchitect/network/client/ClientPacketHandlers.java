@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import net.acousticarchitect.client.ClientZoneCache;
+import net.acousticarchitect.client.audio.DiscClient;
 import net.acousticarchitect.client.ClientPredicates;
 import net.acousticarchitect.client.CueSink;
 import net.acousticarchitect.core.binding.AcousticBinding;
@@ -13,6 +14,8 @@ import net.acousticarchitect.network.s2c.AudioUnavailable;
 import net.acousticarchitect.network.s2c.BindingRemove;
 import net.acousticarchitect.network.s2c.BindingUpsert;
 import net.acousticarchitect.network.s2c.ChunkAcousticData;
+import net.acousticarchitect.network.s2c.DiscPlay;
+import net.acousticarchitect.network.s2c.DiscStop;
 import net.acousticarchitect.network.s2c.EditResult;
 import net.acousticarchitect.network.s2c.EntityBindingsSync;
 import net.acousticarchitect.network.s2c.LibraryList;
@@ -78,6 +81,14 @@ public final class ClientPacketHandlers {
 
     public static void onStopCue(StopBindingCue message) {
         CueSink.get().stop(message.bindingId());
+    }
+
+    public static void onDiscPlay(DiscPlay message) {
+        DiscClient.play(message);
+    }
+
+    public static void onDiscStop(DiscStop message) {
+        DiscClient.stop(message);
     }
 
     public static void onServerSettings(ServerSettings message) {
