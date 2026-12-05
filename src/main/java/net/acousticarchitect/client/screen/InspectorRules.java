@@ -1,9 +1,16 @@
 package net.acousticarchitect.client.screen;
 
+import javax.annotation.Nullable;
 import net.acousticarchitect.client.screen.InspectorState.Kind;
+import net.acousticarchitect.core.binding.BindingTarget;
+import net.acousticarchitect.core.binding.BindingTrigger;
 import net.acousticarchitect.core.binding.Directivity;
+import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.cue.PlaybackMode;
+import net.acousticarchitect.core.spatial.MotionPath;
+import net.acousticarchitect.core.zone.Echo;
 import net.acousticarchitect.core.zone.SpatialMode;
+import net.acousticarchitect.core.zone.ToneFilter;
 
 /**
  * Which of the inspector's controls are shown for the mode, target and space being edited. A control that would do
@@ -72,5 +79,50 @@ public final class InspectorRules {
     /** Yaw and pitch are set by hand unless a block binding follows its block. */
     public static boolean aimEnabled(Kind kind, Directivity directivity) {
         return !(kind == Kind.BLOCK && directivity.followFacing());
+    }
+
+    // ---- wave J -------------------------------------------------------------------------------------------------
+
+    /** The route and Doppler controls: only a sound with a position can move (UI_2D ignores both). */
+    public static boolean showsMotion(SpatialMode space) {
+        return space == SpatialMode.POSITIONAL_3D;
+    }
+
+    /** Speed, mode and the point's coordinates mean something once the route has a point. */
+    public static boolean routeDetailsEnabled(MotionPath path) {
+        return !path.isStationary();
+    }
+
+    /** The echo's delay, feedback and the rest are greyed out while its mix is 0 (off). */
+    public static boolean echoDetailsEnabled(Echo echo) {
+        return echo.isActive();
+    }
+
+    /** The tone filter's amount needs a filter. */
+    public static boolean filterAmountEnabled(ToneFilter filter) {
+        return filter != ToneFilter.NONE;
+    }
+
+    /**
+     * Who may change the trusted-editor list: the owner (anyone, for something not created yet) or an operator.
+     * A trusted editor sees the list greyed out; the server refuses the change anyway.
+     */
+    public static boolean canChangeEditors(boolean isNew, boolean isOwner, boolean operator) {
+        return isNew || isOwner || operator;
+    }
+
+    /** Centre and radius of a world binding: only when it listens in an area, not in the whole dimension. */
+    public static boolean showsWorldArea(@Nullable BindingTarget.World target) {
+        return target != null && !target.isDimensionWide();
+    }
+
+    /** The advancement filter of a world binding is used by its ADVANCEMENT_EARNED trigger only. */
+    public static boolean worldAdvancementEnabled(int triggersMask) {
+        return (triggersMask & BindingTrigger.ADVANCEMENT_EARNED.bit()) != 0;
+    }
+
+    /** Burn to disc is offered for a stored (custom) track; a vanilla sound already has its own discs. */
+    public static boolean canBurn(@Nullable AudioSourceRef source) {
+        return source instanceof AudioSourceRef.Custom;
     }
 }

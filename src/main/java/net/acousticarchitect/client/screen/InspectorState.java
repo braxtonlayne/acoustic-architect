@@ -21,6 +21,7 @@ import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.cue.Tempo;
 import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
+import net.acousticarchitect.core.group.GroupState;
 import net.acousticarchitect.core.predicate.ScoreCondition;
 import net.acousticarchitect.core.spatial.MotionPath;
 import net.acousticarchitect.core.zone.AcousticZone;
@@ -670,6 +671,92 @@ public final class InspectorState {
             }
         }
         return true;
+    }
+
+    // ---- wave J data --------------------------------------------------------------------------------------------
+
+    /** The amount a tone filter starts at when it is picked while the amount is 0, so the choice is audible. */
+    public static final float DEFAULT_FILTER_AMOUNT = 0.5f;
+    /** The radius a new world area starts with. */
+    public static final int DEFAULT_WORLD_RADIUS = 32;
+
+    /** Which value of the zone's {@link Echo} a slider edits. */
+    public enum EchoField { DELAY, LR_DELAY, DAMPING, FEEDBACK, SPREAD, MIX }
+
+    /** Chooses the zone's tone filter; picking one while the amount is 0 starts it at half. */
+    public void setToneFilter(ToneFilter filter) {
+        toneFilter = filter;
+        if (filter != ToneFilter.NONE && filterAmount <= 0f) {
+            filterAmount = DEFAULT_FILTER_AMOUNT;
+        }
+    }
+
+    public float echoValue(EchoField field) {
+        return switch (field) {
+            case DELAY -> echo.delay();
+            case LR_DELAY -> echo.lrDelay();
+            case DAMPING -> echo.damping();
+            case FEEDBACK -> echo.feedback();
+            case SPREAD -> echo.spread();
+            case MIX -> echo.mix();
+        };
+    }
+
+    /** Sets one value of the zone's echo, kept within the EFX range the server would clamp it to. */
+    public void setEcho(EchoField field, float value) {
+        Echo e = echo;
+        echo = new Echo(field == EchoField.DELAY ? value : e.delay(), field == EchoField.LR_DELAY ? value : e.lrDelay(),
+                field == EchoField.DAMPING ? value : e.damping(), field == EchoField.FEEDBACK ? value : e.feedback(),
+                field == EchoField.SPREAD ? value : e.spread(), field == EchoField.MIX ? value : e.mix()).sanitized();
+    }
+
+    /** Stores the group as the server would: lower case, spaces as underscores, other characters dropped. */
+    public void setGroup(String typed) {
+        group = GroupState.sanitizeName(typed.strip());
+    }
+
+    /** The target of a world-event binding; null while something else is edited. */
+    @Nullable
+    public BindingTarget.World worldTarget() {
+        return target instanceof BindingTarget.World world ? world : null;
+    }
+
+    /**
+     * Switches a world binding between the whole dimension and an area. A new area is centred on {@code here} with
+     * {@link #DEFAULT_WORLD_RADIUS}; the advancement filter is kept.
+     */
+    public void setWorldArea(boolean area, BlockPos here) {
+        BindingTarget.World world = worldTarget();
+        if (world == null || area != world.isDimensionWide()) {
+            return;
+        }
+        target = area ? new BindingTarget.World(here.asLong(), DEFAULT_WORLD_RADIUS, world.advancement())
+                : new BindingTarget.World(0L, 0, world.advancement());
+    }
+
+    /** Moves a world binding's area; nothing happens for a dimension-wide one. */
+    public void setWorldCenter(int x, int y, int z) {
+        BindingTarget.World world = worldTarget();
+        if (world != null && !world.isDimensionWide()) {
+            target = new BindingTarget.World(BlockPos.asLong(x, y, z), world.radius(), world.advancement());
+        }
+    }
+
+    /** Sets a world area's radius, kept in 1..{@link BindingTarget#MAX_WORLD_RADIUS}. */
+    public void setWorldRadius(int radius) {
+        BindingTarget.World world = worldTarget();
+        if (world != null && !world.isDimensionWide()) {
+            target = new BindingTarget.World(world.center(),
+                    Math.max(1, Math.min(BindingTarget.MAX_WORLD_RADIUS, radius)), world.advancement());
+        }
+    }
+
+    /** The one advancement an ADVANCEMENT_EARNED world binding listens for; null for any. */
+    public void setWorldAdvancement(@Nullable ResourceLocation advancement) {
+        BindingTarget.World world = worldTarget();
+        if (world != null) {
+            target = new BindingTarget.World(world.center(), world.radius(), advancement);
+        }
     }
 
     // ---- wave I data --------------------------------------------------------------------------------------------

@@ -65,6 +65,11 @@ public final class ZoneOverlayRenderer {
     private static final OverlayVertices PREVIEW_LINES = new OverlayVertices();
     private static final OverlayVertices PREVIEW_FACES = new OverlayVertices();
     private static final LabelPass LABELS = new LabelPass();
+    /** The selected zone's route (white, so it reads against every zone colour) and the zone it was built for. */
+    private static final OverlayVertices ROUTE_LINES = new OverlayVertices();
+    private static final int ROUTE_ARGB = 0xE6FFFFFF;
+    @javax.annotation.Nullable
+    private static AcousticZone routeOf;
     private static long lastRevision = Long.MIN_VALUE;
 
     private ZoneOverlayRenderer() {
@@ -165,6 +170,18 @@ public final class ZoneOverlayRenderer {
             int rgb = OverlayStyle.colourFor(selectedZone, true);
             VertexConsumer thick = buffers.getBuffer(RenderType.lines());
             emitLines(thick, view, fx, fy, fz, selectedMesh.lines(), OverlayStyle.lineArgb(rgb));
+            if (!selectedZone.motion().isStationary()) {
+                // The selected zone's route, from its anchor (the shape's minimum corner). The vertices are rebuilt
+                // only when another zone object is selected (an edited zone is a new object).
+                if (routeOf != selectedZone) {
+                    routeOf = selectedZone;
+                    ROUTE_LINES.clear();
+                    OverlayGeometry.route(ROUTE_LINES, selectedZone.motion());
+                }
+                emitLines(thick, view, (float) (selectedZone.shape().minX() - camX),
+                        (float) (selectedZone.shape().minY() - camY), (float) (selectedZone.shape().minZ() - camZ),
+                        ROUTE_LINES, ROUTE_ARGB);
+            }
             RenderSystem.lineWidth(SELECTED_LINE_WIDTH);
             buffers.endBatch(RenderType.lines());
             RenderSystem.lineWidth(1.0F);

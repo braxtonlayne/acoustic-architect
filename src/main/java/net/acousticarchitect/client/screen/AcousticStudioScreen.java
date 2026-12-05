@@ -23,6 +23,7 @@ import net.acousticarchitect.client.audio.AcousticMixer;
 import net.acousticarchitect.client.audio.AcousticSoundInstance;
 import net.acousticarchitect.client.audio.CueSource;
 import net.acousticarchitect.client.audio.NowPlaying;
+import net.acousticarchitect.client.screen.InspectorState.EchoField;
 import net.acousticarchitect.client.screen.InspectorState.EntityScope;
 import net.acousticarchitect.client.screen.InspectorState.Kind;
 import net.acousticarchitect.client.screen.StudioContext.Mode;
@@ -70,13 +71,18 @@ import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.cue.Tempo;
 import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
+import net.acousticarchitect.core.group.GroupState;
 import net.acousticarchitect.core.predicate.ScoreCondition;
+import net.acousticarchitect.core.spatial.MotionPath;
+import net.acousticarchitect.core.spatial.PathPoint;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.Echo;
 import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ReverbPreset;
 import net.acousticarchitect.core.zone.ShapeType;
 import net.acousticarchitect.core.zone.SpatialMode;
+import net.acousticarchitect.core.zone.ToneFilter;
 import net.acousticarchitect.core.zone.ZoneAcoustics;
 import net.acousticarchitect.core.zone.ZoneShape;
 import net.acousticarchitect.core.zone.ZoneTrigger;
@@ -88,6 +94,7 @@ import net.acousticarchitect.network.c2s.RequestLibrary;
 import net.acousticarchitect.network.c2s.UpsertBinding;
 import net.acousticarchitect.network.c2s.UpsertZone;
 import net.acousticarchitect.network.client.ClientNetState;
+import net.acousticarchitect.network.client.DiscBurner;
 import net.acousticarchitect.network.s2c.EditResult;
 import net.acousticarchitect.network.s2c.LibraryList;
 import net.acousticarchitect.network.s2c.ServerSettings;
@@ -140,6 +147,8 @@ public final class AcousticStudioScreen extends AAScreen {
     /** Room for eight long biome ids or tags in the biome field. */
     private static final int BIOME_TEXT_MAX = 400;
     private static final String NOT_FOUND = "error.acoustic_architect.not_found";
+    /** Room for the inspector's four tabs (Zone, Block Binding, Entity Binding, World Events) at their full size. */
+    private static final int INSPECTOR_TABS_W = 290;
     private static final DraftHistory.Ops<InspectorState> DRAFT_OPS = new DraftHistory.Ops<>() {
         @Override
         public InspectorState copy(InspectorState source) {
@@ -559,6 +568,14 @@ public final class AcousticStudioScreen extends AAScreen {
     private String biomeText = "", advancementText = "";
     @Nullable
     private final Predicate<String> biomeKnown;
+    /** The route point the Motion section's coordinate fields edit. */
+    private int selectedPoint;
+    /** What is typed in the "add editor" and world-advancement fields. */
+    private String editorNameText = "", worldAdvancementText = "";
+    /** A disc burn was sent and its answer has not come yet. */
+    private int burnSentAt = -1;
+    /** Where the library hint stops, above the world trigger controls. */
+    private int hintBottom;
 
     // Drawer.
     @Nullable
@@ -642,6 +659,12 @@ public final class AcousticStudioScreen extends AAScreen {
     private AATextField biomeField;
     @Nullable
     private AALabel biomeStatus;
+    @Nullable
+    private AALabel groupStatus;
+    @Nullable
+    private AASlider filterAmountSlider;
+    @Nullable
+    private AAButton burnButton;
     private final List<Runnable> refreshers = new ArrayList<>();
     private int browserListWidth, browserListHeight, playingTextWidth, importTextWidth, titleRoom;
     private int footerTextLeft, footerTextRight;
@@ -900,7 +923,7 @@ public final class AcousticStudioScreen extends AAScreen {
         String what = switch (context.mode()) {
             case LIBRARY -> str("subject.library");
             case ZONE -> isNew ? str("subject.new_zone") : str("subject.zone", state.label);
-            case BLOCK, ENTITY -> isNew ? str("subject.new_binding", context.subject())
+            case BLOCK, ENTITY, WORLD -> isNew ? str("subject.new_binding", context.subject())
                     : str("subject.binding", context.subject());
         };
         int subjectRoom = layout.title.w - 24 - brandWidth - 5 - studioWidth - 12;
@@ -927,7 +950,7 @@ public final class AcousticStudioScreen extends AAScreen {
 
     private void updateSummary(Font f) {
         StudioLayout.Rect p = layout.inspector;
-        int room = Math.max(0, p.w - 230);
+        int room = Math.max(0, p.w - INSPECTOR_TABS_W - 16);
         zoneSummary = room < 40 || context.mode() == Mode.LIBRARY ? "" : AATheme.fit(f, state.label, room - 12);
         zoneSummaryWidth = f.width(zoneSummary);
     }
@@ -1256,7 +1279,8 @@ public final class AcousticStudioScreen extends AAScreen {
         }
         hasClip = true;
         scheduleEditor();
-        if (showPlaylistControls()) {
+        // The clipper's header changes with a playlist, and with whether the clip can be burned onto a disc.
+        if (showPlaylistControls() || (burnButton != null) != InspectorRules.canBurn(source)) {
             requestRebuild();
         } else {
             updateClipTitle();
@@ -1372,7 +1396,22 @@ public final class AcousticStudioScreen extends AAScreen {
         }
         transport = bar;
 
-        titleRoom = bx - 2 - selW - 8 - (p.x + 18);
+        // Burn to disc: for a stored track, left of the zoom buttons; just its icon where the header is tight.
+        burnButton = null;
+        int left = bx - 2 - selW;
+        if (hasClip && InspectorRules.canBurn(state.clip().source())) {
+            Component burn = tr("clipper.burn");
+            boolean iconOnly = p.w < 330;
+            int burnW = iconOnly ? 13 : AAButton.widthFor(f, burn, true);
+            left -= 2 + burnW;
+            AAButton button = new AAButton(left, p.y + 2, burnW, 13, burn, AAIcon.NOTE, AAButton.Style.GHOST,
+                    this::burnToDisc).iconOnly(iconOnly).tooltip(tip("clipper.burn"));
+            button.active = burnSentAt < 0;
+            burnButton = button;
+            addRenderableWidget(button);
+        }
+
+        titleRoom = left - 8 - (p.x + 18);
         clipPicker = null;
         if (showPlaylistControls()) {
             buildPlaylistControls(p, titleRoom);
@@ -1442,6 +1481,36 @@ public final class AcousticStudioScreen extends AAScreen {
         addRenderableWidget(remove);
         addRenderableWidget(earlier);
         addRenderableWidget(later);
+    }
+
+    /**
+     * Burns the selected stored track onto the Blank Disc the player holds. The server checks the disc and the
+     * track; its answer (the track's name, or what is missing) is shown as a toast, also after the Studio closed.
+     */
+    private void burnToDisc() {
+        if (burnSentAt >= 0 || !hasClip || !(state.clip().source() instanceof AudioSourceRef.Custom custom)) {
+            return;
+        }
+        if (!connected()) {
+            AAToast.error(tr("toast.burn_failed"), tr("toast.not_connected"));
+            return;
+        }
+        burnSentAt = ticks;
+        if (burnButton != null) {
+            burnButton.active = false;
+        }
+        DiscBurner.burn(custom.sha256(), result -> {
+            burnSentAt = -1;
+            if (burnButton != null) {
+                burnButton.active = true;
+            }
+            Component detail = Component.translatable(result.translationKey(), result.args().toArray());
+            if (result.success()) {
+                AAToast.success(tr("toast.burned"), detail);
+            } else {
+                AAToast.error(tr("toast.burn_failed"), detail);
+            }
+        });
     }
 
     /** A sequence clip's wait as the picker shows it: "after 1.5 s", or "no wait". */
@@ -1622,16 +1691,26 @@ public final class AcousticStudioScreen extends AAScreen {
         coneDiagram = null;
         biomeField = null;
         biomeStatus = null;
+        groupStatus = null;
+        filterAmountSlider = null;
         if (context.mode() == Mode.LIBRARY) {
             hintLines = f.split(tr("inspector.library_hint"), Math.max(40, p.w - 24));
+            buildWorldTriggerControls(f, p);
             return;
         }
-        int tab = context.mode() == Mode.ZONE ? 0 : context.mode() == Mode.BLOCK ? 1 : 2;
-        AATabBar tabs = new AATabBar(p.x + 1, p.y + 1, Math.min(p.w - 2, 214), tr("inspector.tabs"), tab, i -> { },
-                tr("inspector.tab.zone"), tr("inspector.tab.block"), tr("inspector.tab.entity"));
+        int tab = switch (context.mode()) {
+            case ZONE -> 0;
+            case BLOCK -> 1;
+            case ENTITY -> 2;
+            default -> 3;
+        };
+        AATabBar tabs = new AATabBar(p.x + 1, p.y + 1, Math.min(p.w - 2, INSPECTOR_TABS_W), tr("inspector.tabs"), tab,
+                i -> { }, tr("inspector.tab.zone"), tr("inspector.tab.block"), tr("inspector.tab.entity"),
+                tr("inspector.tab.world"));
         tabs.setTabEnabled(0, tab == 0, tip("inspector.tab.zone"));
         tabs.setTabEnabled(1, tab == 1, tip("inspector.tab.block"));
         tabs.setTabEnabled(2, tab == 2, tip("inspector.tab.entity"));
+        tabs.setTabEnabled(3, tab == 3, tip("inspector.tab.world"));
         addRenderableWidget(tabs);
 
         int footerY = p.bottom() - AATheme.PAD - AATheme.CTRL_H;
@@ -1681,6 +1760,42 @@ public final class AcousticStudioScreen extends AAScreen {
         readOnlyText = canEdit ? "" : AATheme.fit(f, str("inspector.read_only", state.ownerName),
                 footerTextRight - footerTextLeft);
         readOnlyWidth = f.width(readOnlyText);
+    }
+
+    /**
+     * The library's way into world-event bindings, along the bottom of the inspector panel: a picker of the
+     * dimension's world triggers and a button for a new one. Operators only, as on the server.
+     */
+    private void buildWorldTriggerControls(Font f, StudioLayout.Rect p) {
+        int y = p.bottom() - AATheme.PAD - AATheme.CTRL_H;
+        int x = p.x + AATheme.PAD, w = p.w - AATheme.PAD * 2;
+        hintBottom = y - AATheme.GAP;
+        LocalPlayer player = Minecraft.getInstance().player;
+        boolean operator = player != null && player.hasPermissions(2);
+        Component opOnly = tip("world.op_only");
+        Component create = tr("world.new");
+        boolean tight = w < 230;
+        int createW = tight ? AATheme.CTRL_H : AAButton.widthFor(f, create, true);
+        AAButton add = AAButton.secondary(x + w - createW, y, createW, create, AAIcon.PLUS,
+                () -> StudioOpener.openForWorld(null)).iconOnly(tight).tooltip(operator ? tip("world.new") : opOnly);
+        add.active = operator;
+        addRenderableWidget(add);
+
+        List<AcousticBinding> existing = new ArrayList<>(ClientZoneCache.get().worldBindings());
+        List<Integer> options = new ArrayList<>(existing.size() + 1);
+        options.add(-1);
+        for (int i = 0; i < existing.size(); i++) {
+            options.add(i);
+        }
+        AADropdown<Integer> picker = new AADropdown<>(x, y, w - createW - AATheme.GAP, tr("world.pick"), false,
+                options, i -> i < 0 ? tr(existing.isEmpty() ? "world.pick.none" : "world.pick.count", existing.size())
+                        : Component.literal(existing.get(i).label()), Integer.valueOf(-1), i -> {
+                    if (i >= 0) {
+                        StudioOpener.openForWorld(existing.get(i));
+                    }
+                }).tooltip(operator ? tip("world.pick") : opOnly);
+        picker.active = operator && !existing.isEmpty();
+        addRenderableWidget(picker);
     }
 
     /** Re-applies which controls are enabled after a value they depend on changed. */
@@ -1749,18 +1864,353 @@ public final class AcousticStudioScreen extends AAScreen {
             case ZONE -> fillZone(form, f);
             case BLOCK -> fillBlock(form, f);
             case ENTITY -> fillEntity(form, f);
-            case WORLD -> fillBindingTriggers(form);
+            case WORLD -> fillWorld(form, f);
         }
         fillCue(form, f);
         fillRouting(form);
+        fillMotion(form);
         if (state.kind == Kind.ZONE) {
             fillAcoustics(form, f);
+            fillEcho(form);
         } else {
             fillDirectivity(form);
         }
         fillConditions(form, f);
+        fillSharing(form, f);
         fillVanillaAudio(form);
         return form.finish();
+    }
+
+    // ---- wave J sections ----------------------------------------------------------------------------------------
+
+    /**
+     * A binding to world events: where it listens (the whole dimension, or within a radius of a point), its
+     * triggers, and for "advancement earned" which advancement. The server takes these from operators only.
+     */
+    private void fillWorld(Form form, Font f) {
+        form.section(tr("inspector.section.world"));
+        form.add(textField(f, "inspector.label", AcousticZone.MAX_LABEL, state.label, s -> {
+            state.label = s;
+            updateSummary(f);
+        }));
+        BindingTarget.World world = state.worldTarget();
+        boolean area = InspectorRules.showsWorldArea(world);
+        form.add((x, y, w) -> new AADropdown<>(x, y, w, tr("inspector.world_area"), true,
+                List.of(Boolean.FALSE, Boolean.TRUE),
+                a -> tr(a ? "inspector.world_area.radius" : "inspector.world_area.dimension"), Boolean.valueOf(area),
+                a -> {
+                    state.setWorldArea(a, herePos());
+                    restructure();
+                }).tooltip(tip("inspector.world_area")));
+        if (area && world != null) {
+            int xz = ZoneShape.MAX_COORD, yMax = ZoneShape.MAX_Y;
+            form.newline();
+            form.add(number("inspector.center_x", -xz, xz, world.x(), "", v -> {
+                BindingTarget.World t = state.worldTarget();
+                if (t != null) {
+                    state.setWorldCenter(v, t.y(), t.z());
+                }
+            }));
+            form.add(number("inspector.center_y", -yMax, yMax, world.y(), "", v -> {
+                BindingTarget.World t = state.worldTarget();
+                if (t != null) {
+                    state.setWorldCenter(t.x(), v, t.z());
+                }
+            }));
+            form.add(number("inspector.center_z", -xz, xz, world.z(), "", v -> {
+                BindingTarget.World t = state.worldTarget();
+                if (t != null) {
+                    state.setWorldCenter(t.x(), t.y(), v);
+                }
+            }));
+            form.add(number("inspector.world_radius", 1, BindingTarget.MAX_WORLD_RADIUS, world.radius(),
+                    " " + str("unit.blocks"), "inspector.world_radius", state::setWorldRadius));
+            form.add((x, y, w) -> AAButton.secondary(x, y, w, tr("inspector.world_here"), null, () -> {
+                BlockPos here = herePos();
+                state.setWorldCenter(here.getX(), here.getY(), here.getZ());
+                restructure();
+            }).tooltip(tip("inspector.world_here")));
+        }
+        fillBindingTriggers(form);
+        form.wide(enabledWhen(() -> InspectorRules.worldAdvancementEnabled(state.triggersMask), (x, y, w) -> {
+            AATextField field = new AATextField(f, x, y, w, tr("inspector.world_advancement"),
+                    tr("inspector.world_advancement.hint"), null);
+            field.setMaxLength(128);
+            field.setValue(worldAdvancementText);
+            field.setInvalid(!StudioFormat.idFieldOk(worldAdvancementText));
+            field.setResponder(s -> {
+                worldAdvancementText = s;
+                state.setWorldAdvancement(StudioFormat.parseId(s));
+                field.setInvalid(!StudioFormat.idFieldOk(s));
+            });
+            return field.tooltip(tip("inspector.world_advancement"));
+        }));
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null && !player.hasPermissions(2)) {
+            form.wide((x, y, w) -> new AALabel(x, y, w, tip("world.op_only"), AALabel.Kind.WARN));
+        }
+    }
+
+    private static BlockPos herePos() {
+        LocalPlayer player = Minecraft.getInstance().player;
+        return player == null ? BlockPos.ZERO : player.blockPosition();
+    }
+
+    /**
+     * The route a positional sound travels along and its Doppler factor. Points are relative to the anchor (a zone's
+     * minimum corner, a binding's block, mob or event position); one point at a time is picked and edited, as with
+     * the clips of a playlist. Hidden for UI_2D, which has no position to move.
+     */
+    private void fillMotion(Form form) {
+        if (!InspectorRules.showsMotion(state.spatialMode)) {
+            return;
+        }
+        form.section(tr("inspector.section.motion"));
+        MotionPath path = state.motion;
+        int count = path.points().size();
+        selectedPoint = RouteEdits.clampIndex(path, selectedPoint);
+        boolean moving = InspectorRules.routeDetailsEnabled(path);
+        boolean full = !RouteEdits.canAdd(path);
+        String blocks = " " + str("unit.blocks");
+        if (moving) {
+            List<Integer> indexes = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                indexes.add(i);
+            }
+            form.add((x, y, w) -> new AADropdown<>(x, y, w, tr("inspector.route_point"), false, indexes,
+                    i -> tr("inspector.route_point.entry", i + 1, RouteEdits.describe(state.motion.points().get(i))),
+                    Integer.valueOf(selectedPoint), i -> {
+                        selectedPoint = i;
+                        restructure();
+                    }).tooltip(tip("inspector.route_point")));
+        } else {
+            form.add((x, y, w) -> new AALabel(x, y, w, tr("inspector.route_none"), AALabel.Kind.BODY));
+        }
+        double[] anchor = motionAnchor();
+        form.add((x, y, w) -> {
+            AAButton here = AAButton.secondary(x, y, w, tr("inspector.route_add_here"), AAIcon.PLUS, () -> {
+                LocalPlayer player = Minecraft.getInstance().player;
+                if (player != null && anchor != null) {
+                    addRoutePoint(RouteEdits.relative(player.getX(), player.getY(), player.getZ(), anchor[0],
+                            anchor[1], anchor[2]));
+                }
+            }).tooltip(full ? tip("inspector.route_full", MotionPath.MAX_POINTS)
+                    : anchor == null ? tip("inspector.route_add_here.no_anchor") : tip("inspector.route_add_here"));
+            refreshers.add(() -> here.active = canEdit && !full && anchor != null);
+            return here;
+        });
+        form.add((x, y, w) -> {
+            AAButton add = AAButton.secondary(x, y, w, tr("inspector.route_add"), AAIcon.PLUS, () -> {
+                // A copy of the selected point (or the anchor itself), ready for its coordinates to be typed.
+                List<PathPoint> points = state.motion.points();
+                addRoutePoint(points.isEmpty() ? PathPoint.ORIGIN : points.get(selectedPoint));
+            }).tooltip(full ? tip("inspector.route_full", MotionPath.MAX_POINTS) : tip("inspector.route_add"));
+            refreshers.add(() -> add.active = canEdit && !full);
+            return add;
+        });
+        if (moving) {
+            PathPoint point = path.points().get(selectedPoint);
+            form.add((x, y, w) -> AAButton.secondary(x, y, w, tr("inspector.route_remove"), AAIcon.TRASH, () -> {
+                state.motion = RouteEdits.remove(state.motion, selectedPoint);
+                selectedPoint = RouteEdits.clampIndex(state.motion, selectedPoint);
+                restructure();
+            }).tooltip(tip("inspector.route_remove")));
+            form.newline();
+            int limit = (int) MotionPath.MAX_COORD;
+            String[] axisKeys = {"inspector.route_x", "inspector.route_y", "inspector.route_z"};
+            for (int axis = 0; axis < 3; axis++) {
+                int a = axis;
+                form.add(number(axisKeys[a], -limit, limit, (int) Math.floor(RouteEdits.get(point, a)), "",
+                        "inspector.route_xyz", v -> {
+                            List<PathPoint> points = state.motion.points();
+                            if (selectedPoint < points.size()) {
+                                state.motion = RouteEdits.set(state.motion, selectedPoint, a,
+                                        RouteEdits.withWhole(RouteEdits.get(points.get(selectedPoint), a), v));
+                            }
+                        }));
+            }
+            form.add((x, y, w) -> new AASlider(x, y, w, tr("inspector.route_speed"), MotionPath.MIN_SPEED,
+                    MotionPath.MAX_SPEED, 0.1f, path.speed(), AASlider.decimals(1, blocks + str("unit.per_second")),
+                    v -> state.motion = RouteEdits.withSpeed(state.motion, v))
+                    .defaultValue(MotionPath.DEFAULT_SPEED).tooltip(tip("inspector.route_speed")));
+            form.add((x, y, w) -> AADropdown.ofEnum(x, y, w, tr("inspector.route_mode"), MotionPath.Mode.class,
+                    AcousticStudioScreen::enumName, path.mode(),
+                    v -> state.motion = RouteEdits.withMode(state.motion, v)).tooltip(tip("inspector.route_mode")));
+        }
+        form.add((x, y, w) -> new AASlider(x, y, w, tr("inspector.doppler"), 0f, AcousticZone.MAX_DOPPLER, 0.05f,
+                state.doppler, AASlider.decimals(2, "x"), v -> state.doppler = v).defaultValue(1f)
+                .tooltip(tip("inspector.doppler")));
+    }
+
+    private void addRoutePoint(PathPoint point) {
+        MotionPath before = state.motion;
+        if (!RouteEdits.canAdd(before)) {
+            return;
+        }
+        int after = before.points().isEmpty() ? -1 : selectedPoint;
+        state.motion = RouteEdits.add(before, after, point);
+        selectedPoint = RouteEdits.indexAfterAdd(before, after);
+        restructure();
+    }
+
+    /**
+     * Where the route's points are measured from, as the mixer anchors it: a zone's minimum corner, the middle of a
+     * bound block, the mob the Studio was opened on, the centre of a world binding's area. Null when there is no
+     * fixed place (a dimension-wide world binding plays where its event happens, a mob that is out of sight).
+     */
+    @Nullable
+    private double[] motionAnchor() {
+        switch (state.kind) {
+            case ZONE -> {
+                ZoneShape shape = state.shape();
+                return new double[] {shape.minX(), shape.minY(), shape.minZ()};
+            }
+            case BLOCK -> {
+                if (state.target instanceof BindingTarget.Block block) {
+                    return new double[] {block.x() + 0.5, block.y() + 0.5, block.z() + 0.5};
+                }
+                return null;
+            }
+            case ENTITY -> {
+                Minecraft mc = Minecraft.getInstance();
+                UUID mob = state.entityUuid;
+                if (mc.level == null || mob == null) {
+                    return null;
+                }
+                for (net.minecraft.world.entity.Entity entity : mc.level.entitiesForRendering()) {
+                    if (mob.equals(entity.getUUID())) {
+                        return new double[] {entity.getX(), entity.getY(), entity.getZ()};
+                    }
+                }
+                return null;
+            }
+            default -> {
+                BindingTarget.World world = state.worldTarget();
+                return world == null || world.isDimensionWide() ? null
+                        : new double[] {world.x() + 0.5, world.y() + 0.5, world.z() + 0.5};
+            }
+        }
+    }
+
+    /**
+     * The zone's echo: a repeating delay on its own EFX send. A mix of 0 is off, and the other values wait greyed
+     * out until it is raised. The ranges are OpenAL's.
+     */
+    private void fillEcho(Form form) {
+        form.section(tr("inspector.section.echo"));
+        BooleanSupplier on = () -> InspectorRules.echoDetailsEnabled(state.echo);
+        form.add((x, y, w) -> new AASlider(x, y, w, tr("inspector.echo_mix"), 0f, 1f, 0.01f,
+                state.echoValue(EchoField.MIX), AASlider.percent(), v -> {
+                    state.setEcho(EchoField.MIX, v);
+                    changed();
+                }).defaultValue(Echo.DEFAULT_MIX).tooltip(tip("inspector.echo_mix")));
+        AASlider.Formatter ms = AASlider.integer(" " + str("unit.ms"));
+        form.add(enabledWhen(on, (x, y, w) -> new AASlider(x, y, w, tr("inspector.echo_delay"), 0f,
+                Echo.MAX_DELAY * 1000f, 1f, state.echoValue(EchoField.DELAY) * 1000f, ms,
+                v -> state.setEcho(EchoField.DELAY, v / 1000f)).defaultValue(Echo.OFF.delay() * 1000f)
+                .tooltip(tip("inspector.echo_delay"))));
+        form.add(enabledWhen(on, (x, y, w) -> new AASlider(x, y, w, tr("inspector.echo_lr_delay"), 0f,
+                Echo.MAX_LR_DELAY * 1000f, 1f, state.echoValue(EchoField.LR_DELAY) * 1000f, ms,
+                v -> state.setEcho(EchoField.LR_DELAY, v / 1000f)).defaultValue(Echo.OFF.lrDelay() * 1000f)
+                .tooltip(tip("inspector.echo_lr_delay"))));
+        form.add(enabledWhen(on, (x, y, w) -> new AASlider(x, y, w, tr("inspector.echo_feedback"), 0f, 1f, 0.01f,
+                state.echoValue(EchoField.FEEDBACK), AASlider.percent(), v -> state.setEcho(EchoField.FEEDBACK, v))
+                .defaultValue(Echo.OFF.feedback()).tooltip(tip("inspector.echo_feedback"))));
+        form.add(enabledWhen(on, (x, y, w) -> new AASlider(x, y, w, tr("inspector.echo_damping"), 0f,
+                Echo.MAX_DAMPING, 0.01f, state.echoValue(EchoField.DAMPING), AASlider.percent(),
+                v -> state.setEcho(EchoField.DAMPING, v)).defaultValue(Echo.OFF.damping())
+                .tooltip(tip("inspector.echo_damping"))));
+        form.add(enabledWhen(on, (x, y, w) -> new AASlider(x, y, w, tr("inspector.echo_spread"), -1f, 1f, 0.05f,
+                state.echoValue(EchoField.SPREAD), AASlider.decimals(2, ""), v -> state.setEcho(EchoField.SPREAD, v))
+                .defaultValue(Echo.OFF.spread()).tooltip(tip("inspector.echo_spread"))));
+    }
+
+    /**
+     * Group and trusted editors. The group is a name shared by zones and bindings that /acoustic group switches on
+     * and off together; the line under it says which it is now. The editor list is the owner's to change.
+     */
+    private void fillSharing(Form form, Font f) {
+        form.section(tr("inspector.section.sharing"));
+        form.add((x, y, w) -> {
+            AATextField field = new AATextField(f, x, y, w, tr("inspector.group"), tr("inspector.group.hint"), null);
+            field.setMaxLength(GroupState.MAX_NAME);
+            field.setValue(state.group);
+            field.setResponder(s -> {
+                state.setGroup(s);
+                showGroupStatus();
+            });
+            return field.tooltip(tip("inspector.group"));
+        });
+        form.wide((x, y, w) -> {
+            AALabel status = new AALabel(x, y, w, Component.empty(), AALabel.Kind.BODY);
+            groupStatus = status;
+            return status;
+        });
+        showGroupStatus();
+
+        boolean mayShare = InspectorRules.canChangeEditors(isNew, state.ownerUuid.equals(playerUuid),
+                ClientNetState.settings().opBypass());
+        Component why = tip("inspector.editors");
+        form.wide((x, y, w) -> new AALabel(x, y, w, state.editors.isEmpty() ? tr("inspector.editors.none")
+                : tr("inspector.editors.count", state.editors.size(), Editor.MAX_EDITORS), AALabel.Kind.BODY));
+        for (int i = 0; i < state.editors.size(); i++) {
+            Editor editor = state.editors.get(i);
+            form.add(enabledWhen(() -> mayShare, (x, y, w) -> AAButton.secondary(x, y, w,
+                    Component.literal(editor.name()), AAIcon.TRASH, () -> {
+                        EditorEdits.remove(state.editors, editor.id());
+                        restructure();
+                    }).tooltip(mayShare ? tip("inspector.editor_remove", editor.name()) : why)));
+        }
+        form.newline();
+        form.add(enabledWhen(() -> mayShare, (x, y, w) -> {
+            AATextField field = new AATextField(f, x, y, w, tr("inspector.editor_name"),
+                    tr("inspector.editor_name.hint"), AAIcon.PERSON);
+            field.setMaxLength(Editor.MAX_NAME);
+            field.setValue(editorNameText);
+            field.setResponder(s -> editorNameText = s);
+            return field.tooltip(why);
+        }));
+        form.add(enabledWhen(() -> mayShare && state.editors.size() < Editor.MAX_EDITORS,
+                (x, y, w) -> AAButton.secondary(x, y, w, tr("inspector.editor_add"), AAIcon.PLUS, this::addEditor)
+                        .tooltip(mayShare ? tip("inspector.editor_add") : why)));
+    }
+
+    /** Says under the group field whether the group is on or off in this dimension. */
+    private void showGroupStatus() {
+        AALabel status = groupStatus;
+        if (status == null) {
+            return;
+        }
+        if (state.group.isEmpty()) {
+            status.show(tr("inspector.group.none"), AALabel.Kind.BODY);
+        } else if (ClientZoneCache.get().groups().isEnabled(state.group)) {
+            status.show(tr("inspector.group.on", state.group), AALabel.Kind.BODY);
+        } else {
+            status.show(tr("inspector.group.off", state.group), AALabel.Kind.WARN);
+        }
+    }
+
+    /** Adds the online player named in the editor field to the trusted editors, or says why not. */
+    private void addEditor() {
+        List<Editor> online = new ArrayList<>();
+        ClientPacketListener connection = Minecraft.getInstance().getConnection();
+        if (connection != null) {
+            for (PlayerInfo info : connection.getOnlinePlayers()) {
+                online.add(new Editor(info.getProfile().getId(), info.getProfile().getName()));
+            }
+        }
+        String typed = editorNameText.strip();
+        switch (EditorEdits.add(state.editors, state.ownerUuid, online, typed)) {
+            case ADDED -> {
+                editorNameText = "";
+                restructure();
+            }
+            case EMPTY -> AAToast.info(tr("toast.editor.empty"), null);
+            case UNKNOWN_PLAYER -> AAToast.error(tr("toast.editor.unknown", typed), tr("toast.editor.unknown.detail"));
+            case IS_OWNER -> AAToast.info(tr("toast.editor.owner", typed), null);
+            case ALREADY_LISTED -> AAToast.info(tr("toast.editor.listed", typed), null);
+            case FULL -> AAToast.error(tr("toast.editor.full", Editor.MAX_EDITORS), null);
+        }
     }
 
     private void fillZone(Form form, Font f) {
@@ -1783,6 +2233,8 @@ public final class AcousticStudioScreen extends AAScreen {
             changed();
         }));
         form.add(number("inspector.priority", 0, 100, state.priority, "", v -> state.priority = v));
+        form.add(check(tr("inspector.synced_start"), tip("inspector.synced_start"), state.syncedStart,
+                on -> state.syncedStart = on));
 
         form.section(tr("inspector.section.shape"));
         int xz = ZoneShape.MAX_COORD, yMax = ZoneShape.MAX_Y;
@@ -1936,6 +2388,9 @@ public final class AcousticStudioScreen extends AAScreen {
         String ticksSuffix = " " + str("unit.ticks");
         form.add((x, y, w) -> new AANumberField(x, y, w, tr("inspector.cooldown"), 0,
                 SoundCueProfile.MAX_COOLDOWN_TICKS, state.cooldownTicks, ticksSuffix, v -> state.cooldownTicks = v));
+        form.add((x, y, w) -> new AASlider(x, y, w, tr("inspector.chance"), 0f, 1f, 0.01f, state.chance,
+                AASlider.percent(), v -> state.chance = v).defaultValue(SoundCueProfile.ALWAYS)
+                .tooltip(tip("inspector.chance")));
         boolean scatter = state.mode == PlaybackMode.SCATTER;
         if (InspectorRules.showsGaps(state.mode, state.kind)) {
             String gapTip = scatter ? "inspector.gap.scatter" : "inspector.gap.playlist";
@@ -2222,6 +2677,23 @@ public final class AcousticStudioScreen extends AAScreen {
             reverbMixSlider = mix;
             return mix;
         }));
+        // The tone filter colours every sound of the mod heard in the zone: muffled, radio or thin.
+        form.add((x, y, w) -> AADropdown.ofEnum(x, y, w, tr("inspector.tone_filter"), ToneFilter.class,
+                AcousticStudioScreen::enumName, state.toneFilter, filter -> {
+                    state.setToneFilter(filter);
+                    if (filterAmountSlider != null) {
+                        // Picking a filter while the amount is 0 starts it at half.
+                        filterAmountSlider.setValue(state.filterAmount);
+                    }
+                    changed();
+                }).tooltip(tip("inspector.tone_filter")));
+        form.add(enabledWhen(() -> InspectorRules.filterAmountEnabled(state.toneFilter), (x, y, w) -> {
+            AASlider amount = new AASlider(x, y, w, tr("inspector.filter_amount"), 0f, 1f, 0.01f, state.filterAmount,
+                    AASlider.percent(), v -> state.filterAmount = v)
+                    .defaultValue(InspectorState.DEFAULT_FILTER_AMOUNT).tooltip(tip("inspector.filter_amount"));
+            filterAmountSlider = amount;
+            return amount;
+        }));
     }
 
     private void fillConditions(Form form, Font f) {
@@ -2409,6 +2881,8 @@ public final class AcousticStudioScreen extends AAScreen {
     private void syncTexts() {
         biomeText = BiomeEntries.join(state.biomes);
         advancementText = state.advancementCondition == null ? "" : state.advancementCondition.toString();
+        BindingTarget.World world = state.worldTarget();
+        worldAdvancementText = world == null || world.advancement() == null ? "" : world.advancement().toString();
     }
 
     private void fillVanillaAudio(Form form) {
@@ -3012,6 +3486,12 @@ public final class AcousticStudioScreen extends AAScreen {
                 applyButton.active = canEdit;
             }
         }
+        if (burnSentAt >= 0 && ticks - burnSentAt > APPLY_TIMEOUT_TICKS) {
+            burnSentAt = -1;
+            if (burnButton != null) {
+                burnButton.active = true;
+            }
+        }
         if (draftActive()) {
             draft.observe(state, ticks, mouseHeld);
         }
@@ -3119,7 +3599,7 @@ public final class AcousticStudioScreen extends AAScreen {
         if (context.mode() == Mode.LIBRARY) {
             AAIcon.INFO.draw(g, i.x + 6, i.y + 5, AATheme.TEXT_MUTED);
             int ly = i.y + AATheme.TAB_H + 10;
-            for (int n = 0; n < hintLines.size() && ly + 9 < i.bottom(); n++, ly += 11) {
+            for (int n = 0; n < hintLines.size() && ly + 9 < hintBottom; n++, ly += 11) {
                 AATheme.text(g, f, hintLines.get(n), i.x + 12, ly, AATheme.TEXT_DIM);
             }
         } else {

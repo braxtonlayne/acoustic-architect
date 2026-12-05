@@ -12,6 +12,7 @@ import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.BindingTrigger;
 import net.acousticarchitect.core.spatial.BindingIndex;
 import net.acousticarchitect.core.zone.AcousticZone;
+import net.acousticarchitect.core.zone.SpatialMode;
 import net.acousticarchitect.core.zone.ZoneShape;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -141,6 +142,31 @@ public final class StudioOpener {
                 .withLabel(CoreCodec.truncate(customName != null ? customName : typeName, AcousticZone.MAX_LABEL));
         mc.setScreen(new AcousticStudioScreen(StudioContext.entity(binding, true, subject, entity.getUUID(), type,
                 customName)));
+    }
+
+    /**
+     * The Studio's "New world trigger" and world trigger picker: a binding to world events (raids, thunder, deaths,
+     * advancements) rather than to a block or mob. A new one listens in the whole dimension for thunder and plays
+     * without a position, so it is heard wherever the player is; the inspector changes all of that.
+     *
+     * @param existing the world binding to edit, or null for a new one
+     */
+    public static void openForWorld(@Nullable AcousticBinding existing) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null) {
+            return;
+        }
+        String subject = I18n.get(StudioKeys.SCREEN + "subject.world");
+        if (existing != null) {
+            mc.setScreen(new AcousticStudioScreen(StudioContext.world(existing, false, subject)));
+            return;
+        }
+        AcousticBinding binding = AcousticBinding.create(player.getUUID(), player.getGameProfile().getName(),
+                        BindingTarget.World.dimensionWide(), BindingTrigger.THUNDER_START.bit())
+                .withLabel(I18n.get(StudioKeys.SCREEN + "default.world_label"))
+                .withSpatial(SpatialMode.UI_2D, 16f);
+        mc.setScreen(new AcousticStudioScreen(StudioContext.world(binding, true, subject)));
     }
 
     /** The player's own binding if there is one, else the first. */

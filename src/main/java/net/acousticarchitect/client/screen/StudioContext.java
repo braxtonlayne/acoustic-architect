@@ -10,9 +10,10 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * What the Studio was opened on.
  *
- * @param mode        which editor: the library alone, a zone, a block binding or an entity binding
+ * @param mode        which editor: the library alone, a zone, a block binding, an entity binding or a world-event
+ *                    binding
  * @param zone        the zone being edited or the new zone's starting values ({@link Mode#ZONE})
- * @param binding     the binding being edited or the new binding's starting values (block and entity modes)
+ * @param binding     the binding being edited or the new binding's starting values (block, entity and world modes)
  * @param isNew       true when {@code zone}/{@code binding} does not exist on the server yet
  * @param subject     what is being edited, for the header ("Oak Door at 12, 64, -3")
  * @param floodOrigin where a Flood Room fill starts: the selection's PosA, else the player's block position
@@ -23,7 +24,7 @@ import net.minecraft.resources.ResourceLocation;
 public record StudioContext(Mode mode, @Nullable AcousticZone zone, @Nullable AcousticBinding binding, boolean isNew,
                             String subject, BlockPos floodOrigin, @Nullable UUID entityUuid,
                             @Nullable ResourceLocation entityType, @Nullable String entityName) {
-    public enum Mode { LIBRARY, ZONE, BLOCK, ENTITY }
+    public enum Mode { LIBRARY, ZONE, BLOCK, ENTITY, WORLD }
 
     public static StudioContext library(BlockPos floodOrigin) {
         return new StudioContext(Mode.LIBRARY, null, null, false, "", floodOrigin, null, null, null);
@@ -41,5 +42,10 @@ public record StudioContext(Mode mode, @Nullable AcousticZone zone, @Nullable Ac
                                        @Nullable ResourceLocation entityType, @Nullable String entityName) {
         return new StudioContext(Mode.ENTITY, null, binding, isNew, subject, BlockPos.ZERO, entityUuid, entityType,
                 entityName);
+    }
+
+    /** A binding to world events (raids, thunder, deaths, advancements); {@code binding} has a world target. */
+    public static StudioContext world(AcousticBinding binding, boolean isNew, String subject) {
+        return new StudioContext(Mode.WORLD, null, binding, isNew, subject, BlockPos.ZERO, null, null, null);
     }
 }

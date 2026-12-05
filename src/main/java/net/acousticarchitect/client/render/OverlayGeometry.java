@@ -1,5 +1,8 @@
 package net.acousticarchitect.client.render;
 
+import java.util.List;
+import net.acousticarchitect.core.spatial.MotionPath;
+import net.acousticarchitect.core.spatial.PathPoint;
 import net.acousticarchitect.core.zone.ZoneShape;
 
 /**
@@ -59,6 +62,32 @@ public final class OverlayGeometry {
         for (int i = 0; i < CIRCLE_SEGMENTS; i++) {
             point(out, cx, cy, cz, radius, plane, TAU * i / CIRCLE_SEGMENTS);
             point(out, cx, cy, cz, radius, plane, TAU * (i + 1) / CIRCLE_SEGMENTS);
+        }
+    }
+
+    /** Half the size of the cross drawn at each point of a route, in blocks. */
+    public static final float ROUTE_MARK = 0.2f;
+
+    /**
+     * A sound's route, relative to its anchor: one segment between each two points in order, the closing segment
+     * back to the first point for a LOOP, and a small three-axis cross at every point. Nothing for a path without
+     * points. Reads the path's points by index, so it allocates nothing.
+     */
+    public static void route(OverlayVertices out, MotionPath path) {
+        List<PathPoint> points = path.points();
+        int n = points.size();
+        for (int i = 0; i < n; i++) {
+            PathPoint p = points.get(i);
+            edge(out, p.x() - ROUTE_MARK, p.y(), p.z(), p.x() + ROUTE_MARK, p.y(), p.z());
+            edge(out, p.x(), p.y() - ROUTE_MARK, p.z(), p.x(), p.y() + ROUTE_MARK, p.z());
+            edge(out, p.x(), p.y(), p.z() - ROUTE_MARK, p.x(), p.y(), p.z() + ROUTE_MARK);
+            if (i + 1 < n) {
+                PathPoint q = points.get(i + 1);
+                edge(out, p.x(), p.y(), p.z(), q.x(), q.y(), q.z());
+            } else if (n > 2 && path.mode() == MotionPath.Mode.LOOP) {
+                PathPoint q = points.get(0);
+                edge(out, p.x(), p.y(), p.z(), q.x(), q.y(), q.z());
+            }
         }
     }
 

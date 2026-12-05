@@ -457,6 +457,7 @@ public final class E2eScenario {
                 step("38 world events: thunder start fires a world binding", this::stepWorldEvents);
                 step("39 shared editing: an editor can edit, a stranger cannot", this::stepSharedEditing);
                 step("40 synced playback: start offset matches the shared timeline", this::stepSyncedPlayback);
+                step("41 Studio wave J controls: set chance, route, echo, group, synced start and apply", this::stepStudioWaveJ);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
                 if (res.failed() == 0) {
                     progress.finished(); // everything passed: the next run is a full one
@@ -4182,6 +4183,132 @@ public final class E2eScenario {
             } finally {
                 quietly("clear the weather", () -> setThunder(false));
                 quietly("delete thunder binding", () -> deleteBinding(id));
+            }
+        }
+
+        // ---- step 41: the Studio's wave J controls ---------------------------------------------------------------------
+
+        /**
+         * A control of the open Studio by the translation key of its label. The inspector's controls sit in a scroll
+         * pane, so they are driven through their own key handlers rather than by clicking at screen positions that
+         * depend on the scroll offset. Client thread.
+         */
+        private <T extends net.minecraft.client.gui.components.AbstractWidget> T studioControl(Class<T> type, String key) {
+            T widget = find(mc.screen.children(), type, w -> messageIs(w, "screen.acoustic_architect." + key));
+            check(widget != null, "the Studio has no " + type.getSimpleName() + " \"" + key + "\"");
+            check(widget.active && widget.visible, "the Studio's \"" + key + "\" is greyed out");
+            return widget;
+        }
+
+        private void pressStudioButton(String key) throws Exception {
+            onClientRun(() -> studioControl(AAButton.class, key).keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER, 0, 0));
+            waitTicks(4); // the inspector is rebuilt at the start of the next frame
+        }
+
+        private void stepStudioWaveJ() throws Exception {
+            BlockPos center = home.offset(80, 0, 120);
+            UUID[] zoneId = new UUID[1];
+            try {
+                // Outside the zone (nothing plays) and within edit reach.
+                teleport(center.getX() + 0.5, homeY, center.getZ() + 6.5, 180f, 0f);
+                UUID owner = onClient(() -> mc.player.getUUID());
+                String name = onClient(() -> mc.player.getGameProfile().getName());
+                AcousticZone zone = AcousticZone.create(owner, name,
+                                new ZoneShape.Box(center.offset(-3, -1, -3), center.offset(3, 4, 3)))
+                        .withLabel("E2E Wave J").withChannel(Channel.AMBIENT).withFades(0, 0)
+                        .withCue(loopCue("E2E wave J", List.of(musicClip(net.acousticarchitect.core.cue.LayerRule.ALWAYS)),
+                                PlaybackMode.LOOP))
+                        .withSpatial(SpatialMode.POSITIONAL_3D, 16f, false);
+                zoneId[0] = zone.id();
+                UUID id = zone.id();
+                putZone(zone);
+                waitClient("the zone in the client cache", 5_000, () -> ClientZoneCache.get().zone(id) != null);
+                onClientRun(() -> {
+                    ClientSelection.clearAll();
+                    ClientSelection.selectZone(id);
+                    StudioOpener.openFromAir();
+                });
+                check(onClient(() -> mc.screen instanceof AcousticStudioScreen), "the Studio did not open on the zone");
+                waitTicks(8);
+
+                // Cue: chance below 100 %.
+                float chance = onClient(() -> {
+                    var slider = studioControl(net.acousticarchitect.client.ui.AASlider.class, "inspector.chance");
+                    check(slider.value() == 1f, "a new cue's chance should start at 100 %, got " + slider.value());
+                    slider.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT, 0, 0);
+                    slider.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT, 0, 0);
+                    return slider.value();
+                });
+                check(chance > 0f && chance < 1f, "the Chance slider did not move: " + chance);
+                // Zone: synced start. Echo: full mix. Group: typed with a capital and a space.
+                onClientRun(() -> {
+                    studioControl(net.acousticarchitect.client.ui.AAToggle.class, "inspector.synced_start")
+                            .keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER, 0, 0);
+                    studioControl(net.acousticarchitect.client.ui.AASlider.class, "inspector.echo_mix")
+                            .keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_END, 0, 0);
+                    studioControl(AATextField.class, "inspector.group").setValue("E2E Wave J");
+                });
+                // Motion: the player's position as the first point, a second point one block further along X.
+                net.acousticarchitect.core.spatial.PathPoint here = onClient(() ->
+                        net.acousticarchitect.client.screen.RouteEdits.relative(mc.player.getX(), mc.player.getY(),
+                                mc.player.getZ(), zone.shape().minX(), zone.shape().minY(), zone.shape().minZ()));
+                pressStudioButton("inspector.route_add_here");
+                pressStudioButton("inspector.route_add");
+                onClientRun(() -> studioControl(net.acousticarchitect.client.ui.AANumberField.class, "inspector.route_x")
+                        .keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_UP, 0, 0));
+                waitTicks(4);
+                shot("studio_wave_j");
+
+                onClientRun(() -> {
+                    var apply = find(mc.screen.children(), AAButton.class,
+                            b -> messageIs(b, "screen.acoustic_architect.inspector.apply"));
+                    check(apply != null && apply.active, "no Apply button to press");
+                    click(apply.getX() + apply.getWidth() / 2.0, apply.getY() + apply.getHeight() / 2.0);
+                });
+                long ms = waitServer("the applied zone on the server", 8_000, sv -> {
+                    AcousticZone saved = AcousticSavedData.get(sv.overworld()).getZone(id);
+                    return saved != null && !saved.group().isEmpty();
+                });
+                AcousticZone saved = onServer(sv -> AcousticSavedData.get(sv.overworld()).getZone(id));
+                check(saved.group().equals("e2e_wave_j"), "group on the server: \"" + saved.group() + "\"");
+                check(Math.abs(saved.cue().chance() - chance) < 1.0e-4f, "chance on the server " + saved.cue().chance()
+                        + ", the slider showed " + chance);
+                check(saved.syncedStart() && saved.syncAnchorTick() > 0L, "synced start did not reach the server: "
+                        + saved.syncedStart() + ", anchor " + saved.syncAnchorTick());
+                check(saved.acoustics().echo().isActive() && saved.acoustics().echo().mix() == 1f,
+                        "echo on the server: " + saved.acoustics().echo());
+                List<net.acousticarchitect.core.spatial.PathPoint> points = saved.motion().points();
+                check(points.size() == 2, "the route on the server has " + points.size() + " points, expected 2");
+                check(points.get(0).equals(here), "first route point " + points.get(0) + ", the player stood at " + here);
+                check(points.get(1).x() > here.x() && points.get(1).y() == here.y() && points.get(1).z() == here.z(),
+                        "second route point " + points.get(1) + " should be the first moved along X");
+                check(saved.spatialMode() == SpatialMode.POSITIONAL_3D && saved.label().equals("E2E Wave J"),
+                        "the rest of the zone changed: " + saved);
+                info("Studio wave J controls applied after " + ms + " ms: chance " + Math.round(chance * 100f)
+                        + " %, route " + points + ", echo mix 100 %, group " + saved.group() + ", synced from tick "
+                        + saved.syncAnchorTick());
+                waitClient("the applied zone back in the Studio", 5_000, () -> {
+                    AcousticZone cached = ClientZoneCache.get().zone(id);
+                    return cached != null && cached.group().equals("e2e_wave_j");
+                });
+                onClientRun(() -> mc.setScreen(null));
+                checkLogClean("the Studio's wave J controls");
+            } finally {
+                quietly("close the Studio", () -> onClientRun(() -> {
+                    if (mc.screen instanceof AcousticStudioScreen) {
+                        mc.setScreen(null);
+                    }
+                    ClientSelection.clearAll();
+                }));
+                quietly("leave the wave J zone", this::leaveToHome);
+                if (zoneId[0] != null) {
+                    UUID id = zoneId[0];
+                    // the player is home by now, out of edit reach: remove it on the server directly
+                    quietly("delete the wave J zone", () -> onServer(sv -> {
+                        ZoneService.removeZoneById(sv.overworld(), id);
+                        return null;
+                    }));
+                }
             }
         }
 
