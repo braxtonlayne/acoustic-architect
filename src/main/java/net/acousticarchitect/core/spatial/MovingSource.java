@@ -76,6 +76,18 @@ public final class MovingSource {
         compute();
     }
 
+    /**
+     * Ticks a synced-start sound's route has run on the shared timeline: {@code gameTime - anchorTick}, 0 when the
+     * clock is behind the anchor or there is no anchor ({@code anchorTick <= 0}). Every player who computes this from
+     * the same level game time is at the same point of the route; LOOP and PING_PONG wrap, ONCE holds at its end.
+     */
+    public static long syncedElapsedTicks(long gameTime, long anchorTick) {
+        if (anchorTick <= 0L || gameTime <= anchorTick) {
+            return 0L;
+        }
+        return gameTime - anchorTick;
+    }
+
     private void compute() {
         double t = seconds();
         path.positionAt(t, scratch);

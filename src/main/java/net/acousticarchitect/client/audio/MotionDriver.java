@@ -7,6 +7,8 @@ import net.acousticarchitect.core.spatial.MotionPath;
 import net.acousticarchitect.core.spatial.MovingSource;
 import net.acousticarchitect.core.spatial.VelocityTracker;
 import net.acousticarchitect.core.zone.AcousticZone;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.sounds.ChannelAccess;
 
 /**
@@ -61,6 +63,21 @@ public final class MotionDriver {
         if (enabled) {
             moving.start(pathOf(origin), dopplerOf(origin), x, y, z);
             placeAnchor();
+            syncToSharedTimeline();
+        }
+    }
+
+    /**
+     * A synced-start zone's route runs on the zone's shared timeline, like its audio
+     * ({@link AcousticSoundInstance#syncTo}): the clock starts at {@code gameTime - syncAnchorTick}, so every player
+     * hears the sound at the same point of the route. Done for every synced zone with a route, looping or not.
+     */
+    private void syncToSharedTimeline() {
+        if (origin instanceof AcousticZone zone && zone.syncedStart() && moving.moving()) {
+            ClientLevel level = Minecraft.getInstance().level;
+            if (level != null) {
+                moving.setElapsedTicks(MovingSource.syncedElapsedTicks(level.getGameTime(), zone.syncAnchorTick()));
+            }
         }
     }
 
