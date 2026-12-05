@@ -2946,7 +2946,8 @@ public final class E2eScenario {
         private void quietly(String what, ThrowingRunnable r) {
             try {
                 r.run();
-            } catch (Exception e) {
+            } catch (Exception | AssertionError e) {
+                // a failed cleanup is logged, never allowed to replace the result of the step
                 info("cleanup (" + what + ") failed: " + e);
             }
         }
@@ -3481,6 +3482,9 @@ public final class E2eScenario {
                             .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.WEST)
                             .setValue(BlockStateProperties.POWERED, false), 3);
                     ServerPlayer p = player(sv);
+                    // the client may have re-sent its old rotation since the teleport: look east right before placing
+                    p.setYRot(-90f);
+                    p.setXRot(12f);
                     p.getInventory().setItem(p.getInventory().selected,
                             new net.minecraft.world.item.ItemStack(AAItems.SPEAKER.get()));
                     BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(floor).add(0, 0.5, 0), Direction.UP, floor, false);
@@ -3931,9 +3935,20 @@ public final class E2eScenario {
             return Math.sqrt(dx * dx + dy * dy + dz * dz);
         }
 
+        /** Client thread: the live (not fading out) instance of {@code id} playing with {@code curve}, or null. */
+        private AcousticSoundInstance curveInstance(UUID id, net.acousticarchitect.core.zone.Falloff curve) {
+            for (AcousticSoundInstance i : instancesFor(id)) {
+                if (i.source().falloff() == curve && !i.isFadingOut()) {
+                    return i;
+                }
+            }
+            return null;
+        }
+
         private void stepFalloff() throws Exception {
             BlockPos center = home.offset(-70, 0, 0);
-            float range = 3f;
+            float range = 4f; // the server clamps attenuation distances to at least 4 blocks
+            teleport(center.getX() + 0.5, homeY, center.getZ() + 0.5, -90f, 0f); // within edit reach
             AcousticZone base = makeZone("E2E Falloff", center, loopCue("E2E falloff loop", List.of(musicClip(
                     net.acousticarchitect.core.cue.LayerRule.ALWAYS)), PlaybackMode.LOOP), net.acousticarchitect.core.zone.ZoneAcoustics.NONE)
                     .withSpatial(SpatialMode.POSITIONAL_3D, range, false);
@@ -3947,17 +3962,38 @@ public final class E2eScenario {
                     putZone(base.withFalloff(curve));
                     // 0.8 blocks from the zone centre: a bit under a third of the range
                     teleport(center.getX() + 1.3, homeY, center.getZ() + 0.5, -90f, 0f);
-                    waitClient("the " + curve + " zone sound", 8_000, () -> {
-                        for (AcousticSoundInstance i : instancesFor(id)) {
-                            if (i.source().falloff() == curve && i.getVolume() > 0.05f) {
-                                return true;
+                    try {
+                        waitClient("the " + curve + " zone sound", 8_000, () -> {
+                            for (AcousticSoundInstance i : instancesFor(id)) {
+                                if (i.source().falloff() == curve && i.getVolume() > 0.05f) {
+                                    return true;
+                                }
                             }
-                        }
-                        return false;
-                    });
+                            return false;
+                        });
+                    } catch (AssertionError timedOut) {
+                        info("instances of the zone: " + onClient(() -> {
+                            StringBuilder sb = new StringBuilder();
+                            for (AcousticSoundInstance i : instancesFor(id)) {
+                                sb.append("[falloff ").append(i.source().falloff()).append(", volume ").append(i.getVolume())
+                                        .append(", curve gain ").append(i.falloffGain()).append(", fading out ").append(i.isFadingOut())
+                                        .append(", distance ").append(String.format("%.2f", listenerDistance(i))).append("] ");
+                            }
+                            AcousticZone cached = ClientZoneCache.get().zone(id);
+                            sb.append("client cache falloff ").append(cached == null ? "missing" : cached.falloff());
+                            return sb.toString();
+                        }) + ", server falloff " + onServer(sv -> {
+                            AcousticZone z = AcousticSavedData.get(sv.overworld()).getZone(id);
+                            return z == null ? "missing" : z.falloff().name();
+                        }));
+                        throw timedOut;
+                    }
                     final int slot = c;
                     waitClient("the " + curve + " gain to settle", 5_000, () -> {
-                        AcousticSoundInstance i = instancesFor(id).get(0);
+                        AcousticSoundInstance i = curveInstance(id, curve);
+                        if (i == null) {
+                            return false;
+                        }
                         float expected = curve.gainAt((float) listenerDistance(i), range);
                         float applied = curve == net.acousticarchitect.core.zone.Falloff.LINEAR ? expected : i.falloffGain();
                         heard[slot] = expected;
@@ -3965,10 +4001,10 @@ public final class E2eScenario {
                     });
                     info(curve + " at mid range: heard gain " + heard[c]);
                     if (curve != net.acousticarchitect.core.zone.Falloff.LINEAR) {
-                        check(onClient(() -> instancesFor(id).get(0).falloffGain()) > 0f, "SMOOTH sound has no curve gain");
-                        check(onClient(() -> instancesFor(id).get(0).getVolume()) > 0f, "SMOOTH sound is silent at mid range");
+                        check(onClient(() -> curveInstance(id, curve).falloffGain()) > 0f, "SMOOTH sound has no curve gain");
+                        check(onClient(() -> curveInstance(id, curve).getVolume()) > 0f, "SMOOTH sound is silent at mid range");
                     } else {
-                        check(onClient(() -> instancesFor(id).get(0).falloffGain()) == 1f,
+                        check(onClient(() -> curveInstance(id, curve).falloffGain()) == 1f,
                                 "LINEAR must leave the engine ramp alone (no curve gain)");
                     }
                 }
@@ -3978,18 +4014,19 @@ public final class E2eScenario {
                 for (net.acousticarchitect.core.zone.Falloff curve : curves) {
                     putZone(base.withFalloff(curve));
                     teleport(center.getX() + 3.9, homeY, center.getZ() + 3.9, -90f, 0f);
-                    waitClient("the " + curve + " sound to exist", 8_000, () -> !instancesFor(id).isEmpty()
-                            && instancesFor(id).get(0).source().falloff() == curve);
+                    waitClient("the " + curve + " sound to exist", 8_000, () -> curveInstance(id, curve) != null);
                     waitClient("the " + curve + " sound to be silent past the range", 5_000, () -> {
-                        AcousticSoundInstance i = instancesFor(id).get(0);
-                        return listenerDistance(i) >= range && i.getVolume() == 0f;
+                        AcousticSoundInstance i = curveInstance(id, curve);
+                        // LINEAR is attenuated by OpenAL itself (its instance volume stays up): past the range it is silent
+                        return i != null && listenerDistance(i) >= range
+                                && (curve == net.acousticarchitect.core.zone.Falloff.LINEAR || i.getVolume() == 0f);
                     });
-                    info(curve + " past " + range + " blocks: volume 0");
+                    info(curve + " past " + range + " blocks: silent");
                 }
                 checkLogClean("falloff");
             } finally {
-                quietly("leave falloff zone", this::leaveToHome);
                 quietly("delete falloff zone", () -> removeZone(id));
+                quietly("leave falloff zone", this::leaveToHome);
             }
         }
 
@@ -4007,9 +4044,9 @@ public final class E2eScenario {
                     .withSpatial(SpatialMode.POSITIONAL_3D, 24f).withDirectivity(cone);
             UUID id = b.id();
             try {
+                teleport(pos.getX() + 0.5, homeY, pos.getZ() - 4.5, 0f, 0f); // north of the block, within edit reach
                 upsert(b);
                 waitClient("the binding in the client cache", 5_000, () -> ClientZoneCache.get().bindings().at(pos.asLong()) != null);
-                teleport(pos.getX() + 0.5, homeY, pos.getZ() - 4.5, 0f, 0f); // north of the block
                 List<String> out = runCommand("acoustic play " + id);
                 check(out.toString().contains("play.done"), "no success message from /acoustic play: " + out);
                 waitClient("the cone sound", 8_000, () -> !instancesFor(id).isEmpty());
@@ -4044,8 +4081,8 @@ public final class E2eScenario {
                 info("block turned to face south: cone gain 1.0 after " + turnedMs + " ms");
                 checkLogClean("sound cone");
             } finally {
-                quietly("leave cone block", this::leaveToHome);
                 quietly("delete cone binding", () -> deleteBinding(id));
+                quietly("leave cone block", this::leaveToHome);
                 quietly("remove dispenser", () -> onServer(sv -> {
                     sv.overworld().setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
                     return null;
@@ -4197,6 +4234,7 @@ public final class E2eScenario {
             SoundCueProfile cue = new SoundCueProfile("E2E tempo layers", List.of(musicClip(always), musicClip(night)),
                     PlaybackMode.LAYERED, 1f, 1f, 0f, 0f, 0, 0, 0, AnalogMapping.NONE, 8f,
                     new net.acousticarchitect.core.cue.Tempo(60f, 2, net.acousticarchitect.core.cue.Tempo.Quantize.BAR));
+            teleport(center.getX() + 0.5, homeY, center.getZ() + 8.5, 180f, 0f); // within edit reach, outside the zone
             AcousticZone z = makeZone("E2E Tempo Layers", center, cue, net.acousticarchitect.core.zone.ZoneAcoustics.NONE);
             UUID id = z.id();
             try {
@@ -4243,8 +4281,8 @@ public final class E2eScenario {
                 checkLogClean("tempo-quantized layers");
             } finally {
                 quietly("time of day", () -> setDayTime(6000L));
-                quietly("leave tempo zone", this::leaveToHome);
                 quietly("delete tempo zone", () -> removeZone(id));
+                quietly("leave tempo zone", this::leaveToHome);
             }
         }
     }

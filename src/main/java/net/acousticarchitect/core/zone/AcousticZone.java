@@ -141,13 +141,13 @@ public record AcousticZone(UUID id, UUID ownerUuid, String ownerName, String lab
     public AcousticZone withCue(SoundCueProfile v) {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape, channel, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
-                attenuationDistance, occlusion, triggersMask, v, conditions, acoustics);
+                attenuationDistance, occlusion, triggersMask, v, conditions, acoustics, falloff);
     }
 
     public AcousticZone withConditions(Conditions v) {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape, channel, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
-                attenuationDistance, occlusion, triggersMask, cue, v, acoustics);
+                attenuationDistance, occlusion, triggersMask, cue, v, acoustics, falloff);
     }
 
     public AcousticZone withFalloff(Falloff v) {
