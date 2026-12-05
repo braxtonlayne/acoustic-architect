@@ -14,7 +14,7 @@
       "text": "fall",
       "duration": 120,
       "actions": [
-        { "type": "highlight_sphere", "at": 5, "for": 105, "center": [4.5, 1.5, 4.5], "radius": 4, "color": "accent" },
+        { "type": "highlight_sphere", "at": 5, "center": [4.5, 1.5, 4.5], "radius": 4, "color": "accent" },
         { "type": "sound", "at": 10, "for": 90, "point": [4.5, 1.8, 4.5], "channel": "sfx" },
         { "type": "callout", "at": 20, "point": [8.2, 1.3, 4.5], "text": "reach", "color": "accent" },
         {
@@ -105,7 +105,7 @@
       "text": "angles",
       "duration": 150,
       "actions": [
-        { "type": "camera", "at": 0, "for": 25, "yaw": 30, "pitch": 30 },
+        { "type": "camera", "at": 0, "for": 25, "yaw": 0, "pitch": 40 },
         { "type": "entity", "at": 0, "entity": "player", "point": [7.4, 1.0, 4.5] },
         { "type": "entity", "at": 0, "entity": "player", "point": [5.7, 1.0, 7.3] },
         { "type": "entity", "at": 0, "entity": "player", "point": [1.5, 1.0, 4.5] },

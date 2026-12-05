@@ -41,15 +41,15 @@
         { "type": "blockstate", "at": 55, "pos": [4, 1, 3], "state": { "powered": "true" } },
         { "type": "blockstate", "at": 55, "pos": [3, 1, 3], "state": { "powered": "true" } },
         { "type": "sound", "at": 55, "for": 70, "point": [3.5, 1.8, 3.5], "channel": "sfx", "play": "minecraft:block.note_block.chime" },
-        { "type": "callout", "at": 70, "point": [3.5, 3.3, 3.5], "text": "plays", "color": "event" },
-        { "type": "blockstate", "at": 130, "pos": [4, 1, 3], "state": { "powered": "false" } },
-        { "type": "blockstate", "at": 130, "pos": [3, 1, 3], "state": { "powered": "false" } }
+        { "type": "callout", "at": 70, "point": [3.5, 3.3, 3.5], "text": "plays", "color": "event" }
       ]
     },
     {
       "text": "studio",
       "duration": 120,
       "actions": [
+        { "type": "blockstate", "at": 0, "pos": [4, 1, 3], "state": { "powered": "false" } },
+        { "type": "blockstate", "at": 0, "pos": [3, 1, 3], "state": { "powered": "false" } },
         { "type": "highlight_box", "at": 0, "from": [3, 1, 3], "to": [3, 1, 3], "color": "event" },
         {
           "type": "studio", "at": 10, "title": "screen.acoustic_architect.inspector.section.block",

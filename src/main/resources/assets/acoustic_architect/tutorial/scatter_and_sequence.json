@@ -78,7 +78,7 @@
         { "type": "clear", "at": 0, "target": "zone" },
         { "type": "place", "at": 0, "pos": [4, 1, 4], "block": "minecraft:stone_pressure_plate" },
         { "type": "entity", "at": 5, "walk": 70, "entity": "player", "point": [0.6, 1.0, 7.6], "to": [4.5, 1.0, 4.5] },
-        { "type": "highlight_sphere", "at": 10, "for": 130, "center": [4.5, 1.0, 4.5], "radius": 3, "color": "event" },
+        { "type": "highlight_sphere", "at": 10, "center": [4.5, 1.0, 4.5], "radius": 3, "color": "event" },
         {
           "type": "studio", "at": 10, "title": "screen.acoustic_architect.inspector.section.cue",
           "rows": [
