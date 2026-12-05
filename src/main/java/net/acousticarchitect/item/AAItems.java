@@ -1,6 +1,8 @@
 package net.acousticarchitect.item;
 
 import net.acousticarchitect.AcousticArchitect;
+import net.acousticarchitect.block.AABlocks;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
@@ -18,6 +20,8 @@ public final class AAItems {
             ITEMS.register("tuning_baton", () -> new TuningBatonItem(new Item.Properties().stacksTo(1)));
     public static final RegistryObject<Item> ACOUSTIC_REEL =
             ITEMS.register("acoustic_reel", () -> new AcousticReelItem(new Item.Properties().stacksTo(1)));
+    public static final RegistryObject<Item> SPEAKER =
+            ITEMS.register("speaker", () -> new BlockItem(AABlocks.SPEAKER.get(), new Item.Properties()));
 
     private AAItems() {
     }
@@ -32,6 +36,7 @@ public final class AAItems {
         if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             event.accept(TUNING_BATON);
             event.accept(ACOUSTIC_REEL);
+            event.accept(SPEAKER);
         }
     }
 }

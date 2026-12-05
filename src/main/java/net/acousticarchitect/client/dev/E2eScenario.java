@@ -430,6 +430,7 @@ public final class E2eScenario {
                 step("17 debug HUD lines list the zone", this::stepHud);
                 step("18 custom-audio subtitle text and options", this::stepSubtitles);
                 step("19 tutorial: command, every chapter and step, screenshots", this::stepTutorial);
+                step("20 Acoustic Speaker block: place, redstone cue, break", this::stepSpeaker);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
                 step("20 distance falloff: SMOOTH louder than LINEAR mid-range, silent past the distance", this::stepFalloff);
                 step("21 sound cone: a block binding facing north is louder to the north than the south", this::stepCone);
@@ -2874,6 +2875,94 @@ public final class E2eScenario {
                 }));
                 quietly("leave subtitle zone", this::leaveToHome);
                 quietly("delete subtitle zone", () -> removeZone(id));
+            }
+        }
+
+        // ---- step 20: Acoustic Speaker block --------------------------------------------------------------------------
+
+        /**
+         * Places a speaker through the item (so the real placement path runs: facing, setPlacedBy, the binding), next to
+         * a lever. The lever fires the binding's redstone trigger; breaking the block removes the binding on the server
+         * and on the client.
+         */
+        private void stepSpeaker() throws Exception {
+            BlockPos floor = home.offset(-12, -1, 8);
+            BlockPos spk = floor.above();
+            BlockPos lever = spk.east();
+            BlockPos support = spk.east(2);
+            long key = spk.asLong();
+            teleport(spk.getX() - 1.5, homeY, spk.getZ() + 0.5, -90f, 12f);
+            try {
+                onServer(sv -> {
+                    ServerLevel level = sv.overworld();
+                    level.setBlock(floor, Blocks.STONE.defaultBlockState(), 3);
+                    level.setBlock(support, Blocks.STONE.defaultBlockState(), 3);
+                    level.setBlock(spk, Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(lever, Blocks.LEVER.defaultBlockState().setValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL)
+                            .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.WEST)
+                            .setValue(BlockStateProperties.POWERED, false), 3);
+                    ServerPlayer p = player(sv);
+                    p.getInventory().setItem(p.getInventory().selected,
+                            new net.minecraft.world.item.ItemStack(AAItems.SPEAKER.get()));
+                    BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(floor).add(0, 0.5, 0), Direction.UP, floor, false);
+                    InteractionResult placed = p.getMainHandItem().useOn(
+                            new net.minecraft.world.item.context.UseOnContext(p, InteractionHand.MAIN_HAND, hit));
+                    check(placed.consumesAction(), "placing the speaker returned " + placed);
+                    return null;
+                });
+                // Placed facing the player (who looks east, so the speaker faces west), unpowered, with its binding.
+                BlockState placedState = onServer(sv -> sv.overworld().getBlockState(spk));
+                check(placedState.is(net.acousticarchitect.block.AABlocks.SPEAKER.get()), "no speaker at " + spk);
+                check(placedState.getValue(net.acousticarchitect.block.SpeakerBlock.FACING) == Direction.WEST,
+                        "speaker faces " + placedState.getValue(net.acousticarchitect.block.SpeakerBlock.FACING));
+                check(!placedState.getValue(net.acousticarchitect.block.SpeakerBlock.POWERED), "speaker starts powered");
+                AcousticBinding[] bound = onServer(sv -> AcousticSavedData.get(sv.overworld()).bindings().at(key));
+                check(bound != null && bound.length == 1, "expected one binding on the speaker, got "
+                        + (bound == null ? 0 : bound.length));
+                AcousticBinding binding = bound[0];
+                check("Speaker".equals(binding.label()), "binding label " + binding.label());
+                check(binding.hasTrigger(BindingTrigger.REDSTONE_RISING), "no REDSTONE_RISING trigger");
+                check(binding.directivity().enabled() && binding.directivity().followFacing(), "cone does not follow facing");
+                check(binding.spatialMode() == SpatialMode.POSITIONAL_3D, "binding is not 3D");
+                waitClient("the speaker binding in ClientZoneCache", 5_000, () -> ClientZoneCache.get().bindings().at(key) != null);
+                info("speaker placed at " + spk + " facing WEST with binding " + binding.id());
+                // Flick the lever: the binding fires and the block lights up.
+                int before = cues(binding.id(), BindingTrigger.REDSTONE_RISING);
+                onServer(sv -> {
+                    ServerLevel level = sv.overworld();
+                    BlockState l = level.getBlockState(lever);
+                    ((LeverBlock) l.getBlock()).pull(l, level, lever);
+                    return null;
+                });
+                waitCueFor(binding.id(), BindingTrigger.REDSTONE_RISING, before + 1, "lever beside the speaker", 3_000);
+                waitServer("the speaker to light up", 3_000, sv -> sv.overworld().getBlockState(spk)
+                        .getValue(net.acousticarchitect.block.SpeakerBlock.POWERED));
+                // Break it: the binding goes on both sides.
+                onServer(sv -> {
+                    sv.overworld().destroyBlock(spk, false);
+                    return null;
+                });
+                check(onServer(sv -> AcousticSavedData.get(sv.overworld()).bindings().at(key)) == null,
+                        "the binding survived the speaker");
+                check(onServer(sv -> AcousticSavedData.get(sv.overworld()).getBinding(binding.id())) == null,
+                        "the binding id survived the speaker");
+                waitClient("the speaker binding to leave ClientZoneCache", 5_000,
+                        () -> ClientZoneCache.get().bindings().at(key) == null);
+                info("breaking the speaker removed its binding on server and client");
+                checkLogClean("the speaker");
+            } finally {
+                quietly("clean up the speaker", () -> onServer(sv -> {
+                    ServerLevel level = sv.overworld();
+                    level.setBlock(spk, Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(lever, Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(support, Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(floor, Blocks.AIR.defaultBlockState(), 3);
+                    ServerPlayer p = player(sv);
+                    p.getInventory().setItem(p.getInventory().selected,
+                            new net.minecraft.world.item.ItemStack(AAItems.TUNING_BATON.get()));
+                    return null;
+                }));
+                quietly("leave the speaker", this::leaveToHome);
             }
         }
 

@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "acoustic_architect:block/speaker_side",
+    "down": "acoustic_architect:block/speaker_side",
+    "up": "acoustic_architect:block/speaker_side",
+    "north": "acoustic_architect:block/speaker_front_powered",
+    "south": "acoustic_architect:block/speaker_side",
+    "east": "acoustic_architect:block/speaker_side",
+    "west": "acoustic_architect:block/speaker_side"
+  }
+}
