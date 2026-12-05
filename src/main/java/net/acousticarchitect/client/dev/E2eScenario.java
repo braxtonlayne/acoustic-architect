@@ -4147,8 +4147,9 @@ public final class E2eScenario {
                 checkLogClean("zone groups");
             } finally {
                 quietly("switch the group back on", () -> runCommand("acoustic group " + group + " on"));
-                quietly("delete group bell", () -> deleteBinding(bell.id()));
                 quietly("delete group zone", () -> removeZone(id));
+                quietly("back to the lever", () -> teleport(stonePos.getX() + 0.5, homeY, stonePos.getZ() + 3.5, 180f, 0f));
+                quietly("delete group bell", () -> deleteBinding(bell.id()));
                 quietly("leave group zone", this::leaveToHome);
             }
         }

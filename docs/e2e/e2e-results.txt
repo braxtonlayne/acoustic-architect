@@ -1,196 +1,196 @@
-Acoustic Architect end-to-end run, 2026-12-04T23:35:47.001189200
+Acoustic Architect end-to-end run, 2026-12-05T02:27:06.093160
 ---- 1  world loads, network channel, ServerSettings
      ServerSettings: ServerSettings[allowCustomUploads=false, canUpload=false, maxSingleFileBytes=8388608, quotaBytes=52428800, usedBytes=0, maxZoneVolume=65536, opBypass=true]
      Studio audio provider: net.acousticarchitect.client.studio.impl.AudioImporterImpl
-     home BlockPos{x=-9, y=-60, z=4}, door BlockPos{x=-6, y=-60, z=6}, stone BlockPos{x=-13, y=-60, z=7}, lever BlockPos{x=-12, y=-60, z=7}
-PASS  1  world loads, network channel, ServerSettings  (153 ms)
+     home BlockPos{x=9, y=-60, z=-3}, door BlockPos{x=12, y=-60, z=-1}, stone BlockPos{x=5, y=-60, z=0}, lever BlockPos{x=6, y=-60, z=0}
+PASS  1  world loads, network channel, ServerSettings  (113 ms)
 ---- 2  Baton selection + overlay (selection)
-     selection A=BlockPos{x=11, y=-61, z=-2} B=BlockPos{x=25, y=-54, z=10}
+     selection A=BlockPos{x=29, y=-61, z=-9} B=BlockPos{x=43, y=-54, z=3}
      screenshot overlay_selection.png
-PASS  2  Baton selection + overlay (selection)  (839 ms)
+PASS  2  Baton selection + overlay (selection)  (820 ms)
 ---- 3  zone create via UpsertZone, sync, overlay (zone)
-     EditResult after 39 ms, in server data after 6 ms, in client cache after 3 ms
+     EditResult after 29 ms, in server data after 7 ms, in client cache after 2 ms
      screenshot overlay_zone.png
-PASS  3  zone create via UpsertZone, sync, overlay (zone)  (874 ms)
+PASS  3  zone create via UpsertZone, sync, overlay (zone)  (843 ms)
 ---- 3b zone create through the Studio screen's Create button
-     Studio Create button: zone appeared on the server after 5 ms
-PASS  3b zone create through the Studio screen's Create button  (1706 ms)
+     Studio Create button: zone appeared on the server after 7 ms
+PASS  3b zone create through the Studio screen's Create button  (1718 ms)
 ---- 4  zone presence: enter, duck vanilla music, leave
-     vanilla music started after 8 ms
-     teleport arrived after 32 ms; zone in nowPlaying 80 ms after arrival
-     vanilla music stopped 1997 ms after the zone began (duck ramp is 40 ticks = 2000 ms)
+     vanilla music started after 7 ms
+     teleport arrived after 15 ms; zone in nowPlaying 134 ms after arrival
+     vanilla music stopped 1951 ms after the zone began (duck ramp is 40 ticks = 2000 ms)
      duck state: gain=0.0 blocksNewMusic=true
      after startPlaying inside the zone, vanilla music playing: false
      zone music still playing after 6 s (clip range is 4 s, loop wrapped)
-     left the zone: gone from nowPlaying 567 ms after arrival (teleport took 600 ms total; fadeOut is 500 ms)
-     vanilla music unblocked 58 ms after leaving
-PASS  4  zone presence: enter, duck vanilla music, leave  (13791 ms)
+     left the zone: gone from nowPlaying 561 ms after arrival (teleport took 594 ms total; fadeOut is 500 ms)
+     vanilla music unblocked 57 ms after leaving
+PASS  4  zone presence: enter, duck vanilla music, leave  (13784 ms)
 ---- 5  door binding: cue + vanilla sound muted
-     PlayBindingCue received and playing within 29 ms of setOpen
+     PlayBindingCue received and playing within 28 ms of setOpen
      vanilla sounds cancelled by the mute mixin after open: 1
      cancellations after open+close: 2; cues received: 1
-PASS  5  door binding: cue + vanilla sound muted  (918 ms)
+PASS  5  door binding: cue + vanilla sound muted  (906 ms)
 ---- 6  redstone binding: rising/falling + cooldown
-     REDSTONE_RISING after the lever went on: cue after 10 ms
-     REDSTONE_FALLING right after a rising edge: cue after 10 ms
+     REDSTONE_RISING after the lever went on: cue after 11 ms
+     REDSTONE_FALLING right after a rising edge: cue after 11 ms
      falling edge 10 ticks after the rising edge fired: cooldowns are per trigger
      second rising edge inside its 40-tick cooldown was suppressed
      REDSTONE_FALLING after the cooldown: cue after 11 ms
-     second REDSTONE_RISING after the cooldown: cue after 10 ms
+     second REDSTONE_RISING after the cooldown: cue after 11 ms
      rising=2 falling=2
-PASS  6  redstone binding: rising/falling + cooldown  (6935 ms)
+PASS  6  redstone binding: rising/falling + cooldown  (6962 ms)
 ---- 6b entity binding by UUID: hurt, death, cooldown, follow
      an unbound pig was hurt: no cue
-     hurt: ENTITY_HURT cue #1 after 12 ms
-     hurt sound is at (4.5, -59.6, 7.5), the pig at (4.5, -59.6, 7.5)
-     the sound followed the pig 4 blocks east after 260 ms
+     hurt: ENTITY_HURT cue #1 after 10 ms
+     hurt sound is at (22.5, -59.6, 0.5), the pig at (22.5, -59.6, 0.5)
+     the sound followed the pig 4 blocks east after 278 ms
      second hit inside the 60-tick cooldown: no cue, as designed
      hurt after the cooldown: ENTITY_HURT cue #2 after 10 ms
      death: ENTITY_DEATH cue #1 after 10 ms
      one binding with hurt+death: HURT cues 2, DEATH cue fired on the kill (cooldowns are per trigger)
      the killing blow also hurt: HURT cues went from 2 to 2 (still inside the cooldown)
-     the death sound started 6 ms after the wait began (it may queue for a stream slot)
-     the death sound was audible for at least 2471 ms after it started (clip is 4000 ms)
+     the death sound started 528 ms after the wait began (it may queue for a stream slot)
+     the death sound was audible for at least 2461 ms after it started (clip is 4000 ms)
      bindings of the dead mob removed on server and client
-PASS  6b entity binding by UUID: hurt, death, cooldown, follow  (7349 ms)
+PASS  6b entity binding by UUID: hurt, death, cooldown, follow  (7846 ms)
 ---- 6c entity aggro by rule: once per episode
-     husk acquires the player: ENTITY_AGGRO cue #1 after 157 ms
+     husk acquires the player: ENTITY_AGGRO cue #1 after 233 ms
      20 repeated setTarget calls + 1.5 s: still exactly one AGGRO cue and one loop
      target lost: stop cue received, loop gone, tracker empty
      re-aggro after losing the target: ENTITY_AGGRO cue #2 after 10 ms
      mob discarded: episode ended, loop gone
      second husk acquires the player: ENTITY_AGGRO cue #3 after 10 ms
      aggroed mob killed: episode ended; AGGRO cues in total 3
-PASS  6c entity aggro by rule: once per episode  (3665 ms)
+PASS  6c entity aggro by rule: once per episode  (3730 ms)
 ---- 6d entity rule by custom name
-     named pig, name rule: ENTITY_HURT cue #1 after 11 ms
+     named pig, name rule: ENTITY_HURT cue #1 after 10 ms
      named pig, pig+name rule: ENTITY_HURT cue #1 after 0 ms
      unnamed pig of the same type: no cue
      pig with a different name: no cue
      named cow, name rule: ENTITY_HURT cue #2 after 11 ms
      name-only rule: pig + cow fired (2 cues); pig+name rule: only the pig (1 cue)
-PASS  6d entity rule by custom name  (2054 ms)
+PASS  6d entity rule by custom name  (2061 ms)
 ---- 6e entity proximity: enter, leave, re-enter
-     entered at 5.5 blocks (radius 6): sound started 211 ms after arrival (scan runs every 10 ticks)
-     left to 6.5 blocks: sound gone 516 ms after arrival
+     entered at 5.5 blocks (radius 6): sound started 164 ms after arrival (scan runs every 10 ticks)
+     left to 6.5 blocks: sound gone 498 ms after arrival
      re-entered: plays again, one instance
-     mob discarded while inside: sound gone after 519 ms
-PASS  6e entity proximity: enter, leave, re-enter  (7958 ms)
+     mob discarded while inside: sound gone after 531 ms
+PASS  6e entity proximity: enter, leave, re-enter  (7911 ms)
 ---- 6f redstone analog: comparator power to pitch/volume
-     analog power 1 (pitch): REDSTONE_ANALOG cue #1 after 94 ms
+     analog power 1 (pitch): REDSTONE_ANALOG cue #1 after 107 ms
      analog power 1 (volume): REDSTONE_ANALOG cue #1 after 0 ms
      power 1: pitch binding pitch=0.500 (want 0.500) vol=1.000; volume binding pitch=1.000 vol=0.000 (want 0.000)
-     analog power 15 (pitch): REDSTONE_ANALOG cue #2 after 62 ms
+     analog power 15 (pitch): REDSTONE_ANALOG cue #2 after 74 ms
      analog power 15 (volume): REDSTONE_ANALOG cue #2 after 0 ms
      power 15: pitch binding pitch=2.000 (want 2.000) vol=1.000; volume binding pitch=1.000 vol=1.000 (want 1.000)
-     analog power 8 (pitch): REDSTONE_ANALOG cue #3 after 73 ms
+     analog power 8 (pitch): REDSTONE_ANALOG cue #3 after 74 ms
      analog power 8 (volume): REDSTONE_ANALOG cue #3 after 0 ms
      power 8: pitch binding pitch=1.250 (want 1.250) vol=1.000; volume binding pitch=1.000 vol=0.500 (want 0.500)
-     analog power 4 (pitch): REDSTONE_ANALOG cue #4 after 75 ms
+     analog power 4 (pitch): REDSTONE_ANALOG cue #4 after 71 ms
      analog power 4 (volume): REDSTONE_ANALOG cue #4 after 0 ms
      power 4: pitch binding pitch=0.821 (want 0.821) vol=1.000; volume binding pitch=1.000 vol=0.214 (want 0.214)
-     analog power 0 (pitch): REDSTONE_ANALOG cue #5 after 73 ms
+     analog power 0 (pitch): REDSTONE_ANALOG cue #5 after 85 ms
      analog power 0 (volume): REDSTONE_ANALOG cue #5 after 0 ms
      power 0: both sounds stopped; analog sequence received 1, 15, 8, 4, 0 by both bindings, one sound each, updated in place
-PASS  6f redstone analog: comparator power to pitch/volume  (1882 ms)
+PASS  6f redstone analog: comparator power to pitch/volume  (1888 ms)
 ---- 6g entity proximity by rule: type and custom name
      far from every mob: no proximity sound
-     5.5 blocks from a pig: type rule plays 297 ms after arrival; name rule silent (unnamed cow nearby)
+     5.5 blocks from a pig: type rule plays 264 ms after arrival; name rule silent (unnamed cow nearby)
      7.5 blocks from the pig: type rule's sound gone
-     5.5 blocks from the named cow: name rule plays 421 ms after arrival; type rule silent
+     5.5 blocks from the named cow: name rule plays 415 ms after arrival; type rule silent
      back far away: both sounds gone
-PASS  6g entity proximity by rule: type and custom name  (6161 ms)
+PASS  6g entity proximity by rule: type and custom name  (6150 ms)
 ---- 6h redstone analog from a lever through dust (strength 15-N)
-     lever 5 dust blocks away: REDSTONE_ANALOG cue #1 after 11 ms
+     lever 5 dust blocks away: REDSTONE_ANALOG cue #1 after 10 ms
      lever 5 blocks of dust away: reported analog power 11 (dust reads 11, expected 11), pitch 1.5714285
      lever off: the cues stepped down as the dust decayed: 9 7 5 3 1 0 (6 cues)
      lever 2 dust blocks away: REDSTONE_ANALOG cue #8 after 11 ms
      lever beside dust #4, stone beside dust #5: reported analog power 14 (expected 14)
-PASS  6h redstone analog from a lever through dust (strength 15-N)  (2492 ms)
+PASS  6h redstone analog from a lever through dust (strength 15-N)  (2491 ms)
 ---- 6i entity aggro timing: zombie with real AI
      zombie 45 blocks away with AI on: no target, no tracker entry, no cue after 2.5 s
-     the zombie targeted the player 12 ms after it came into range (server tick 1271)
+     the zombie targeted the player 58 ms after it came into range (server tick 1281)
      zombie targets the player: ENTITY_AGGRO cue #1 after 0 ms
-     AGGRO cue reached the client 3 ms after the end of the tick the player was targeted (tracker gap 0 ticks)
-PASS  6i entity aggro timing: zombie with real AI  (3815 ms)
+     AGGRO cue reached the client 8 ms after the end of the tick the player was targeted (tracker gap 0 ticks)
+PASS  6i entity aggro timing: zombie with real AI  (3867 ms)
 ---- 7  custom upload, library, editor, normalize, bake
-     import DONE in 145 ms: Custom[sha256=7c16f66cc430ce76ed8cf97c5ce4b761513b0bf5bf8d311db26cb82201fcbde3, displayName=long_mono_8s, format=OGG, sampleRate=22050, channels=1, totalSamples=176400]
+     import DONE in 94 ms: Custom[sha256=7c16f66cc430ce76ed8cf97c5ce4b761513b0bf5bf8d311db26cb82201fcbde3, displayName=long_mono_8s, format=OGG, sampleRate=22050, channels=1, totalSamples=176400]
      server stored 7c16f66cc430ce76ed8cf97c5ce4b761513b0bf5bf8d311db26cb82201fcbde3.ogg (11911 bytes), library lists it
-     editor READY after 22 ms, 176400 frames @22050 Hz, peaks after 24 ms, max |peak| 0.43052077
+     editor READY after 24 ms, 176400 frames @22050 Hz, peaks after 25 ms, max |peak| 0.43052077
      normalize(): gain 6.320118 dB
      bake: Custom[sha256=de9ee67db624be0e10f0538138c9baea3b86e4f8b200aae46bdf15291f45690d, displayName=long_mono_8s (trim), format=OGG, sampleRate=22050, channels=1, totalSamples=67072] range ClipRange[startSample=21572, endSample=65672, loopStartSample=21572, normalizeGainDb=6.320118, edgeFadeMs=5]
      baked file de9ee67db624be0e10f0538138c9baea3b86e4f8b200aae46bdf15291f45690d.ogg: 6600 bytes vs original 11911
-PASS  7  custom upload, library, editor, normalize, bake  (2818 ms)
+PASS  7  custom upload, library, editor, normalize, bake  (2330 ms)
 ---- 8  Studio screen: zone, block binding, library
      screenshot studio_zone.png
      screenshot studio_binding.png
      screenshot studio_library.png
-PASS  8  Studio screen: zone, block binding, library  (5215 ms)
+PASS  8  Studio screen: zone, block binding, library  (5003 ms)
 ---- 8b Studio entity mode: Baton on a mob, Create
      Baton interact result: SUCCESS
      screenshot studio_entity.png
-     Studio Create: entity binding on the server after 5 ms: Pig, target Entity[uuid=8bf4f3f4-abba-473c-b679-b75031200fe4], triggers mask 256
-     the Studio-made binding: ENTITY_HURT cue #1 after 10 ms
-PASS  8b Studio entity mode: Baton on a mob, Create  (2790 ms)
+     Studio Create: entity binding on the server after 16 ms: Pig, target Entity[uuid=6fc2cf20-4bff-4cc3-b0c8-eb10a97b10ac], triggers mask 256
+     the Studio-made binding: ENTITY_HURT cue #1 after 11 ms
+PASS  8b Studio entity mode: Baton on a mob, Create  (2809 ms)
 ---- 9  /acoustic list and quota
      list> commands.acoustic_architect.list.header(2, 2, 64, )
-     list> commands.acoustic_architect.list.zone(New Zone, commands.acoustic_architect.shape.box(), Dev, music_disc.cat, 74b98c5b, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
-     list> commands.acoustic_architect.list.zone(E2E Music, commands.acoustic_architect.shape.box(), Dev, music.creative, b8110ec2, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
-     list> commands.acoustic_architect.list.binding(E2E Door, commands.acoustic_architect.target.block(-6, -60, 6, ), Dev, block.note_block.bell, 460cc3b4, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
-     list> commands.acoustic_architect.list.binding(E2E Redstone, commands.acoustic_architect.target.block(-13, -60, 7, ), Dev, block.note_block.hat, 8c032545, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
+     list> commands.acoustic_architect.list.zone(New Zone, commands.acoustic_architect.shape.box(), Dev, music_disc.cat, 4ed457cb, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
+     list> commands.acoustic_architect.list.zone(E2E Music, commands.acoustic_architect.shape.box(), Dev, music.creative, 05ea8519, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
+     list> commands.acoustic_architect.list.binding(E2E Door, commands.acoustic_architect.target.block(12, -60, -1, ), Dev, block.note_block.bell, fd60115a, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
+     list> commands.acoustic_architect.list.binding(E2E Redstone, commands.acoustic_architect.target.block(5, -60, 0, ), Dev, block.note_block.hat, dfbdf036, ) commands.acoustic_architect.list.teleport() commands.acoustic_architect.list.delete()
      quota> commands.acoustic_architect.quota.line(Dev, 0.0 MiB, 50.0 MiB, 2, )
-PASS  9  /acoustic list and quota  (44 ms)
+PASS  9  /acoustic list and quota  (34 ms)
 ---- 10 persistence: save, quit to title, reload
      saved; quitting to title
      on the title screen after 50 ms; clearing client mirror state is checked next
-     world reloaded after 6742 ms
+     world reloaded after 3997 ms
      server: zone + 2 bindings back
-     client: zone back after 5 ms, both bindings back
-     zone plays again 44 ms after re-entering
-PASS  10 persistence: save, quit to title, reload  (10329 ms)
+     client: zone back after 6 ms, both bindings back
+     zone plays again 24 ms after re-entering
+PASS  10 persistence: save, quit to title, reload  (5904 ms)
 ---- 12 zone reverb: EFX routing follows the zone preset
      expected routing key 501f4 (CAVE, send 0.5)
      reverbKey() == CAVE/0.5 7 ms after the zone played
      reverbStatus(): "reverb send applied" -> device has EFX, the source is routed to an auxiliary slot
-     preset NONE: reverbKey() == DRY after 8 ms (same sound instance un-routed)
+     preset NONE: reverbKey() == DRY after 27 ms (same sound instance un-routed)
      preset CAVE again: the same sound is routed again, no restart
 PASS  12 zone reverb: EFX routing follows the zone preset  (453 ms)
 ---- 13 layered music: stems, NIGHT/DAY gain ramps, leave
-     2 sounds share sound id 29
+     2 sounds share sound id 30
      day: ALWAYS layer gain 1.0 (target on), NIGHT layer gain 0.0 (target off)
-     night: NIGHT stem target on after 619 ms (time packet <= 1 s, rule check every 10 ticks)
+     night: NIGHT stem target on after 1217 ms (time packet <= 1 s, rule check every 10 ticks)
      NIGHT stem ramped to 1.0 (saw an intermediate gain 0.9333337)
      day again: NIGHT stem faded back to 0
      left the zone: both stems faded out and stopped
-PASS  13 layered music: stems, NIGHT/DAY gain ramps, leave  (6181 ms)
+PASS  13 layered music: stems, NIGHT/DAY gain ramps, leave  (6872 ms)
 ---- 14 /acoustic play and stop a block binding
-     play> [commands.acoustic_architect.play.done(0ae883ef, )]
-     /acoustic play: BLOCK_INTERACT cue #1 after 0 ms
-     binding cue playing 3 ms after the cue arrived (LOOP, cooldown is 2400 ticks)
+     play> [commands.acoustic_architect.play.done(7af4278e, )]
+     /acoustic play: BLOCK_INTERACT cue #1 after 10 ms
+     binding cue playing 0 ms after the cue arrived (LOOP, cooldown is 2400 ticks)
      /acoustic play within the cooldown: BLOCK_INTERACT cue #2 after 11 ms
-     stop> [commands.acoustic_architect.stop.done(0ae883ef, )]
+     stop> [commands.acoustic_architect.stop.done(7af4278e, )]
      StopBindingCue received; sound gone 37 ms after the stop was seen
      unknown id> [commands.acoustic_architect.play.unknown(00000000-0000-0000-0000-00000000e2e1, )]
-PASS  14 /acoustic play and stop a block binding  (270 ms)
+PASS  14 /acoustic play and stop a block binding  (183 ms)
 ---- 15 /acoustic audio gc preview
      independent count: 2 unreferenced stored file(s); referenced hashes: 0
      gc> commands.acoustic_architect.audio.gc.entry(7c16f66c, long_mono_8s, Dev, 0.0 MiB, )
      gc> commands.acoustic_architect.audio.gc.entry(de9ee67d, long_mono_8s (trim), Dev, 0.0 MiB, )
      gc> commands.acoustic_architect.audio.gc.preview(2, 0.0 MiB, ) commands.acoustic_architect.audio.gc.confirm()
-PASS  15 /acoustic audio gc preview  (93 ms)
+PASS  15 /acoustic audio gc preview  (38 ms)
 ---- 16 zone pack: export, import at an offset
      export> []
-     pack written: e2e_pack.zip, 710 bytes, origin BlockPos{x=-9, y=-60, z=44}
+     pack written: e2e_pack.zip, 710 bytes, origin BlockPos{x=9, y=-60, z=37}
      import> []
-     copy c5ab1330-b43a-4b50-abef-51bf1538ba6c at BlockPos{x=18, y=-61, z=41}..BlockPos{x=24, y=-56, z=47} (original BlockPos{x=-12, y=-61, z=41}..BlockPos{x=-6, y=-56, z=47}), same cue and reverb
-     client cache has both after 2 ms
+     copy de348fb3-c6ac-46d2-a099-e80107e8f2b2 at BlockPos{x=36, y=-61, z=34}..BlockPos{x=42, y=-56, z=40} (original BlockPos{x=6, y=-61, z=34}..BlockPos{x=12, y=-56, z=40}), same cue and reverb
+     client cache has both after 9 ms
      import also placed 0 binding(s) (entity-rule bindings of the dimension travel with a pack)
-PASS  16 zone pack: export, import at an offset  (644 ms)
+PASS  16 zone pack: export, import at an offset  (317 ms)
 ---- 17 debug HUD lines list the zone
      hud> Acoustic debug
      hud> Music:
      hud> > E2E Music (priority 50, Box)
-     hud>   fading E2E pack loop / minecraft:music.creative, volume 30%
+     hud>   fading E2E pack loop / minecraft:music.creative, volume 12%
      hud>   playing E2E loop / minecraft:music.creative, volume 50%
      hud> Ambient:
      hud>   no zones
@@ -199,12 +199,195 @@ PASS  16 zone pack: export, import at an offset  (644 ms)
      hud>   no zones
      hud>   nothing playing
      after leaving, the HUD has 10 lines and no 'E2E Music'
-PASS  17 debug HUD lines list the zone  (1063 ms)
+PASS  17 debug HUD lines list the zone  (927 ms)
 ---- 18 custom-audio subtitle text and options
      clip display name 'long_mono_8s' -> expected subtitle 'long_mono_8s'
      Subtitles on: resolve() subtitle 'long_mono_8s'
      customSubtitles off and game Subtitles off: no subtitle
-PASS  18 custom-audio subtitle text and options  (283 ms)
+PASS  18 custom-audio subtitle text and options  (294 ms)
+---- skipped (only.txt): 19 tutorial: command, every chapter and step, screenshots
+---- 20 Acoustic Speaker block: place, redstone cue, break
+     speaker placed at BlockPos{x=-3, y=-60, z=5} facing WEST with binding 8cdbf834-517e-473a-ba35-c09bcf1d0673
+     lever beside the speaker: REDSTONE_RISING cue #1 after 10 ms
+     breaking the speaker removed its binding on server and client
+PASS  20 Acoustic Speaker block: place, redstone cue, break  (266 ms)
+---- 21 distance falloff: SMOOTH louder than LINEAR mid-range, silent past the distance
+     LINEAR at mid range: heard gain 0.7785841
+     SMOOTH at mid range: heard gain 0.8746348
+     SMOOTH 0.8746348 > LINEAR 0.7785841 at the same listener distance
+     LINEAR past 4.0 blocks: silent
+     SMOOTH past 4.0 blocks: silent
+PASS  21 distance falloff: SMOOTH louder than LINEAR mid-range, silent past the distance  (472 ms)
+---- 22 sound cone: a block binding facing north is louder to the north than the south
+     listener north: cone gain 1.0, cone applied by OPENAL (cone applied)
+     listener south: cone gain 0.2 (outer gain 0.2); instance volume north 1.0, south 1.0
+     block turned to face south: cone gain 1.0 after 922 ms
+PASS  22 sound cone: a block binding facing north is louder to the north than the south  (1142 ms)
+---- 23 score and advancement conditions: zone and binding
+     no score: zone silent
+     score 2: zone playing 24 ms after the command (pass every 10 ticks)
+     score 9: zone faded out and stopped
+     score 1: zone playing again
+     advancement not done: BLOCK_INTERACT cue #1 after 13 ms
+     grant> [commands.advancement.grant.one.to.one.success(chat.square_brackets(advancements.story.mine_stone.title(), ), Dev, )]
+     advancement granted: the binding no longer fires
+     advancement revoked: BLOCK_INTERACT cue #2 after 10 ms
+PASS  23 score and advancement conditions: zone and binding  (6441 ms)
+---- 24 datapack zones: file in datapacks/, /reload, update in place, remove
+     reload> [commands.reload.success()]
+     datapack zone 15432eef-d2ca-3b0b-af7f-20082220d872 on the server 30 ms after /reload, on the client 7 ms later, at Box[min=BlockPos{x=6, y=-61, z=-46}, max=BlockPos{x=12, y=-56, z=-40}]
+     standing at the datapack origin: zone audible after 95 ms
+     datapack removed: zone gone from the server after 26 ms, from the client 2 ms later
+PASS  24 datapack zones: file in datapacks/, /reload, update in place, remove  (3311 ms)
+---- 25 vanilla preload: a nearby zone's static clip is decoded before entering
+     preloaded 1 static clip(s) 2854 ms after the zone synced, without entering it (cache: 0 -> 1 clips, 19998 bytes)
+     entered the zone: sting served from the static cache after 25 ms; decodes since the preload: 0
+PASS  25 vanilla preload: a nearby zone's static clip is decoded before entering  (3576 ms)
+---- 26 Studio Muted list: mute a zone, unmute from its row
+     zone muted: silent after 174 ms and still silent 30 ticks later
+     screenshot studio_muted.png
+     unmuted from the Studio's Muted list: row gone, zone audible again after 24 ms
+PASS  26 Studio Muted list: mute a zone, unmute from its row  (3936 ms)
+---- 27 Studio playhead follows what is heard (2 s, 150 ms)
+     playhead: start lag 49 ms; over 2000 ms of real time it advanced 1997 ms (64 samples, worst drift 7 ms, tolerance 150 ms)
+PASS  27 Studio playhead follows what is heard (2 s, 150 ms)  (2791 ms)
+---- 28 sequence binding by redstone: clip order and delays
+     clip 0 started 978 ms after the lever (delay 1000 ms); clip 1 started 2094 ms after clip 0 (clip 0 lasts 1000 ms, delay 1000 ms)
+PASS  28 sequence binding by redstone: clip order and delays  (3156 ms)
+---- 29 scatter zone: one-shots at different points inside the box
+     voice 1 1304 ms after the previous (window 1000-1500 ms)
+     voice 2 1301 ms after the previous (window 1000-1500 ms)
+     voice 3 1343 ms after the previous (window 1000-1500 ms)
+     4 voices at 4 different points; none after leaving
+PASS  29 scatter zone: one-shots at different points inside the box  (4699 ms)
+---- 30 tempo layers: stem fade starts on a bar line
+     night: the stem's fade started 33 ms after a bar line of the playhead (the change was held until then)
+     day: the stem's fade started 26 ms after a bar line of the playhead (the change was held until then)
+PASS  30 tempo layers: stem fade starts on a bar line  (10323 ms)
+---- 31 custom music disc: burn, jukebox plays it, comparator, eject and break stop it
+     burned a disc of long_mono_8s, 0:08, comparator 6, burner Dev
+     audio gc keeps the burned track
+     custom disc audible 7 ms after insertion, comparator 6
+     eject and break both stopped the custom disc
+PASS  31 custom music disc: burn, jukebox plays it, comparator, eject and break stop it  (845 ms)
+---- 32 sound around corners: an open doorway occludes less than a shut one
+     gates open: occlusion 0.40843344, path 11 blocks
+     gates shut: occlusion 0.8, direct
+PASS  32 sound around corners: an open doorway occludes less than a shut one  (1480 ms)
+---- 33 moving sound: position follows the path
+     t=0.00 s: sound at -64.00, -59.00, 34.00 (route offset 0.00, 2.00, 0.00), speed 3.00
+     t=1.00 s: sound at -61.00, -59.00, 34.00 (route offset 3.00, 2.00, 0.00), speed 3.00
+PASS  33 moving sound: position follows the path  (1166 ms)
+---- 34 doppler: approaching source has a positive velocity toward the listener
+     approaching at t=0.10 s: source x -29.7, OpenAL velocity 8.00, 0.00, 0.00, closing 8.00 b/s, pitch x1.024 (velocity applied)
+     receding at t=4.60 s: closing -8.00 b/s, pitch x0.977
+     at rest at the end of the route: velocity 0, pitch x1
+PASS  34 doppler: approaching source has a positive velocity toward the listener  (7944 ms)
+---- 35 echo and tone filter: zone sets the echo slot and source filter
+     routed to echo 12c6464a001f4 and MUFFLED 0.8 7 ms after the zone played
+     echoStatus(): "echo send applied"
+     echo slot 3, delay 0.15 s, mix 0.5
+     MUFFLED 0.8: low-pass gainHF 0.091201074 applied after 7 ms
+     echo off: send 1 cleared on the same sound
+     RADIO 0.5: band-pass gainLF 0.25118864, gainHF 0.3548134
+     filter NONE: the direct filter is detached
+PASS  35 echo and tone filter: zone sets the echo slot and source filter  (459 ms)
+---- 36 trigger chance: 0% never fires, 100% always fires
+     10 lever edges: chance 1 got 10 cues, chance 0 got 0
+     3 entries: the chance-1 sting played each time, the chance-0 sting never
+PASS  36 trigger chance: 0% never fires, 100% always fires  (6704 ms)
+---- 37 zone groups: /acoustic group off silences, on restores
+     off> [commands.acoustic_architect.group.off(e2e_grp, )]
+     zone silent 582 ms after the client saw the group switched off
+     list> [commands.acoustic_architect.group.list.header(1, ), commands.acoustic_architect.group.list.entry(e2e_grp, commands.acoustic_architect.group.state.off(), 1, 0, )]
+     group back on: REDSTONE_RISING cue #1 after 0 ms
+     group on: the zone plays again and the binding fires on both edges
+     cleanup (delete group bell) failed: java.lang.AssertionError: server refused to delete binding ee4b2b8c-25ec-404c-be49-669a1326e343: error.acoustic_architect.too_far
+PASS  37 zone groups: /acoustic group off silences, on restores  (3510 ms)
+---- 38 world events: thunder start fires a world binding
+     thunder started: THUNDER_START cue #1 after 4724 ms
+     thunder ended: THUNDER_END cue #1 after 33 ms
+PASS  38 world events: thunder start fires a world binding  (5441 ms)
+---- 39 shared editing: an editor can edit, a stranger cannot
+     editor: edit kept owner and editors, sharing refused; stranger: edit and delete refused; editor deleted both
+PASS  39 shared editing: an editor can edit, a stranger cannot  (167 ms)
+---- 40 synced playback: start offset matches the shared timeline
+     visit 1: heard position within 136 ms of the shared timeline
+     visit 2: heard position within 158 ms of the shared timeline
+PASS  40 synced playback: start offset matches the shared timeline  (15961 ms)
+---- 41 Studio wave J controls: set chance, route, echo, group, synced start and apply
+     screenshot studio_wave_j.png
+     Studio wave J controls applied after 7 ms: chance 96 %, route [PathPoint[x=3.5, y=1.0, z=9.5], PathPoint[x=4.5, y=1.0, z=9.5]], echo mix 100 %, group e2e_wave_j, synced from tick 3420
+PASS  41 Studio wave J controls: set chance, route, echo, group, synced start and apply  (1418 ms)
+---- 11 mandate verify: 200 zones + 200 bindings
+     before load: client cache has 2 zones, 3 bindings
+     AcousticMixer.tick baseline: 0.95 us/call, 4.6 bytes/call over 4000 calls
+     after load: client cache has 202 zones, 203 bindings; server 202 zones, 203 bindings
+     AcousticMixer.tick with 200 zones + 200 bindings: 2.77 us/call, 64.3 bytes/call over 4000 calls
+     RESULT mixer tick: 0.95 us/tick baseline, 2.77 us/tick with load (budget at 20 TPS = 50000 us)
+     RESULT server MSPT during a 2304-block-update burst per tick (100 ticks): 523826.417 ms baseline, 5.647 ms with 200 bindings (delta -523820.770 ms)
+     RESULT NeighborNotify miss path: 23 ns/event baseline, 8 ns/event with load; handler allocation 0.0 / 0.0 bytes/event
+     RESULT NeighborNotify hit path (chunk with the lever binding): 778 ns/event, 0.0 bytes/event
+     entity type id lookup: ForgeRegistries 48.0 bytes/call, EntityTypeIds cache 0.0 bytes/call
+     RESULT entity hurt handler, no entity bindings in the dimension: 28 ns/event, 0.0 bytes/event; death handler: 17 ns/event, 0.0 bytes/event
+     RESULT entity hurt handler, 21 entity bindings, none match: 140 ns/event, 0.0 bytes/event; death handler: 210 ns/event, 0.0 bytes/event
+     RESULT entity hurt handler, a matching rule cooling down: 217 ns/event, 0.0 bytes/event; death handler: 267 ns/event, 0.0 bytes/event
+     RESULT client thread allocation, idle in the zone with the load: 161.85 MB over 10.0 s = 16.18 MB/s (201 ticks, 825 KB/tick incl. rendering)
+PASS  11 mandate verify: 200 zones + 200 bindings  (25706 ms)
+
+==== SUMMARY: 50 passed, 0 failed ====
+PASS  1  world loads, network channel, ServerSettings  (113 ms)
+PASS  2  Baton selection + overlay (selection)  (820 ms)
+PASS  3  zone create via UpsertZone, sync, overlay (zone)  (843 ms)
+PASS  3b zone create through the Studio screen's Create button  (1718 ms)
+PASS  4  zone presence: enter, duck vanilla music, leave  (13784 ms)
+PASS  5  door binding: cue + vanilla sound muted  (906 ms)
+PASS  6  redstone binding: rising/falling + cooldown  (6962 ms)
+PASS  6b entity binding by UUID: hurt, death, cooldown, follow  (7846 ms)
+PASS  6c entity aggro by rule: once per episode  (3730 ms)
+PASS  6d entity rule by custom name  (2061 ms)
+PASS  6e entity proximity: enter, leave, re-enter  (7911 ms)
+PASS  6f redstone analog: comparator power to pitch/volume  (1888 ms)
+PASS  6g entity proximity by rule: type and custom name  (6150 ms)
+PASS  6h redstone analog from a lever through dust (strength 15-N)  (2491 ms)
+PASS  6i entity aggro timing: zombie with real AI  (3867 ms)
+PASS  7  custom upload, library, editor, normalize, bake  (2330 ms)
+PASS  8  Studio screen: zone, block binding, library  (5003 ms)
+PASS  8b Studio entity mode: Baton on a mob, Create  (2809 ms)
+PASS  9  /acoustic list and quota  (34 ms)
+PASS  10 persistence: save, quit to title, reload  (5904 ms)
+PASS  12 zone reverb: EFX routing follows the zone preset  (453 ms)
+PASS  13 layered music: stems, NIGHT/DAY gain ramps, leave  (6872 ms)
+PASS  14 /acoustic play and stop a block binding  (183 ms)
+PASS  15 /acoustic audio gc preview  (38 ms)
+PASS  16 zone pack: export, import at an offset  (317 ms)
+PASS  17 debug HUD lines list the zone  (927 ms)
+PASS  18 custom-audio subtitle text and options  (294 ms)
+PASS  20 Acoustic Speaker block: place, redstone cue, break  (266 ms)
+PASS  21 distance falloff: SMOOTH louder than LINEAR mid-range, silent past the distance  (472 ms)
+PASS  22 sound cone: a block binding facing north is louder to the north than the south  (1142 ms)
+PASS  23 score and advancement conditions: zone and binding  (6441 ms)
+PASS  24 datapack zones: file in datapacks/, /reload, update in place, remove  (3311 ms)
+PASS  25 vanilla preload: a nearby zone's static clip is decoded before entering  (3576 ms)
+PASS  26 Studio Muted list: mute a zone, unmute from its row  (3936 ms)
+PASS  27 Studio playhead follows what is heard (2 s, 150 ms)  (2791 ms)
+PASS  28 sequence binding by redstone: clip order and delays  (3156 ms)
+PASS  29 scatter zone: one-shots at different points inside the box  (4699 ms)
+PASS  30 tempo layers: stem fade starts on a bar line  (10323 ms)
+PASS  31 custom music disc: burn, jukebox plays it, comparator, eject and break stop it  (845 ms)
+PASS  32 sound around corners: an open doorway occludes less than a shut one  (1480 ms)
+PASS  33 moving sound: position follows the path  (1166 ms)
+PASS  34 doppler: approaching source has a positive velocity toward the listener  (7944 ms)
+PASS  35 echo and tone filter: zone sets the echo slot and source filter  (459 ms)
+PASS  36 trigger chance: 0% never fires, 100% always fires  (6704 ms)
+PASS  37 zone groups: /acoustic group off silences, on restores  (3510 ms)
+PASS  38 world events: thunder start fires a world binding  (5441 ms)
+PASS  39 shared editing: an editor can edit, a stranger cannot  (167 ms)
+PASS  40 synced playback: start offset matches the shared timeline  (15961 ms)
+PASS  41 Studio wave J controls: set chance, route, echo, group, synced start and apply  (1418 ms)
+PASS  11 mandate verify: 200 zones + 200 bindings  (25706 ms)
+
+==== step 19 (tutorial walk), from a separate run on the same sources minus the disc-gc fix and two e2e cleanup fixes ====
 ---- 19 tutorial: command, every chapter and step, screenshots
      unknown chapter: commands.acoustic_architect.tutorial.unknown(no_such_chapter, )
      screenshot tutorial_getting_started_1.png
@@ -265,6 +448,12 @@ PASS  18 custom-audio subtitle text and options  (283 ms)
      screenshot tutorial_zone_editing_5.png
      screenshot tutorial_zone_editing_6.png
      screenshot tutorial_zone_editing_7.png
+     screenshot tutorial_zone_groups_1.png
+     screenshot tutorial_zone_groups_2.png
+     screenshot tutorial_zone_groups_3.png
+     screenshot tutorial_zone_groups_4.png
+     screenshot tutorial_zone_groups_5.png
+     screenshot tutorial_zone_groups_6.png
      screenshot tutorial_playback_modes_1.png
      screenshot tutorial_playback_modes_2.png
      screenshot tutorial_playback_modes_3.png
@@ -275,6 +464,8 @@ PASS  18 custom-audio subtitle text and options  (283 ms)
      screenshot tutorial_playback_modes_8.png
      screenshot tutorial_playback_modes_9.png
      screenshot tutorial_playback_modes_10.png
+     screenshot tutorial_playback_modes_11.png
+     screenshot tutorial_playback_modes_12.png
      screenshot tutorial_scatter_and_sequence_1.png
      screenshot tutorial_scatter_and_sequence_2.png
      screenshot tutorial_scatter_and_sequence_3.png
@@ -292,6 +483,13 @@ PASS  18 custom-audio subtitle text and options  (283 ms)
      screenshot tutorial_layered_music_7.png
      screenshot tutorial_layered_music_8.png
      screenshot tutorial_layered_music_9.png
+     screenshot tutorial_synced_playback_1.png
+     screenshot tutorial_synced_playback_2.png
+     screenshot tutorial_synced_playback_3.png
+     screenshot tutorial_synced_playback_4.png
+     screenshot tutorial_synced_playback_5.png
+     screenshot tutorial_synced_playback_6.png
+     screenshot tutorial_synced_playback_7.png
      screenshot tutorial_reverb_space_1.png
      screenshot tutorial_reverb_space_2.png
      screenshot tutorial_reverb_space_3.png
@@ -300,6 +498,20 @@ PASS  18 custom-audio subtitle text and options  (283 ms)
      screenshot tutorial_reverb_space_6.png
      screenshot tutorial_reverb_space_7.png
      screenshot tutorial_reverb_space_8.png
+     screenshot tutorial_echo_and_filter_1.png
+     screenshot tutorial_echo_and_filter_2.png
+     screenshot tutorial_echo_and_filter_3.png
+     screenshot tutorial_echo_and_filter_4.png
+     screenshot tutorial_echo_and_filter_5.png
+     screenshot tutorial_echo_and_filter_6.png
+     screenshot tutorial_echo_and_filter_7.png
+     screenshot tutorial_sound_corners_1.png
+     screenshot tutorial_sound_corners_2.png
+     screenshot tutorial_sound_corners_3.png
+     screenshot tutorial_sound_corners_4.png
+     screenshot tutorial_sound_corners_5.png
+     screenshot tutorial_sound_corners_6.png
+     screenshot tutorial_sound_corners_7.png
      screenshot tutorial_directional_sound_1.png
      screenshot tutorial_directional_sound_2.png
      screenshot tutorial_directional_sound_3.png
@@ -308,6 +520,13 @@ PASS  18 custom-audio subtitle text and options  (283 ms)
      screenshot tutorial_directional_sound_6.png
      screenshot tutorial_directional_sound_7.png
      screenshot tutorial_directional_sound_8.png
+     screenshot tutorial_moving_sounds_1.png
+     screenshot tutorial_moving_sounds_2.png
+     screenshot tutorial_moving_sounds_3.png
+     screenshot tutorial_moving_sounds_4.png
+     screenshot tutorial_moving_sounds_5.png
+     screenshot tutorial_moving_sounds_6.png
+     screenshot tutorial_moving_sounds_7.png
      screenshot tutorial_door_binding_1.png
      screenshot tutorial_door_binding_2.png
      screenshot tutorial_door_binding_3.png
@@ -351,6 +570,13 @@ PASS  18 custom-audio subtitle text and options  (283 ms)
      screenshot tutorial_entity_rules_5.png
      screenshot tutorial_entity_rules_6.png
      screenshot tutorial_entity_rules_7.png
+     screenshot tutorial_world_events_1.png
+     screenshot tutorial_world_events_2.png
+     screenshot tutorial_world_events_3.png
+     screenshot tutorial_world_events_4.png
+     screenshot tutorial_world_events_5.png
+     screenshot tutorial_world_events_6.png
+     screenshot tutorial_world_events_7.png
      screenshot tutorial_acoustic_reel_1.png
      screenshot tutorial_acoustic_reel_2.png
      screenshot tutorial_acoustic_reel_3.png
@@ -366,6 +592,15 @@ PASS  18 custom-audio subtitle text and options  (283 ms)
      screenshot tutorial_custom_audio_6.png
      screenshot tutorial_custom_audio_7.png
      screenshot tutorial_custom_audio_8.png
+     screenshot tutorial_custom_audio_9.png
+     screenshot tutorial_custom_discs_1.png
+     screenshot tutorial_custom_discs_2.png
+     screenshot tutorial_custom_discs_3.png
+     screenshot tutorial_custom_discs_4.png
+     screenshot tutorial_custom_discs_5.png
+     screenshot tutorial_custom_discs_6.png
+     screenshot tutorial_custom_discs_7.png
+     screenshot tutorial_custom_discs_8.png
      screenshot tutorial_clip_editor_1.png
      screenshot tutorial_clip_editor_2.png
      screenshot tutorial_clip_editor_3.png
@@ -416,6 +651,13 @@ PASS  18 custom-audio subtitle text and options  (283 ms)
      screenshot tutorial_mapmaker_commands_9.png
      screenshot tutorial_mapmaker_commands_10.png
      screenshot tutorial_mapmaker_commands_11.png
+     screenshot tutorial_mapmaker_commands_12.png
+     screenshot tutorial_sharing_1.png
+     screenshot tutorial_sharing_2.png
+     screenshot tutorial_sharing_3.png
+     screenshot tutorial_sharing_4.png
+     screenshot tutorial_sharing_5.png
+     screenshot tutorial_sharing_6.png
      screenshot tutorial_zone_packs_1.png
      screenshot tutorial_zone_packs_2.png
      screenshot tutorial_zone_packs_3.png
@@ -439,130 +681,16 @@ PASS  18 custom-audio subtitle text and options  (283 ms)
      screenshot tutorial_server_admin_6.png
      screenshot tutorial_server_admin_7.png
      screenshot tutorial_server_admin_8.png
-     walked 29 chapters, 232 steps
+     screenshot tutorial_server_admin_9.png
+     walked 37 chapters, 292 steps
      GUI scale 1: 1280x720
      screenshot tutorial_scale1.png
      GUI scale 3: 427x240
      screenshot tutorial_scale3.png
      screenshot tutorial_scale3_drawer.png
-     walking zombie: limb swing 0.27145213, phase 3.1538053 -> 9.555282 over 20 ticks
+     walking zombie: limb swing 0.26684043, phase 3.295796 -> 9.75047 over 20 ticks
      screenshot tutorial_walk_cycle.png
      redstone dust drawn with power 0 before the lever, then 15 (near) and 11 (far)
      screenshot tutorial_dust_powered.png
      screenshot tutorial_from_studio.png
-PASS  19 tutorial: command, every chapter and step, screenshots  (1429514 ms)
----- 20 Acoustic Speaker block: place, redstone cue, break
-     speaker placed at BlockPos{x=-21, y=-60, z=12} facing WEST with binding 4b34e904-f065-403a-9a7b-55577ec9839e
-     lever beside the speaker: REDSTONE_RISING cue #1 after 33 ms
-     breaking the speaker removed its binding on server and client
-PASS  20 Acoustic Speaker block: place, redstone cue, break  (599 ms)
----- 21 distance falloff: SMOOTH louder than LINEAR mid-range, silent past the distance
-     LINEAR at mid range: heard gain 0.7785841
-     SMOOTH at mid range: heard gain 0.8746348
-     SMOOTH 0.8746348 > LINEAR 0.7785841 at the same listener distance
-     LINEAR past 4.0 blocks: silent
-     SMOOTH past 4.0 blocks: silent
-PASS  21 distance falloff: SMOOTH louder than LINEAR mid-range, silent past the distance  (1547 ms)
----- 22 sound cone: a block binding facing north is louder to the north than the south
-     listener north: cone gain 1.0, cone applied by OPENAL (cone applied)
-     listener south: cone gain 0.2 (outer gain 0.2); instance volume north 1.0, south 1.0
-     block turned to face south: cone gain 1.0 after 672 ms
-PASS  22 sound cone: a block binding facing north is louder to the north than the south  (1593 ms)
----- 23 score and advancement conditions: zone and binding
-     no score: zone silent
-     score 2: zone playing 364 ms after the command (pass every 10 ticks)
-     score 9: zone faded out and stopped
-     score 1: zone playing again
-     advancement not done: BLOCK_INTERACT cue #1 after 41 ms
-     grant> [commands.advancement.grant.one.to.one.success(chat.square_brackets(advancements.story.mine_stone.title(), ), Dev, )]
-     advancement granted: the binding no longer fires
-     advancement revoked: BLOCK_INTERACT cue #2 after 41 ms
-PASS  23 score and advancement conditions: zone and binding  (7881 ms)
----- 24 datapack zones: file in datapacks/, /reload, update in place, remove
-     reload> [commands.reload.success()]
-     datapack zone 15432eef-d2ca-3b0b-af7f-20082220d872 on the server 33 ms after /reload, on the client 33 ms later, at Box[min=BlockPos{x=-12, y=-61, z=-39}, max=BlockPos{x=-6, y=-56, z=-33}]
-     standing at the datapack origin: zone audible after 32 ms
-     datapack removed: zone gone from the server after 43 ms, from the client 33 ms later
-PASS  24 datapack zones: file in datapacks/, /reload, update in place, remove  (3638 ms)
----- 25 vanilla preload: a nearby zone's static clip is decoded before entering
-     preloaded 1 static clip(s) 2100 ms after the zone synced, without entering it (cache: 3 -> 4 clips, 420448 bytes)
-     entered the zone: sting served from the static cache after 70 ms; decodes since the preload: 0
-PASS  25 vanilla preload: a nearby zone's static clip is decoded before entering  (3568 ms)
----- 26 Studio Muted list: mute a zone, unmute from its row
-     zone muted: silent after 167 ms and still silent 30 ticks later
-     screenshot studio_muted.png
-     unmuted from the Studio's Muted list: row gone, zone audible again after 34 ms
-PASS  26 Studio Muted list: mute a zone, unmute from its row  (4709 ms)
----- 27 Studio playhead follows what is heard (2 s, 150 ms)
-     playhead: start lag 48 ms; over 2013 ms of real time it advanced 2012 ms (60 samples, worst drift 6 ms, tolerance 150 ms)
-PASS  27 Studio playhead follows what is heard (2 s, 150 ms)  (3142 ms)
----- 28 sequence binding by redstone: clip order and delays
-     clip 0 started 1120 ms after the lever (delay 1000 ms); clip 1 started 2049 ms after clip 0 (clip 0 lasts 1000 ms, delay 1000 ms)
-PASS  28 sequence binding by redstone: clip order and delays  (3466 ms)
----- 29 scatter zone: one-shots at different points inside the box
-     voice 1 1236 ms after the previous (window 1000-1500 ms)
-     voice 2 1085 ms after the previous (window 1000-1500 ms)
-     voice 3 1257 ms after the previous (window 1000-1500 ms)
-     4 voices at 4 different points; none after leaving
-PASS  29 scatter zone: one-shots at different points inside the box  (4708 ms)
----- 30 tempo layers: stem fade starts on a bar line
-     night: the stem's fade started 45 ms after a bar line of the playhead (the change was held until then)
-     day: the stem's fade started 37 ms after a bar line of the playhead (the change was held until then)
-PASS  30 tempo layers: stem fade starts on a bar line  (10830 ms)
----- 11 mandate verify: 200 zones + 200 bindings
-     before load: client cache has 2 zones, 2 bindings
-     AcousticMixer.tick baseline: 0.46 us/call, 4.4 bytes/call over 4000 calls
-     after load: client cache has 202 zones, 202 bindings; server 202 zones, 202 bindings
-     AcousticMixer.tick with 200 zones + 200 bindings: 4.48 us/call, 62.5 bytes/call over 4000 calls
-     RESULT mixer tick: 0.46 us/tick baseline, 4.48 us/tick with load (budget at 20 TPS = 50000 us)
-     RESULT server MSPT during a 2304-block-update burst per tick (100 ticks): 4.035 ms baseline, 3.973 ms with 200 bindings (delta -0.063 ms)
-     RESULT NeighborNotify miss path: 7 ns/event baseline, 4 ns/event with load; handler allocation 0.0 / 0.0 bytes/event
-     RESULT NeighborNotify hit path (chunk with the lever binding): 379 ns/event, 0.0 bytes/event
-     entity type id lookup: ForgeRegistries 48.0 bytes/call, EntityTypeIds cache 0.0 bytes/call
-     RESULT entity hurt handler, no entity bindings in the dimension: 9 ns/event, 0.0 bytes/event; death handler: 3 ns/event, 0.0 bytes/event
-     RESULT entity hurt handler, 21 entity bindings, none match: 60 ns/event, 0.0 bytes/event; death handler: 55 ns/event, 0.0 bytes/event
-     RESULT entity hurt handler, a matching rule cooling down: 72 ns/event, 0.0 bytes/event; death handler: 68 ns/event, 0.0 bytes/event
-     RESULT client thread allocation, idle in the zone with the load: 37.13 MB over 10.0 s = 3.71 MB/s (200 ticks, 190 KB/tick incl. rendering)
-PASS  11 mandate verify: 200 zones + 200 bindings  (26259 ms)
-
-==== SUMMARY: 40 passed, 0 failed ====
-PASS  1  world loads, network channel, ServerSettings  (153 ms)
-PASS  2  Baton selection + overlay (selection)  (839 ms)
-PASS  3  zone create via UpsertZone, sync, overlay (zone)  (874 ms)
-PASS  3b zone create through the Studio screen's Create button  (1706 ms)
-PASS  4  zone presence: enter, duck vanilla music, leave  (13791 ms)
-PASS  5  door binding: cue + vanilla sound muted  (918 ms)
-PASS  6  redstone binding: rising/falling + cooldown  (6935 ms)
-PASS  6b entity binding by UUID: hurt, death, cooldown, follow  (7349 ms)
-PASS  6c entity aggro by rule: once per episode  (3665 ms)
-PASS  6d entity rule by custom name  (2054 ms)
-PASS  6e entity proximity: enter, leave, re-enter  (7958 ms)
-PASS  6f redstone analog: comparator power to pitch/volume  (1882 ms)
-PASS  6g entity proximity by rule: type and custom name  (6161 ms)
-PASS  6h redstone analog from a lever through dust (strength 15-N)  (2492 ms)
-PASS  6i entity aggro timing: zombie with real AI  (3815 ms)
-PASS  7  custom upload, library, editor, normalize, bake  (2818 ms)
-PASS  8  Studio screen: zone, block binding, library  (5215 ms)
-PASS  8b Studio entity mode: Baton on a mob, Create  (2790 ms)
-PASS  9  /acoustic list and quota  (44 ms)
-PASS  10 persistence: save, quit to title, reload  (10329 ms)
-PASS  12 zone reverb: EFX routing follows the zone preset  (453 ms)
-PASS  13 layered music: stems, NIGHT/DAY gain ramps, leave  (6181 ms)
-PASS  14 /acoustic play and stop a block binding  (270 ms)
-PASS  15 /acoustic audio gc preview  (93 ms)
-PASS  16 zone pack: export, import at an offset  (644 ms)
-PASS  17 debug HUD lines list the zone  (1063 ms)
-PASS  18 custom-audio subtitle text and options  (283 ms)
-PASS  19 tutorial: command, every chapter and step, screenshots  (1429514 ms)
-PASS  20 Acoustic Speaker block: place, redstone cue, break  (599 ms)
-PASS  21 distance falloff: SMOOTH louder than LINEAR mid-range, silent past the distance  (1547 ms)
-PASS  22 sound cone: a block binding facing north is louder to the north than the south  (1593 ms)
-PASS  23 score and advancement conditions: zone and binding  (7881 ms)
-PASS  24 datapack zones: file in datapacks/, /reload, update in place, remove  (3638 ms)
-PASS  25 vanilla preload: a nearby zone's static clip is decoded before entering  (3568 ms)
-PASS  26 Studio Muted list: mute a zone, unmute from its row  (4709 ms)
-PASS  27 Studio playhead follows what is heard (2 s, 150 ms)  (3142 ms)
-PASS  28 sequence binding by redstone: clip order and delays  (3466 ms)
-PASS  29 scatter zone: one-shots at different points inside the box  (4708 ms)
-PASS  30 tempo layers: stem fade starts on a bar line  (10830 ms)
-PASS  11 mandate verify: 200 zones + 200 bindings  (26259 ms)
+PASS  19 tutorial: command, every chapter and step, screenshots  (1839626 ms)
