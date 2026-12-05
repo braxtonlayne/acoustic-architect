@@ -4070,8 +4070,10 @@ public final class E2eScenario {
                 info("3 entries: the chance-1 sting played each time, the chance-0 sting never");
                 checkLogClean("trigger chance");
             } finally {
+                quietly("back to the lever", () -> teleport(stonePos.getX() + 0.5, homeY, stonePos.getZ() + 3.5, 180f, 0f));
                 quietly("delete chance 0 binding", () -> deleteBinding(never.id()));
                 quietly("delete chance 1 binding", () -> deleteBinding(always.id()));
+                quietly("back to the sting zones", () -> teleport(center.getX() + 0.5, homeY, center.getZ() + 8.5, 180f, 0f));
                 quietly("delete sting 0 zone", () -> removeZone(silentId));
                 quietly("delete sting 1 zone", () -> removeZone(loudId));
                 quietly("leave sting zones", this::leaveToHome);
