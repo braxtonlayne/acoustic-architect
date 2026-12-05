@@ -513,6 +513,23 @@ public final class ZoneService {
         }
     }
 
+    /**
+     * Removes every binding on a block position without ownership checks (the block itself is gone), except the one
+     * with id {@code keep} when given. One primitive-map lookup when nothing is bound there.
+     */
+    public static void removeBlockBindingsAt(ServerLevel level, long pos, @Nullable UUID keep) {
+        AcousticSavedData data = AcousticSavedData.get(level);
+        AcousticBinding[] bound = data.bindings().at(pos);
+        if (bound == null) {
+            return;
+        }
+        for (AcousticBinding binding : bound.clone()) {
+            if (SpeakerRules.attachedTo(binding, pos) && !binding.id().equals(keep)) {
+                removeBinding(level, data, binding);
+            }
+        }
+    }
+
     // =====================================================================================================
     // Acoustic Reel
     // =====================================================================================================

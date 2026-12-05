@@ -1,5 +1,6 @@
 package net.acousticarchitect;
 
+import net.acousticarchitect.block.AABlocks;
 import net.acousticarchitect.item.AAItems;
 import net.acousticarchitect.network.AANetwork;
 import net.acousticarchitect.server.ServerEvents;
@@ -20,6 +21,7 @@ public final class AcousticArchitect {
     public AcousticArchitect(FMLJavaModLoadingContext context) {
         AAConfig.register(context);
         IEventBus modBus = context.getModEventBus();
+        AABlocks.register(modBus);
         AAItems.register(modBus);
         modBus.addListener(AcousticArchitect::onCommonSetup);
         modBus.addListener(AcousticArchitect::onConfigReloaded);
