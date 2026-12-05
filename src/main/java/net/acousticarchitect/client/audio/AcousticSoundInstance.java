@@ -12,11 +12,17 @@ import net.acousticarchitect.audio.AudioFormatException;
 import net.acousticarchitect.audio.PcmSource;
 import net.acousticarchitect.core.CoreCodec;
 import net.acousticarchitect.core.cue.AudioSourceRef;
+import net.acousticarchitect.core.binding.AcousticBinding;
+import net.acousticarchitect.core.binding.BindingTarget;
+import net.acousticarchitect.core.binding.Directivity;
 import net.acousticarchitect.core.cue.CueClip;
+import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.SpatialMode;
 import net.acousticarchitect.mixin.client.SoundEngineAccessor;
 import net.acousticarchitect.mixin.client.SoundManagerAccessor;
 import net.minecraft.Util;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
@@ -34,6 +40,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.valueproviders.ConstantFloat;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -46,6 +54,10 @@ import net.minecraft.world.phys.Vec3;
  * (fade envelope, master volume, occlusion duck, cue volume up to 1) is the instance volume, which the engine reads
  * every tick. UI_2D cues are relative to the listener with no attenuation; POSITIONAL_3D cues sit at a world position
  * (or follow an entity) with linear attenuation over the cue's distance and are mono so OpenAL can pan them.
+ *
+ * <p>Spatial wave I: a SMOOTH or FLAT {@link Falloff} plays with no engine attenuation and this instance multiplies the
+ * curve of the listener distance into its volume each tick; a binding {@link Directivity} cone is set on the OpenAL
+ * source (see {@link ConeEffect}) or, if that fails, multiplied into the volume. See {@link SpatialGain}.
  */
 public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     /** Location used for all our instances (shows in debug output). */
@@ -91,6 +103,33 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     private volatile int reverbPending;
     private final Consumer<com.mojang.blaze3d.audio.Channel> reverbTask =
             channel -> ReverbEffects.apply(channel, reverbPending);
+    // ---- spatial: falloff curve and sound cone (wave I)
+    private static final int FACING_RECHECK_TICKS = 20;
+    private final Falloff falloff;
+    /** True when this instance drives the distance gain from {@link #falloff} (SMOOTH/FLAT, positional). */
+    private final boolean curveFalloff;
+    private final float falloffDistance;
+    private float falloffGain = 1f;
+    private final Directivity cone;
+    private final boolean directional;
+    private SpatialGain.ConeMode coneMode;
+    private float coneGain = 1f;
+    /** The cone axis in world space, and the axis last queued to the sound thread. */
+    private final float[] axis = new float[3];
+    private final float[] sentAxis = new float[3];
+    private boolean coneSent;
+    private volatile float pendingAxisX;
+    private volatile float pendingAxisY;
+    private volatile float pendingAxisZ;
+    private final Consumer<com.mojang.blaze3d.audio.Channel> coneTask =
+            channel -> ConeEffect.apply(channel, coneSpec(), pendingAxisX, pendingAxisY, pendingAxisZ);
+    /** The block a followFacing cone reads FACING from (a block binding), or none. */
+    private final boolean facingBlock;
+    private final BlockPos.MutableBlockPos facingPos = new BlockPos.MutableBlockPos();
+    private int facingTicks;
+    private float entityYaw;
+    private float entityPitch;
+    private boolean entitySeen;
     private volatile PcmAudioStream stream;
     private volatile boolean failed;
     /** EFX filter object of this instance; touched on the sound thread only. */
@@ -135,11 +174,26 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
                 ? SubtitleText.choose(custom.displayName(), src.cue().cueName()) : null;
         this.subtitleEvents = subtitle == null ? null : new SubtitleEvents(subtitle);
         this.vanillaEvent = clip.source() instanceof AudioSourceRef.Vanilla vanilla ? vanilla.location() : null;
+        this.falloff = src.falloff();
+        this.falloffDistance = Math.max(1, Math.round(src.attenuationDistance()));
+        this.curveFalloff = SpatialGain.curveDrivenFalloff(falloff, mono);
+        this.cone = src.directivity();
+        this.directional = mono && cone.enabled();
+        this.coneMode = SpatialGain.coneMode(cone.enabled(), mono, mono, ConeEffect.isAvailable());
+        boolean block = false;
+        if (src.origin() instanceof AcousticBinding b && b.target() instanceof BindingTarget.Block target) {
+            facingPos.set(target.pos());
+            block = cone.followFacing();
+        }
+        this.facingBlock = block;
+        if (directional) {
+            Directivity.directionFor(cone.yaw(), cone.pitch(), axis);
+        }
         if (mono) {
             this.x = x;
             this.y = y;
             this.z = z;
-            this.attenuation = Attenuation.LINEAR;
+            this.attenuation = curveFalloff ? Attenuation.NONE : Attenuation.LINEAR;
             this.relative = false;
         } else {
             this.x = 0;
@@ -165,6 +219,7 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         this.sound = streamSound;
         this.sourceGain = Math.min(1f, Math.max(0f, requestedVolume) / pcmGain);
         this.envelope.start(fadeInTicks);
+        updateSpatial();
         refreshVolume();
     }
 
@@ -273,6 +328,7 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         if (occlusionEnabled) {
             updateOcclusion();
         }
+        updateSpatial();
         refreshVolume();
         if (envelope.isFinished() || hasFailed()) {
             stop();
@@ -294,6 +350,90 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         this.x = e.getX();
         this.y = e.getY(0.5);
         this.z = e.getZ();
+        entityYaw = e.getYRot();
+        entityPitch = e.getXRot();
+        entitySeen = true;
+    }
+
+    /** Recomputes the falloff curve gain and the cone for the listener's position; allocation-free. */
+    private void updateSpatial() {
+        if (!curveFalloff && !directional) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gameRenderer == null) {
+            return;
+        }
+        Vec3 listener = mc.gameRenderer.getMainCamera().getPosition();
+        if (curveFalloff) {
+            falloffGain = SpatialGain.falloffGain(falloff, x, y, z, listener.x, listener.y, listener.z, falloffDistance);
+        }
+        if (directional) {
+            updateAxis(mc);
+            coneGain = SpatialGain.coneGain(cone, axis[0], axis[1], axis[2], x, y, z, listener.x, listener.y, listener.z);
+            coneMode = SpatialGain.coneMode(true, true, mono, ConeEffect.isAvailable());
+            if (coneMode == SpatialGain.ConeMode.OPENAL) {
+                pushCone();
+            }
+        }
+    }
+
+    /**
+     * Aims the cone: an entity-following sound with followFacing along the entity's look; a block binding with
+     * followFacing along the block's FACING / HORIZONTAL_FACING (re-read every second; a block with neither keeps the
+     * yaw/pitch axis); anything else along the fixed yaw/pitch.
+     */
+    private void updateAxis(Minecraft mc) {
+        if (cone.followFacing() && followEntity >= 0) {
+            if (entitySeen) {
+                Directivity.directionFor(entityYaw, entityPitch, axis);
+            }
+            return;
+        }
+        if (facingBlock && mc.level != null && facingTicks-- <= 0) {
+            facingTicks = FACING_RECHECK_TICKS;
+            BlockState state = mc.level.getBlockState(facingPos);
+            Direction facing = null;
+            if (state.hasProperty(BlockStateProperties.FACING)) {
+                facing = state.getValue(BlockStateProperties.FACING);
+            } else if (state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+                facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+            }
+            if (facing != null) {
+                SpatialGain.facingAxis(facing, axis);
+            } else {
+                Directivity.directionFor(cone.yaw(), cone.pitch(), axis);
+            }
+        }
+    }
+
+    /** Queues the OpenAL cone when the axis moved (or on the first call that finds a channel). */
+    private void pushCone() {
+        if (coneSent && !SpatialGain.axisChanged(axis[0], axis[1], axis[2], sentAxis[0], sentAxis[1], sentAxis[2])) {
+            return;
+        }
+        ChannelAccess.ChannelHandle handle = channelHandle();
+        if (handle == null) {
+            return; // not started yet: try again next tick
+        }
+        sentAxis[0] = axis[0];
+        sentAxis[1] = axis[1];
+        sentAxis[2] = axis[2];
+        pendingAxisX = axis[0];
+        pendingAxisY = axis[1];
+        pendingAxisZ = axis[2];
+        coneSent = true;
+        handle.execute(coneTask);
+    }
+
+    private Directivity coneSpec() {
+        return cone;
+    }
+
+    private ChannelAccess.ChannelHandle channelHandle() {
+        SoundManager manager = Minecraft.getInstance().getSoundManager();
+        return ((SoundEngineAccessor) ((SoundManagerAccessor) manager).acoustic_architect$getSoundEngine())
+                .acoustic_architect$getInstanceToChannel().get(this);
     }
 
     private void updateOcclusion() {
@@ -313,7 +453,8 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
 
     private void refreshVolume() {
         float v = envelope.gain() * layerFader.gain() * sourceGain * masterVolume
-                * OcclusionRay.gainFactor(occlusionCurrent);
+                * OcclusionRay.gainFactor(occlusionCurrent) * falloffGain
+                * (coneMode == SpatialGain.ConeMode.SOFTWARE ? coneGain : 1f);
         this.volume = Mth.clamp(v, 0f, 1f);
     }
 
@@ -423,6 +564,31 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
 
     public float occlusionAmount() {
         return occlusionCurrent;
+    }
+
+    /** The curve gain of a SMOOTH/FLAT falloff at the last tick's listener distance (1 for LINEAR and 2D sounds). */
+    public float falloffGain() {
+        return falloffGain;
+    }
+
+    /** The cone gain toward the listener at the last tick (1 without a cone), whichever way it is applied. */
+    public float coneGain() {
+        return coneGain;
+    }
+
+    /** How this sound's cone is applied right now. */
+    public SpatialGain.ConeMode coneMode() {
+        return coneMode;
+    }
+
+    /** The current cone axis (read-only copy semantics: the array is reused, do not modify). */
+    public float[] coneAxis() {
+        return axis;
+    }
+
+    /** Result text of the last OpenAL cone operation (dev diagnostics). */
+    public static String coneStatus() {
+        return ConeEffect.lastResult();
     }
 
     public boolean isMono() {

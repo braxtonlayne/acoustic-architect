@@ -8,7 +8,9 @@ import com.sun.management.ThreadMXBean;
 import java.lang.management.ManagementFactory;
 import java.util.List;
 import java.util.UUID;
+import net.acousticarchitect.core.binding.Directivity;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ShapeType;
 import org.junit.jupiter.api.Test;
 
@@ -180,5 +182,36 @@ class AcousticHudModelTest {
         h = AcousticHudModel.mix(h, source.getLeastSignificantBits());
         h = AcousticHudModel.mix(h, volumePercent);
         return AcousticHudModel.mix(h, fading ? 1 : 0);
+    }
+
+    @Test
+    void nonDefaultFalloffAndConeGetTheirOwnLines() {
+        AcousticHudModel.Text text = new AcousticHudModel.Text() {
+            @Override public String title() { return "T"; }
+            @Override public String channelHeader(Channel c) { return "[" + c + "]"; }
+            @Override public String noZones() { return "nz"; }
+            @Override public String zoneLine(String l, int p, String sh, boolean w) { return "z " + l; }
+            @Override public String nothingPlaying() { return "idle"; }
+            @Override public String playingLine(String c, String clip, int v, boolean f) { return "play " + c; }
+            @Override public String shape(ShapeType t) { return "s"; }
+            @Override public String falloffLine(Falloff f) { return "  falloff " + f; }
+            @Override public String coneLine(Directivity d) { return "  cone " + d.innerAngle(); }
+        };
+        Directivity cone = new Directivity(true, true, 0f, 0f, 40f, 120f, 0.3f);
+        List<String> lines = AcousticHudModel.build(
+                List.of(new AcousticHudModel.ZoneEntry(ZONE_A, "smooth zone", 1, ShapeType.BOX, Channel.SFX, Falloff.SMOOTH),
+                        new AcousticHudModel.ZoneEntry(ZONE_B, "plain zone", 1, ShapeType.BOX, Channel.SFX, Falloff.LINEAR)),
+                List.of(new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "cue", "clip", 1f, false, Falloff.FLAT, cone),
+                        new AcousticHudModel.PlayingEntry(ZONE_B, Channel.AMBIENT, "plain", "clip", 1f, false)),
+                text);
+        assertTrue(lines.contains("  falloff SMOOTH"));
+        assertTrue(lines.contains("  falloff FLAT"));
+        assertTrue(lines.contains("  cone 40.0"));
+        assertEquals(1, lines.stream().filter(l -> l.startsWith("  cone")).count(), "default entries add no lines");
+        assertEquals(2, lines.stream().filter(l -> l.startsWith("  falloff")).count());
+        // a Text that does not override the new methods adds nothing
+        assertEquals(10, AcousticHudModel.build(List.of(), List.of(
+                new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false, Falloff.SMOOTH, cone)), TEXT)
+                .size() - 0);
     }
 }

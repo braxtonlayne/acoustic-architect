@@ -431,6 +431,8 @@ public final class E2eScenario {
                 step("18 custom-audio subtitle text and options", this::stepSubtitles);
                 step("19 tutorial: command, every chapter and step, screenshots", this::stepTutorial);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
+                step("20 distance falloff: SMOOTH louder than LINEAR mid-range, silent past the distance", this::stepFalloff);
+                step("21 sound cone: a block binding facing north is louder to the north than the south", this::stepCone);
                 if (res.failed() == 0) {
                     progress.finished(); // everything passed: the next run is a full one
                 } else {
@@ -3145,6 +3147,138 @@ public final class E2eScenario {
                     ClientZoneCache.get().putBinding(b);
                 }
             });
+        }
+        // ---- steps 20-21: wave I spatial: falloff curves and sound cones ---------------------------------------------------
+
+        /** Client thread: distance from the camera (the OpenAL listener) to a sound instance. */
+        private double listenerDistance(AcousticSoundInstance i) {
+            net.minecraft.world.phys.Vec3 cam = mc.gameRenderer.getMainCamera().getPosition();
+            double dx = cam.x - i.getX();
+            double dy = cam.y - i.getY();
+            double dz = cam.z - i.getZ();
+            return Math.sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        private void stepFalloff() throws Exception {
+            BlockPos center = home.offset(-70, 0, 0);
+            float range = 3f;
+            AcousticZone base = makeZone("E2E Falloff", center, loopCue("E2E falloff loop", List.of(musicClip(
+                    net.acousticarchitect.core.cue.LayerRule.ALWAYS)), PlaybackMode.LOOP), net.acousticarchitect.core.zone.ZoneAcoustics.NONE)
+                    .withSpatial(SpatialMode.POSITIONAL_3D, range, false);
+            UUID id = base.id();
+            try {
+                float[] heard = new float[2];
+                net.acousticarchitect.core.zone.Falloff[] curves = {net.acousticarchitect.core.zone.Falloff.LINEAR,
+                        net.acousticarchitect.core.zone.Falloff.SMOOTH};
+                for (int c = 0; c < curves.length; c++) {
+                    net.acousticarchitect.core.zone.Falloff curve = curves[c];
+                    putZone(base.withFalloff(curve));
+                    // 0.8 blocks from the zone centre: a bit under a third of the range
+                    teleport(center.getX() + 1.3, homeY, center.getZ() + 0.5, -90f, 0f);
+                    waitClient("the " + curve + " zone sound", 8_000, () -> {
+                        for (AcousticSoundInstance i : instancesFor(id)) {
+                            if (i.source().falloff() == curve && i.getVolume() > 0.05f) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    });
+                    final int slot = c;
+                    waitClient("the " + curve + " gain to settle", 5_000, () -> {
+                        AcousticSoundInstance i = instancesFor(id).get(0);
+                        float expected = curve.gainAt((float) listenerDistance(i), range);
+                        float applied = curve == net.acousticarchitect.core.zone.Falloff.LINEAR ? expected : i.falloffGain();
+                        heard[slot] = expected;
+                        return Math.abs(applied - expected) < 0.03f;
+                    });
+                    info(curve + " at mid range: heard gain " + heard[c]);
+                    if (curve != net.acousticarchitect.core.zone.Falloff.LINEAR) {
+                        check(onClient(() -> instancesFor(id).get(0).falloffGain()) > 0f, "SMOOTH sound has no curve gain");
+                        check(onClient(() -> instancesFor(id).get(0).getVolume()) > 0f, "SMOOTH sound is silent at mid range");
+                    } else {
+                        check(onClient(() -> instancesFor(id).get(0).falloffGain()) == 1f,
+                                "LINEAR must leave the engine ramp alone (no curve gain)");
+                    }
+                }
+                check(heard[1] > heard[0] + 0.03f, "SMOOTH (" + heard[1] + ") is not louder than LINEAR (" + heard[0] + ") at mid range");
+                info("SMOOTH " + heard[1] + " > LINEAR " + heard[0] + " at the same listener distance");
+                // Past the attenuation distance (far corner of the zone, over 5 blocks away): silent for both curves.
+                for (net.acousticarchitect.core.zone.Falloff curve : curves) {
+                    putZone(base.withFalloff(curve));
+                    teleport(center.getX() + 3.9, homeY, center.getZ() + 3.9, -90f, 0f);
+                    waitClient("the " + curve + " sound to exist", 8_000, () -> !instancesFor(id).isEmpty()
+                            && instancesFor(id).get(0).source().falloff() == curve);
+                    waitClient("the " + curve + " sound to be silent past the range", 5_000, () -> {
+                        AcousticSoundInstance i = instancesFor(id).get(0);
+                        return listenerDistance(i) >= range && i.getVolume() == 0f;
+                    });
+                    info(curve + " past " + range + " blocks: volume 0");
+                }
+                checkLogClean("falloff");
+            } finally {
+                quietly("leave falloff zone", this::leaveToHome);
+                quietly("delete falloff zone", () -> removeZone(id));
+            }
+        }
+
+        private void stepCone() throws Exception {
+            BlockPos pos = home.offset(-100, 0, 0);
+            onServer(sv -> {
+                sv.overworld().setBlock(pos, Blocks.DISPENSER.defaultBlockState()
+                        .setValue(BlockStateProperties.FACING, Direction.NORTH), 3);
+                return null;
+            });
+            net.acousticarchitect.core.binding.Directivity cone =
+                    new net.acousticarchitect.core.binding.Directivity(true, true, 0f, 0f, 60f, 120f, 0.2f);
+            AcousticBinding b = binding("E2E Cone", new BindingTarget.Block(pos.asLong()), BindingTrigger.BLOCK_INTERACT.bit(),
+                    PlaybackMode.LOOP, MUSIC, MUSIC_4S, 2400, AnalogMapping.NONE)
+                    .withSpatial(SpatialMode.POSITIONAL_3D, 24f).withDirectivity(cone);
+            UUID id = b.id();
+            try {
+                upsert(b);
+                waitClient("the binding in the client cache", 5_000, () -> ClientZoneCache.get().bindings().at(pos.asLong()) != null);
+                teleport(pos.getX() + 0.5, homeY, pos.getZ() - 4.5, 0f, 0f); // north of the block
+                List<String> out = runCommand("acoustic play " + id);
+                check(out.toString().contains("play.done"), "no success message from /acoustic play: " + out);
+                waitClient("the cone sound", 8_000, () -> !instancesFor(id).isEmpty());
+                waitClient("the cone gain toward the north", 5_000, () -> {
+                    AcousticSoundInstance i = instancesFor(id).get(0);
+                    return i.coneGain() > 0.99f;
+                });
+                String mode = onClient(() -> instancesFor(id).get(0).coneMode().name());
+                info("listener north: cone gain 1.0, cone applied by " + mode + " (" + AcousticSoundInstance.coneStatus() + ")");
+                check(!mode.equals("NONE"), "directivity is on but no cone mode is active");
+                float vNorth = onClient(() -> instancesFor(id).get(0).getVolume());
+                teleport(pos.getX() + 0.5, homeY, pos.getZ() + 5.5, 180f, 0f); // south of the block
+                waitClient("the cone gain toward the south", 5_000, () -> {
+                    AcousticSoundInstance i = instancesFor(id).get(0);
+                    return Math.abs(i.coneGain() - 0.2f) < 0.02f;
+                });
+                float south = onClient(() -> instancesFor(id).get(0).coneGain());
+                float vSouth = onClient(() -> instancesFor(id).get(0).getVolume());
+                info("listener south: cone gain " + south + " (outer gain 0.2); instance volume north " + vNorth + ", south " + vSouth);
+                check(south < 0.5f, "a listener behind the block still gets the full sound");
+                if (mode.equals("SOFTWARE")) {
+                    check(vSouth < vNorth * 0.5f, "software cone did not lower the volume behind the block");
+                }
+                // Turn the block around: the south side is now in front.
+                onServer(sv -> {
+                    sv.overworld().setBlock(pos, Blocks.DISPENSER.defaultBlockState()
+                            .setValue(BlockStateProperties.FACING, Direction.SOUTH), 3);
+                    return null;
+                });
+                long turnedMs = waitClient("the cone to follow the block turning south", 6_000,
+                        () -> instancesFor(id).get(0).coneGain() > 0.99f);
+                info("block turned to face south: cone gain 1.0 after " + turnedMs + " ms");
+                checkLogClean("sound cone");
+            } finally {
+                quietly("leave cone block", this::leaveToHome);
+                quietly("delete cone binding", () -> deleteBinding(id));
+                quietly("remove dispenser", () -> onServer(sv -> {
+                    sv.overworld().setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+                    return null;
+                }));
+            }
         }
     }
 }

@@ -3,6 +3,7 @@ package net.acousticarchitect.client.hud;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import net.acousticarchitect.AcousticArchitect;
 import net.acousticarchitect.client.ClientZoneCache;
@@ -10,10 +11,12 @@ import net.acousticarchitect.client.audio.AcousticMixer;
 import net.acousticarchitect.client.audio.AcousticSoundInstance;
 import net.acousticarchitect.client.audio.CueSource;
 import net.acousticarchitect.client.screen.StudioKeys;
+import net.acousticarchitect.core.binding.Directivity;
 import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.cue.CueClip;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ShapeType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -138,7 +141,7 @@ public final class AcousticDebugHud {
             CueSource s = mixer.insideAt(i);
             if (s.origin() instanceof AcousticZone zone) {
                 zones.add(new AcousticHudModel.ZoneEntry(s.id(), s.label(), s.priority(), zone.shape().type(),
-                        s.channel()));
+                        s.channel(), s.falloff()));
             }
         }
         List<AcousticHudModel.PlayingEntry> playing = new ArrayList<>();
@@ -146,7 +149,7 @@ public final class AcousticDebugHud {
             AcousticSoundInstance inst = mixer.playingAt(i);
             CueSource s = inst.source();
             playing.add(new AcousticHudModel.PlayingEntry(s.id(), s.channel(), s.cue().cueName(), clipName(inst.clip()),
-                    inst.getVolume(), inst.isFadingOut()));
+                    inst.getVolume(), inst.isFadingOut(), s.falloff(), s.directivity()));
         }
         List<String> built = AcousticHudModel.build(zones, playing, text);
         return built.toArray(new String[0]);
@@ -199,6 +202,19 @@ public final class AcousticDebugHud {
         public String playingLine(String cueName, String clipName, int volumePercent, boolean fading) {
             String key = fading ? "hud.acoustic_architect.playing_fading" : "hud.acoustic_architect.playing";
             return Component.translatable(key, cueName, clipName, volumePercent).getString();
+        }
+
+        @Override
+        public String falloffLine(Falloff falloff) {
+            return Component.translatable("hud.acoustic_architect.falloff",
+                    Component.translatable("hud.acoustic_architect.falloff." + falloff.name().toLowerCase(Locale.ROOT))
+                            .getString()).getString();
+        }
+
+        @Override
+        public String coneLine(Directivity cone) {
+            return Component.translatable("hud.acoustic_architect.cone", Math.round(cone.innerAngle()),
+                    Math.round(cone.outerAngle()), Math.round(cone.outerGain() * 100f)).getString();
         }
 
         @Override

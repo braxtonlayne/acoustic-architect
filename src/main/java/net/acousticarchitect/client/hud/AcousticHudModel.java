@@ -3,7 +3,9 @@ package net.acousticarchitect.client.hud;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import net.acousticarchitect.core.binding.Directivity;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ShapeType;
 
 /**
@@ -42,15 +44,32 @@ public final class AcousticHudModel {
         String playingLine(String cueName, String clipName, int volumePercent, boolean fading);
 
         String shape(ShapeType type);
+
+        /** An indented line under a zone or a playing sound with a non-default falloff. Default: no line. */
+        default String falloffLine(Falloff falloff) {
+            return "";
+        }
+
+        /** An indented line under a sound with an active cone. Default: no line. */
+        default String coneLine(Directivity cone) {
+            return "";
+        }
     }
 
     /** A zone the camera is inside of. {@code id} is the zone's id (what a playing sound reports as its source). */
-    public record ZoneEntry(UUID id, String label, int priority, ShapeType shape, Channel channel) {
+    public record ZoneEntry(UUID id, String label, int priority, ShapeType shape, Channel channel, Falloff falloff) {
+        public ZoneEntry(UUID id, String label, int priority, ShapeType shape, Channel channel) {
+            this(id, label, priority, shape, channel, Falloff.LINEAR);
+        }
     }
 
     /** A sound the sound engine holds. {@code fading} sounds are on their way out and do not win the channel. */
     public record PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
-                               boolean fading) {
+                               boolean fading, Falloff falloff, Directivity cone) {
+        public PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
+                            boolean fading) {
+            this(sourceId, channel, cueName, clipName, volume, fading, Falloff.LINEAR, Directivity.OFF);
+        }
     }
 
     /** Volume as shown: 0 to 100 percent, rounded. */
@@ -80,6 +99,7 @@ public final class AcousticHudModel {
                 anyZone = true;
                 boolean winner = isAudible(zone.id(), channel, playing);
                 out.add(text.zoneLine(zone.label(), zone.priority(), text.shape(zone.shape()), winner));
+                addFalloff(out, text, zone.falloff());
             }
             if (!anyZone) {
                 out.add(text.noZones());
@@ -91,12 +111,28 @@ public final class AcousticHudModel {
                 }
                 anyPlaying = true;
                 out.add(text.playingLine(p.cueName(), p.clipName(), volumePercent(p.volume()), p.fading()));
+                addFalloff(out, text, p.falloff());
+                if (p.cone().enabled()) {
+                    String line = text.coneLine(p.cone());
+                    if (!line.isEmpty()) {
+                        out.add(line);
+                    }
+                }
             }
             if (!anyPlaying) {
                 out.add(text.nothingPlaying());
             }
         }
         return out;
+    }
+
+    private static void addFalloff(List<String> out, Text text, Falloff falloff) {
+        if (falloff != Falloff.LINEAR) {
+            String line = text.falloffLine(falloff);
+            if (!line.isEmpty()) {
+                out.add(line);
+            }
+        }
     }
 
     private static boolean isAudible(UUID sourceId, Channel channel, List<PlayingEntry> playing) {
