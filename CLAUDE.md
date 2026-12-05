@@ -123,6 +123,16 @@ warnings from our code and no stubbed methods, TODOs or placeholder logic.
 - E2E steps are numbered in run order; new steps go before step 11 (the perf step always runs last). Steps create
   zones/bindings only within edit reach of the player, and delete them before leaving.
 
+## Wave J Studio notes
+- The inspector has a fourth mode: `StudioContext.Mode.WORLD` (`StudioOpener.openForWorld`), reached from the
+  library-mode inspector's "World triggers" picker and "New world trigger" button (operators only).
+- Pure helpers behind the wave J controls: `client.screen.RouteEdits` (route points), `EditorEdits` (trusted
+  editors), the wave J part of `InspectorRules` and `InspectorState` (`setEcho`, `setToneFilter`, `setGroup`,
+  `setWorld*`). Which route point is selected is screen state, not draft state.
+- Inspector controls live in a scroll pane: e2e drives them by label key through their key handlers
+  (`studioControl` in `E2eScenario`), not by clicking at positions.
+- The overlay draws the selected zone's route (`OverlayGeometry.route`); bindings have no selection, so no route.
+
 ## Tutorial (`/acousticarchitect tutorial`)
 - Chapters are data: `assets/acoustic_architect/tutorial/<id>.json` + an entry in `tutorial/index.json` + `tutorial.acoustic_architect.<id>.*`
   lang keys. The format and every action are documented in `docs/TUTORIAL_FORMAT.md`; `TutorialContentTest` validates all
