@@ -3,8 +3,10 @@ package net.acousticarchitect.client.hud;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import javax.annotation.Nullable;
 import net.acousticarchitect.client.audio.ZoneFxRouting;
 import net.acousticarchitect.core.binding.Directivity;
+import net.acousticarchitect.core.spatial.MotionPath;
 import net.acousticarchitect.core.zone.Channel;
 import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ShapeType;
@@ -74,6 +76,32 @@ public final class AcousticHudModel {
         default String filterLine(ToneFilter filter, int amountPercent) {
             return "";
         }
+
+        /**
+         * An indented line under a moving or Doppler sound: route speed and mode (speed 0 and a null mode when it only
+         * has Doppler), the Doppler factor (0 = off) and the current pitch shift in percent. Default: no line.
+         */
+        default String motionLine(float speed, @Nullable MotionPath.Mode mode, float doppler, int pitchPercent) {
+            return "";
+        }
+    }
+
+    /**
+     * Wave J state of a playing sound for the panel: {@code speed}/{@code mode} of its route ({@code mode} null when it
+     * does not move), its Doppler factor and the pitch multiplier the shift gives now.
+     */
+    public record MotionInfo(float speed, @Nullable MotionPath.Mode mode, float doppler, float pitch) {
+        /** Neither moving nor Doppler: no line. */
+        public static final MotionInfo NONE = new MotionInfo(0f, null, 0f, 1f);
+
+        public boolean shown() {
+            return mode != null || doppler > 0f;
+        }
+
+        /** Pitch shift as shown and fingerprinted: percent, rounded (100 = no shift). */
+        public int pitchPercent() {
+            return Math.round(pitch * 100f);
+        }
     }
 
     /** A zone the camera is inside of. {@code id} is the zone's id (what a playing sound reports as its source). */
@@ -90,11 +118,23 @@ public final class AcousticHudModel {
      */
     public record PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
                                boolean fading, Falloff falloff, Directivity cone, int route, long echoKey,
-                               int toneKey) {
+                               int toneKey, MotionInfo motion) {
+        public PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
+                            boolean fading, Falloff falloff, Directivity cone, int route, long echoKey, int toneKey) {
+            this(sourceId, channel, cueName, clipName, volume, fading, falloff, cone, route, echoKey, toneKey,
+                    MotionInfo.NONE);
+        }
+
+        public PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
+                            boolean fading, Falloff falloff, Directivity cone, int route, MotionInfo motion) {
+            this(sourceId, channel, cueName, clipName, volume, fading, falloff, cone, route, ZoneFxRouting.NO_ECHO,
+                    ZoneFxRouting.NO_TONE, motion);
+        }
+
         public PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
                             boolean fading, Falloff falloff, Directivity cone, int route) {
             this(sourceId, channel, cueName, clipName, volume, fading, falloff, cone, route, ZoneFxRouting.NO_ECHO,
-                    ZoneFxRouting.NO_TONE);
+                    ZoneFxRouting.NO_TONE, MotionInfo.NONE);
         }
 
         public PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
@@ -161,6 +201,13 @@ public final class AcousticHudModel {
                     }
                 }
                 addZoneFx(out, text, p.echoKey(), p.toneKey());
+                MotionInfo m = p.motion();
+                if (m.shown()) {
+                    String line = text.motionLine(m.speed(), m.mode(), m.doppler(), m.pitchPercent());
+                    if (!line.isEmpty()) {
+                        out.add(line);
+                    }
+                }
             }
             if (!anyPlaying) {
                 out.add(text.nothingPlaying());

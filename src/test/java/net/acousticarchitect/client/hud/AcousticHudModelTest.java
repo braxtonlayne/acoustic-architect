@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.UUID;
 import net.acousticarchitect.client.audio.ZoneFxRouting;
 import net.acousticarchitect.core.binding.Directivity;
+import net.acousticarchitect.core.spatial.MotionPath;
 import net.acousticarchitect.core.zone.Channel;
 import net.acousticarchitect.core.zone.Echo;
 import net.acousticarchitect.core.zone.Falloff;
@@ -245,26 +246,31 @@ class AcousticHudModelTest {
                         new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false, Falloff.LINEAR, Directivity.OFF, 5)), TEXT));
     }
 
+    /** A Text with plain words for every optional line of the panel. */
+    private static final AcousticHudModel.Text FULL = new AcousticHudModel.Text() {
+        @Override public String title() { return "T"; }
+        @Override public String channelHeader(Channel c) { return "[" + c + "]"; }
+        @Override public String noZones() { return "nz"; }
+        @Override public String zoneLine(String l, int p, String sh, boolean w) { return "z " + l; }
+        @Override public String nothingPlaying() { return "idle"; }
+        @Override public String playingLine(String c, String clip, int v, boolean f) { return "play " + c; }
+        @Override public String shape(ShapeType t) { return "s"; }
+        @Override public String echoLine(int ms, int fb, int mix) { return "  echo " + ms + " " + fb + " " + mix; }
+        @Override public String filterLine(ToneFilter f, int amount) { return "  filter " + f + " " + amount; }
+        @Override public String motionLine(float speed, MotionPath.Mode mode, float doppler, int pitch) {
+            return "  motion " + speed + " " + mode + " x" + doppler + " " + pitch + "%";
+        }
+    };
+
     @Test
     void echoAndFilterLinesFollowTheRoutedKeys() {
-        AcousticHudModel.Text text = new AcousticHudModel.Text() {
-            @Override public String title() { return "T"; }
-            @Override public String channelHeader(Channel c) { return "[" + c + "]"; }
-            @Override public String noZones() { return "nz"; }
-            @Override public String zoneLine(String l, int p, String sh, boolean w) { return "z " + l; }
-            @Override public String nothingPlaying() { return "idle"; }
-            @Override public String playingLine(String c, String clip, int v, boolean f) { return "play " + c; }
-            @Override public String shape(ShapeType t) { return "s"; }
-            @Override public String echoLine(int ms, int fb, int mix) { return "  echo " + ms + " " + fb + " " + mix; }
-            @Override public String filterLine(ToneFilter f, int amount) { return "  filter " + f + " " + amount; }
-        };
         long echo = ZoneFxRouting.echoKey(new Echo(0.12f, 0.1f, 0.5f, 0.4f, -1f, 0.35f));
         int tone = ZoneFxRouting.toneKey(ToneFilter.RADIO, 0.7f);
         List<String> lines = AcousticHudModel.build(List.of(), List.of(
                 new AcousticHudModel.PlayingEntry(ZONE_A, Channel.MUSIC, "fx", "clip", 1f, false, Falloff.LINEAR,
                         Directivity.OFF, -1, echo, tone),
                 new AcousticHudModel.PlayingEntry(ZONE_B, Channel.MUSIC, "dry", "clip", 1f, false, Falloff.LINEAR,
-                        Directivity.OFF, -1)), text);
+                        Directivity.OFF, -1)), FULL);
         int at = lines.indexOf("play fx");
         assertEquals("  echo 120 40 35", lines.get(at + 1));
         assertEquals("  filter RADIO 70", lines.get(at + 2));
@@ -274,5 +280,37 @@ class AcousticHudModelTest {
                 new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false)), TEXT),
                 AcousticHudModel.build(List.of(), List.of(new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k",
                         1f, false, Falloff.LINEAR, Directivity.OFF, -1, echo, tone)), TEXT));
+    }
+
+    @Test
+    void motionLineShowsOnlyForMovingOrDopplerSounds() {
+        List<String> lines = AcousticHudModel.build(List.of(), List.of(
+                new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "train", "clip", 1f, false, Falloff.LINEAR,
+                        Directivity.OFF, -1, new AcousticHudModel.MotionInfo(4f, MotionPath.Mode.LOOP, 1f, 1.034f)),
+                new AcousticHudModel.PlayingEntry(ZONE_B, Channel.SFX, "mob", "clip", 1f, false, Falloff.LINEAR,
+                        Directivity.OFF, -1, new AcousticHudModel.MotionInfo(0f, null, 2f, 0.97f)),
+                new AcousticHudModel.PlayingEntry(ZONE_C, Channel.SFX, "still", "clip", 1f, false)),
+                FULL);
+        assertTrue(lines.contains("  motion 4.0 LOOP x1.0 103%"), lines.toString());
+        assertTrue(lines.contains("  motion 0.0 null x2.0 97%"), lines.toString());
+        assertEquals(2, lines.stream().filter(l -> l.startsWith("  motion")).count());
+        // the default Text adds no line
+        assertEquals(AcousticHudModel.build(List.of(), List.of(
+                new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false)), TEXT),
+                AcousticHudModel.build(List.of(), List.of(new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k",
+                        1f, false, Falloff.LINEAR, Directivity.OFF, -1,
+                        new AcousticHudModel.MotionInfo(2f, MotionPath.Mode.ONCE, 1f, 1f))), TEXT));
+    }
+
+    @Test
+    void zoneFxLinesComeBeforeTheMotionLine() {
+        long echo = ZoneFxRouting.echoKey(new Echo(0.12f, 0.1f, 0.5f, 0.4f, -1f, 0.35f));
+        List<String> lines = AcousticHudModel.build(List.of(), List.of(
+                new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "both", "clip", 1f, false, Falloff.LINEAR,
+                        Directivity.OFF, -1, echo, ZoneFxRouting.NO_TONE,
+                        new AcousticHudModel.MotionInfo(2f, MotionPath.Mode.PING_PONG, 0f, 1f))), FULL);
+        int at = lines.indexOf("play both");
+        assertEquals("  echo 120 40 35", lines.get(at + 1));
+        assertEquals("  motion 2.0 PING_PONG x0.0 100%", lines.get(at + 2));
     }
 }
