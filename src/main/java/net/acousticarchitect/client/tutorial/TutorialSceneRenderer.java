@@ -3,6 +3,7 @@ package net.acousticarchitect.client.tutorial;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -21,11 +22,13 @@ import net.acousticarchitect.tutorial.SceneCamera;
 import net.acousticarchitect.tutorial.SceneTimeline;
 import net.acousticarchitect.tutorial.TutorialAction;
 import net.acousticarchitect.tutorial.TutorialChapter;
+import net.acousticarchitect.tutorial.WalkCycle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.language.I18n;
@@ -33,11 +36,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.WalkAnimationState;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.RedStoneWireBlock;
+import net.minecraft.world.level.block.RedstoneLampBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
@@ -64,7 +70,9 @@ public final class TutorialSceneRenderer {
     private static final int[] BOX_EDGES = {0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7};
     /** Frames of the click hint's cycle, in ticks: the button is down for the first part. */
     private static final float CLICK_CYCLE = 30f, CLICK_DOWN = 10f;
-    private static final int ROW_PITCH = AATheme.CTRL_H + 2;
+    private static final int ROW_PITCH = TutorialLayout.MOCK_ROW_PITCH;
+    /** The warm wash over a lit lamp. */
+    private static final int LAMP_GLOW = 0xFFD98A;
 
     static {
         for (int i = 0; i <= SEGMENTS; i++) {
@@ -108,6 +116,11 @@ public final class TutorialSceneRenderer {
     private ItemStack[] visualStacks = new ItemStack[0];
     private Entity[] visualEntities = new Entity[0];
     private Mock[] mocks = new Mock[0];
+    /** The limb swing phase and amount each entity visual was last drawn with (0 for one that stands). */
+    private float[] limbPositions = new float[0], limbSpeeds = new float[0];
+    /** The block state each of the timeline's cells was last drawn with; null where the cell was empty. */
+    private BlockState[] drawnStates = new BlockState[0];
+    private int drawnCount;
     private int panelWidth;
 
     /** Problems found while resolving ids (unknown block, property, item, entity): for the log and the dev run. */
@@ -136,6 +149,12 @@ public final class TutorialSceneRenderer {
         visualStacks = new ItemStack[n];
         visualEntities = new Entity[n];
         mocks = new Mock[n];
+        limbPositions = new float[n];
+        limbSpeeds = new float[n];
+        if (drawnStates.length < timeline.cellCount()) {
+            drawnStates = new BlockState[timeline.cellCount()];
+        }
+        drawnCount = 0;
         panelWidth = Math.max(116, Math.min(176, (int) (viewW * 0.42f)));
         for (int i = 0; i < n; i++) {
             TutorialAction a = timeline.visual(i);
@@ -344,10 +363,13 @@ public final class TutorialSceneRenderer {
         for (int i = 0; i < timeline.visualCount(); i++) {
             float alpha = timeline.visualAlpha(i, time);
             if (alpha > 0f && timeline.visual(i).type == TutorialAction.Type.STUDIO) {
-                studio(g, font, timeline.visual(i), mocks[i], alpha, time, vx, vy, vw);
+                studio(g, font, timeline.visual(i), mocks[i], alpha, time, vx, vy, vw, vh);
             }
         }
         AATheme.endClip(g);
+        // Items write depth in front of the GUI plane: without this, whatever the screen draws over the scene
+        // afterwards (the chapter drawer, a hint) would have item-shaped holes.
+        RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
     }
 
     // ---- 3D: blocks and entities ------------------------------------------------------------------------------------
@@ -373,14 +395,35 @@ public final class TutorialSceneRenderer {
                 }
             }
         }
-        for (int i = 0; i < timeline.cellCount(); i++) {
+        int cells = Math.min(timeline.cellCount(), drawnStates.length);
+        boolean anyGlow = false;
+        for (int i = 0; i < cells; i++) {
             BlockSpec spec = timeline.cellSpec(i, time);
-            if (spec != null) {
-                block(pose, buffers, state(spec), timeline.cellX(i), timeline.cellY(i) + timeline.cellDrop(i, time),
+            BlockState state = spec == null ? null : state(spec);
+            drawnStates[i] = state;
+            if (state != null) {
+                block(pose, buffers, state, timeline.cellX(i), timeline.cellY(i) + timeline.cellDrop(i, time),
                         timeline.cellZ(i), timeline.cellScale(i, time));
+                anyGlow |= glows(state);
             }
         }
+        drawnCount = cells;
         buffers.endBatch();
+        if (anyGlow) {
+            // Everything in a scene is drawn at full brightness, so a powered line or a lit lamp would differ from an
+            // unpowered one only by its texture. The glow is what light does in the world: it makes "on" read at a
+            // glance. Drawn after the blocks and depth-tested, so blocks in front still cover it.
+            VertexConsumer glow = buffers.getBuffer(RenderType.gui());
+            Matrix4f m = pose.last().pose();
+            for (int i = 0; i < cells; i++) {
+                BlockState state = drawnStates[i];
+                if (state != null && glows(state) && timeline.cellScale(i, time) >= 1f
+                        && timeline.cellDrop(i, time) <= 0f) {
+                    glow(glow, m, state, timeline.cellX(i), timeline.cellY(i), timeline.cellZ(i), time);
+                }
+            }
+            buffers.endBatch();
+        }
 
         boolean anyEntity = false;
         for (int i = 0; i < timeline.visualCount(); i++) {
@@ -393,7 +436,7 @@ public final class TutorialSceneRenderer {
                 anyEntity = true;
                 Lighting.setupForEntityInInventory();
             }
-            entity(pose, buffers, a, visualEntities[i], alpha, timeline.visualAge(i, time), partialTick);
+            entity(pose, buffers, a, i, visualEntities[i], alpha, timeline.visualAge(i, time), partialTick);
         }
         if (anyEntity) {
             buffers.endBatch();
@@ -437,6 +480,59 @@ public final class TutorialSceneRenderer {
         pose.popPose();
     }
 
+    /** Redstone dust carrying a signal and lit redstone lamps glow. */
+    private static boolean glows(BlockState state) {
+        Block block = state.getBlock();
+        if (block instanceof RedStoneWireBlock) {
+            return state.getValue(RedStoneWireBlock.POWER) > 0;
+        }
+        return block instanceof RedstoneLampBlock && state.getValue(RedstoneLampBlock.LIT);
+    }
+
+    private static void glow(VertexConsumer vc, Matrix4f m, BlockState state, int x, int y, int z, float time) {
+        float beat = 0.5f + 0.5f * (float) Math.sin(time * 0.25f - (x + z) * 0.9f);
+        if (state.getBlock() instanceof RedStoneWireBlock) {
+            // A red wash on the ground under the dust, stronger the stronger the signal.
+            int power = state.getValue(RedStoneWireBlock.POWER);
+            int colour = argb(RedStoneWireBlock.getColorForPower(power),
+                    (0.16f + 0.08f * beat) * (0.35f + 0.65f * power / 15f));
+            float h = y + 0.03f;
+            quad3d(vc, m, x, h, z, x, h, z + 1f, x + 1f, h, z + 1f, x + 1f, h, z, colour);
+            return;
+        }
+        // A thin warm shell around the lamp.
+        int colour = argb(LAMP_GLOW, 0.14f + 0.08f * beat);
+        float e = 0.012f, x0 = x - e, y0 = y - e, z0 = z - e, x1 = x + 1f + e, y1 = y + 1f + e, z1 = z + 1f + e;
+        quad3d(vc, m, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, colour);
+        quad3d(vc, m, x0, y0, z0, x0, y0, z1, x1, y0, z1, x1, y0, z0, colour);
+        quad3d(vc, m, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0, colour);
+        quad3d(vc, m, x0, y0, z1, x0, y1, z1, x1, y1, z1, x1, y0, z1, colour);
+        quad3d(vc, m, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, colour);
+        quad3d(vc, m, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, colour);
+    }
+
+    /**
+     * A flat-coloured quad in the scene, in both windings: the GUI render type culls back faces and the camera may be
+     * on either side. Only the face toward the viewer survives, so nothing is blended twice.
+     */
+    private static void quad3d(VertexConsumer vc, Matrix4f m, float ax, float ay, float az, float bx, float by,
+                               float bz, float cx, float cy, float cz, float dx, float dy, float dz, int argb) {
+        vertex3d(vc, m, ax, ay, az, argb);
+        vertex3d(vc, m, bx, by, bz, argb);
+        vertex3d(vc, m, cx, cy, cz, argb);
+        vertex3d(vc, m, dx, dy, dz, argb);
+        vertex3d(vc, m, dx, dy, dz, argb);
+        vertex3d(vc, m, cx, cy, cz, argb);
+        vertex3d(vc, m, bx, by, bz, argb);
+        vertex3d(vc, m, ax, ay, az, argb);
+    }
+
+    /** Transforms by hand: {@code VertexConsumer#vertex(Matrix4f, ...)} makes a Vector4f for every vertex. */
+    private static void vertex3d(VertexConsumer vc, Matrix4f m, float x, float y, float z, int argb) {
+        vc.vertex(m.m00() * x + m.m10() * y + m.m20() * z + m.m30(), m.m01() * x + m.m11() * y + m.m21() * z + m.m31(),
+                m.m02() * x + m.m12() * y + m.m22() * z + m.m32()).color(argb).endVertex();
+    }
+
     /** The display block entity for {@code state}, or null when it has none with a renderer. */
     @Nullable
     private BlockEntity blockEntity(BlockState state) {
@@ -462,25 +558,38 @@ public final class TutorialSceneRenderer {
         return be;
     }
 
-    private void entity(PoseStack pose, MultiBufferSource buffers, TutorialAction a, Entity entity, float alpha,
-                        float age, float partialTick) {
+    private void entity(PoseStack pose, MultiBufferSource buffers, TutorialAction a, int index, Entity entity,
+                        float alpha, float age, float partialTick) {
         float x = a.x, y = a.y, z = a.z;
         float yaw = Float.isNaN(a.yaw) ? 0f : a.yaw;
+        // A mob that stands has no limb swing at all; one that walks steps as far as its feet travel.
+        float limbPosition = 0f, limbSpeed = 0f;
         if (a.hasTo) {
-            float t = Math.max(0f, Math.min(1f, age / a.walk));
-            t = t * t * (3f - 2f * t);
+            float t = WalkCycle.progress(age, a.walk);
             x += (a.x1 - a.x) * t;
             y += (a.y1 - a.y) * t;
             z += (a.z1 - a.z) * t;
             if (Float.isNaN(a.yaw)) {
-                yaw = (float) Math.toDegrees(Math.atan2(-(a.x1 - a.x), a.z1 - a.z));
+                yaw = WalkCycle.heading(a.x, a.z, a.x1, a.z1);
             }
+            float distance = WalkCycle.distance(a.x, a.z, a.x1, a.z1);
+            limbPosition = WalkCycle.limbPosition(age, a.walk, distance);
+            limbSpeed = WalkCycle.limbSpeed(age, a.walk, distance);
         }
+        limbPositions[index] = limbPosition;
+        limbSpeeds[index] = limbSpeed;
         // Pose the entity for the picture, then put its real rotation back (the viewer's own player is used as is).
         float oldYaw = entity.getYRot(), oldYawO = entity.yRotO, oldPitch = entity.getXRot(), oldPitchO = entity.xRotO;
         float oldBody = 0f, oldBodyO = 0f, oldHead = 0f, oldHeadO = 0f;
+        float oldLimbPosition = 0f, oldLimbSpeed = 0f, oldLimbSpeedO = 0f;
         LivingEntity living = entity instanceof LivingEntity l ? l : null;
         if (living != null) {
+            WalkAnimationState walk = living.walkAnimation;
+            oldLimbPosition = walk.position();
+            oldLimbSpeed = walk.speed();
+            oldLimbSpeedO = walk.speed(0f);
+            // The model reads the phase one partial tick behind; give it exactly the phase of this frame's time.
+            setWalk(walk, limbPosition + limbSpeed * (1f - partialTick), limbSpeed, limbSpeed);
             oldBody = living.yBodyRot;
             oldBodyO = living.yBodyRotO;
             oldHead = living.yHeadRot;
@@ -519,7 +628,43 @@ public final class TutorialSceneRenderer {
             living.yBodyRotO = oldBodyO;
             living.yHeadRot = oldHead;
             living.yHeadRotO = oldHeadO;
+            setWalk(living.walkAnimation, oldLimbPosition, oldLimbSpeedO, oldLimbSpeed);
         }
+    }
+
+    /**
+     * Puts a walk animation at a phase and swing amount. The state has no setter for its phase or its previous
+     * speed, but {@code update} with a factor of 1 remembers the speed it had and moves the phase by exactly the speed
+     * it is given.
+     */
+    private static void setWalk(WalkAnimationState walk, float position, float speedOld, float speed) {
+        walk.setSpeed(speedOld);
+        walk.update(position - walk.position(), 1f);
+        walk.setSpeed(speed);
+    }
+
+    // ---- what was drawn (read by the dev end-to-end run) -------------------------------------------------------------
+
+    /** The limb swing phase the entity of visual {@code i} was last drawn with; it grows while the entity walks. */
+    public float limbPosition(int i) {
+        return i >= 0 && i < limbPositions.length ? limbPositions[i] : 0f;
+    }
+
+    /** The limb swing amount (0..1) the entity of visual {@code i} was last drawn with; 0 means it stood still. */
+    public float limbSpeed(int i) {
+        return i >= 0 && i < limbSpeeds.length ? limbSpeeds[i] : 0f;
+    }
+
+    /** The block state last drawn at a scene position, or null when no block was drawn there. */
+    @Nullable
+    public BlockState drawnState(SceneTimeline timeline, int x, int y, int z) {
+        int cells = Math.min(drawnCount, timeline.cellCount());
+        for (int i = 0; i < cells; i++) {
+            if (timeline.cellX(i) == x && timeline.cellY(i) == y && timeline.cellZ(i) == z) {
+                return drawnStates[i];
+            }
+        }
+        return null;
     }
 
     // ---- 2D overlays -------------------------------------------------------------------------------------------------
@@ -748,20 +893,33 @@ public final class TutorialSceneRenderer {
 
     /** A framed mock of one Studio panel with the real widget names, sliding in on the right of the viewport. */
     private void studio(GuiGraphics g, Font font, TutorialAction a, Mock m, float alpha, float time, int vx, int vy,
-                        int vw) {
+                        int vw, int vh) {
         int w = panelWidth, rows = a.rows.size();
-        int headerH = AATheme.TAB_H + 1;
-        int h = headerH + AATheme.PAD + rows * ROW_PITCH + AATheme.PAD;
+        int headerH = TutorialLayout.MOCK_HEADER_H;
+        // In a short scene only some rows fit: show the ones around the row the step points at.
+        int visible = TutorialLayout.mockVisibleRows(rows, vh);
+        int first = TutorialLayout.mockFirstRow(rows, visible, a.pointer);
+        int h = TutorialLayout.mockHeight(visible, visible < rows);
         int x = vx + vw - w - 6 + (int) ((1f - SceneTimeline.easeOut(alpha)) * (w + 8));
-        int y = vy + 6;
+        int y = vy + TutorialLayout.MOCK_INSET;
         AATheme.rect(g, x + 2, y + 3, x + w + 2, y + h + 3, AATheme.SHADE);
         AATheme.panel(g, x, y, w, h);
         AATheme.panelHeader(g, x, y, w, headerH);
         AAIcon.NOTE.draw(g, x + AATheme.PAD + 1, y + 5, AATheme.ACCENT);
         AATheme.text(g, font, m.title, x + AATheme.PAD + 13, y + 5, AATheme.TEXT);
         int ix = x + AATheme.PAD + 2, iw = w - 2 * (AATheme.PAD + 2);
-        for (int r = 0; r < rows; r++) {
-            int ry = y + headerH + AATheme.PAD + r * ROW_PITCH;
+        if (visible < rows) {
+            // Arrows in the strip under the rows say which way the rest of the panel continues.
+            int my = y + h - TutorialLayout.MOCK_MORE_H - 1, mx = x + w / 2;
+            if (first > 0) {
+                arrow(g, first + visible < rows ? mx - 8 : mx - 2, my, true);
+            }
+            if (first + visible < rows) {
+                arrow(g, first > 0 ? mx + 3 : mx - 2, my, false);
+            }
+        }
+        for (int r = first; r < first + visible; r++) {
+            int ry = y + headerH + AATheme.PAD + (r - first) * ROW_PITCH;
             row(g, font, a.rows.get(r).kind(), m.labels[r], m.labelWidths[r], m.values[r], ix, ry, iw, r);
             if (r == a.pointer) {
                 // The pointer: a breathing accent frame around the row and an arrow nudging at it from outside.
@@ -772,6 +930,14 @@ public final class TutorialSceneRenderer {
                 AATheme.rect(g, px0 - 1, ry + 3, px0 + 9, ry + 13, AATheme.BORDER_DARK);
                 AAIcon.CHEVRON_RIGHT.draw(g, px0, ry + 4, AATheme.ACCENT_HOVER);
             }
+        }
+    }
+
+    /** A 5x3 arrowhead pointing up or down. */
+    private static void arrow(GuiGraphics g, int x, int y, boolean up) {
+        for (int i = 0; i < 3; i++) {
+            int inset = up ? 2 - i : i;
+            AATheme.rect(g, x + inset, y + i, x + 5 - inset, y + i + 1, AATheme.TEXT_MUTED);
         }
     }
 

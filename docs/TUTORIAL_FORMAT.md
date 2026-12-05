@@ -147,6 +147,11 @@ caption mentions them.
 | `remove` | `pos` | The block shrinks away over 5 ticks. There must be a block there. |
 | `blockstate` | `pos`, `state` | Changes properties of the block at `pos`: open a door (`{"open": "true"}`), flip a lever (`{"powered": "true"}`), power dust (`{"power": 15}`). There must be a block there. Instant. |
 
+Blocks are drawn with exactly the state you give them, at full brightness. Because nothing in a scene casts light,
+two things get a glow so "on" reads at a glance: redstone dust with `power` above 0 (a red wash on the ground,
+stronger with more power) and a redstone lamp with `"lit": "true"`. Power dust one block after another, a few ticks
+apart, and the signal is seen running down the line.
+
 ### Highlights (zone outlines)
 
 Drawn like the world overlay: translucent faces, bright edges, in the overlay's colours.
@@ -190,6 +195,11 @@ character), `to` (optional point: it walks there), `walk` (optional, ticks the w
 `to`), `yaw` (optional facing in degrees; 0 faces +z, toward the viewer at camera yaw 0. Without it a walker faces
 where it is going).
 
+A walking entity plays its own walk animation: its legs (and arms, for mobs that swing them) step as far as it
+travels, start gently and come to rest when it arrives. An entity without `to`, or one that has arrived, stands
+still. The walk eases in and out, so a longer `walk` over the same distance is a slower stroll with a smaller
+swing; about 15 to 25 ticks per block looks like walking.
+
 To have an entity walk in one step and stand there in the next, show it again in the next step with `point` set
 to where it arrived.
 
@@ -228,7 +238,9 @@ A small mock of one Studio panel on the right of the scene, to show where to cli
 | `field` | label + text box | the text in the box |
 | `list_row` | a row of the sound browser | not used |
 
-Show only the rows the step is about, in the order the Studio shows them.
+Show only the rows the step is about, in the order the Studio shows them. On a small window the scene may be too
+short for every row: the mock then shows the rows around the `pointer` row with arrows for the rest, so always
+point at the row the caption talks about.
 
 ### clear
 
@@ -339,9 +351,20 @@ Messages have the form `file: steps[N].actions[M] (type): field 'name' problem`,
   validation), `TutorialChapter`, `TutorialAction`, `TutorialIndex`, `SceneTimeline` (the state of a step at any
   time: blocks, visuals, camera; allocation-free queries), `SceneCamera` (projection), `TutorialProgress`
   (watched chapters and the sounds switch, in `config/acoustic_architect-tutorial.txt`).
+  `WalkCycle` (a walking entity's path progress and limb swing as pure functions of its age).
 - `net.acousticarchitect.client.tutorial`: `TutorialScreen`, `TutorialSceneRenderer` (blocks and entities with the
   game's renderers, overlays in 2D through the same camera), `TutorialLibrary` (loads through the resource
-  manager, so resource packs can add chapters), `TutorialOpener` (key mapping, entry point).
+  manager, so resource packs can add chapters), `TutorialOpener` (key mapping, entry point), `TutorialLayout`
+  (where everything goes for a screen size; pure and unit-tested).
+- Layout: 600×320 GUI pixels and up is the wide layout (chapter list on the left). Smaller is compact: the list is
+  a drawer under the header's Chapters button, the scene and caption take the full width, a caption with more
+  lines than the bar scrolls with the mouse wheel, and the step dots give way to the buttons. It is tested down to
+  320×240; 480×270 and 427×240 are the sizes to look at after a change.
+- Opened from another screen (`TutorialOpener.open(chapter, parent)`, as the Studio's Tutorial button does), the
+  tutorial returns to that same screen on Esc, the close button, the header's "Back to Studio" button and the last
+  step's button. Opened by command or key it closes to the game.
+- The dev end-to-end run reads back what the scene drew (`TutorialScreen.limbSpeedNow`, `limbPositionNow`,
+  `drawnDustPower`) to check walk cycles and block states in the real client.
 - `network/s2c/OpenTutorial` is sent by `/acousticarchitect tutorial [chapter]` and `/acoustic tutorial [chapter]`.
 - To add an action type: add it to `TutorialAction.Type`, parse it in `TutorialParser.parseAction`, draw it in
   `TutorialSceneRenderer`, document it here, and cover it in `TutorialParserTest`.

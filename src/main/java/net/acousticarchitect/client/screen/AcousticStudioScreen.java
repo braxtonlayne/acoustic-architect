@@ -465,7 +465,6 @@ public final class AcousticStudioScreen extends AAScreen {
     private int applySentAt = -1;
     private boolean unsaved;
     /** The Tutorial button has already warned about unsaved changes once. */
-    private boolean tutorialWarned;
     private double inspectorScroll;
 
     // Drawer.
@@ -585,16 +584,11 @@ public final class AcousticStudioScreen extends AAScreen {
     // ---- small helpers ------------------------------------------------------------------------------------------
 
     /**
-     * The header's Tutorial button. The tutorial takes the Studio's place, so with unsaved changes the first click
-     * only says so and the second one leaves.
+     * The header's Tutorial button. The tutorial is shown over the Studio and comes back to this same screen when it
+     * closes, so nothing here is lost: unsaved edits are still unsaved edits afterwards.
      */
     private void openTutorial() {
-        if (unsaved && !tutorialWarned) {
-            tutorialWarned = true;
-            AAToast.info(tr("toast.tutorial_unsaved"), tr("toast.tutorial_unsaved.detail"));
-            return;
-        }
-        TutorialOpener.open(null);
+        TutorialOpener.open(null, this);
     }
 
     private static MutableComponent tr(String key, Object... args) {
@@ -721,6 +715,12 @@ public final class AcousticStudioScreen extends AAScreen {
     @Override
     protected void init() {
         Font f = font;
+        if (closed) {
+            // Shown again after another screen took its place (the tutorial): removed() closed the clip editor, so
+            // open it again on the clip that is still selected.
+            closed = false;
+            scheduleEditor();
+        }
         layout.compute(width, height, drawerOpen());
         importer = resolveImporter();
         if (!started) {

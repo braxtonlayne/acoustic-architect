@@ -149,8 +149,7 @@ class TutorialContentTest {
         for (String key : List.of("tooltip.acoustic_architect.tutorial.open",
                 "tooltip.acoustic_architect.tutorial.replay", "tooltip.acoustic_architect.tutorial.sounds",
                 "key.acoustic_architect.tutorial", "commands.acoustic_architect.tutorial.unknown",
-                "screen.acoustic_architect.toast.tutorial_unsaved",
-                "screen.acoustic_architect.toast.tutorial_unsaved.detail")) {
+                "screen.acoustic_architect.tutorial.back_to_studio")) {
             requireText(problems, "tutorial entry points", key, 120);
         }
         assertEquals(List.of(), problems);
