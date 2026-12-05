@@ -64,7 +64,7 @@ import net.minecraftforge.fml.common.Mod;
 /**
  * {@code /acousticarchitect tutorial [chapter]} (also {@code /acoustic tutorial}) opens the tutorial for any player.
  * {@code /acoustic}: {@code list [radius]}, {@code delete <id>}, {@code quota [player]}, {@code play}, {@code stop},
- * {@code audio list|gc [confirm]}, {@code disc burn|give} and
+ * {@code audio list|gc [confirm]}, {@code disc burn|give}, {@code editors} ({@link EditorsCommand}) and
  * {@code purge player <player>}. All text is translatable under {@code commands.acoustic_architect.*}.
  */
 @Mod.EventBusSubscriber(modid = AcousticArchitect.MOD_ID)
@@ -132,6 +132,7 @@ public final class AcousticCommand {
                                 .then(Commands.literal("confirm")
                                         .executes(ctx -> audioGc(ctx.getSource(), true)))))
                 .then(discNode())
+                .then(EditorsCommand.node())
                 .then(Commands.literal("export")
                         .requires(source -> source.hasPermission(Perms.OP_LEVEL))
                         .then(Commands.argument("name", StringArgumentType.word())
@@ -496,7 +497,7 @@ public final class AcousticCommand {
                 line.append(" ").append(teleportLink((s.minX() + s.maxX() + 1) / 2.0, s.minY(),
                         (s.minZ() + s.maxZ() + 1) / 2.0));
             }
-            if (ZoneRules.mayModify(zone.ownerUuid(), player.getUUID(), permission)) {
+            if (ZoneRules.mayModify(zone.ownerUuid(), zone.editors(), player.getUUID(), permission)) {
                 line.append(" ").append(deleteLink(zone.id()));
             }
             source.sendSuccess(() -> line, false);
@@ -517,7 +518,7 @@ public final class AcousticCommand {
             if (canTeleport && binding.target() instanceof BindingTarget.Block block) {
                 line.append(" ").append(teleportLink(block.x() + 0.5, block.y(), block.z() + 0.5));
             }
-            if (ZoneRules.mayModify(binding.ownerUuid(), player.getUUID(), permission)) {
+            if (ZoneRules.mayModify(binding.ownerUuid(), binding.editors(), player.getUUID(), permission)) {
                 line.append(" ").append(deleteLink(binding.id()));
             }
             source.sendSuccess(() -> line, false);

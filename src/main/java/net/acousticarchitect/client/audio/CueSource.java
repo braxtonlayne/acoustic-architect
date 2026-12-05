@@ -69,7 +69,15 @@ public record CueSource(Object origin, UUID id, UUID ownerUuid, String ownerName
                 && enter == other.enter && exit == other.exit && whileInside == other.whileInside
                 && Double.compare(centerX, other.centerX) == 0 && Double.compare(centerY, other.centerY) == 0
                 && Double.compare(centerZ, other.centerZ) == 0 && falloff == other.falloff
-                && directivity.equals(other.directivity);
+                && directivity.equals(other.directivity) && syncKey(origin) == syncKey(other.origin);
+    }
+
+    /**
+     * The shared timeline a source plays on: a synced zone's anchor tick (a re-save moves it, so playing sounds restart
+     * on the new timeline), or -1 when it is not synced.
+     */
+    static long syncKey(Object origin) {
+        return origin instanceof AcousticZone zone && zone.syncedStart() ? zone.syncAnchorTick() : -1L;
     }
 
     /** Bindings never suppress vanilla music and have no occlusion; they play where the trigger fired. */
