@@ -3622,6 +3622,18 @@ public final class E2eScenario {
                 check(data.lengthTicks() > 0 && data.comparatorLevel() >= 1, "disc length/comparator " + data);
                 info("burned a disc of " + data.trackName() + ", " + net.acousticarchitect.disc.DiscData.formatLength(data.lengthTicks())
                         + ", comparator " + data.comparatorLevel() + ", burner " + data.burnerName());
+                // The burned track is on a disc somewhere, so gc must not offer it for deletion, even unreferenced.
+                check(onServer(sv -> net.acousticarchitect.server.disc.DiscHashes.get(sv).contains(sha)),
+                        "the burn did not record the track hash for audio gc");
+                List<String> gcPreview = runCommand("acoustic audio gc");
+                String gcText = String.join("\n", gcPreview);
+                check(!gcText.contains("audio.gc.entry(" + sha.substring(0, 8)),
+                        "audio gc offers the burned disc track for deletion: " + gcText);
+                java.util.Set<String> keptByDiscs = onServer(sv -> net.acousticarchitect.server.disc.DiscHashes.get(sv).snapshot());
+                List<String> doomedWithDiscs = onServer(sv -> net.acousticarchitect.server.audio.AudioGc.unreferenced(
+                        List.of(sha), keptByDiscs, java.util.Set.of()));
+                check(doomedWithDiscs.isEmpty(), "AudioGc lists the burned track as unreferenced");
+                info("audio gc keeps the burned track");
                 // Put it in the jukebox the vanilla way (right-click with the disc).
                 onServer(sv -> {
                     ServerPlayer p = player(sv);

@@ -151,7 +151,7 @@ warnings from our code and no stubbed methods, TODOs or placeholder logic.
   sources never get a velocity, so vanilla sound is never shifted.
 - `AANetwork.register()` assigns message ids in registration order: new messages go at the end, never in the middle.
 - Custom discs are vanilla `RecordItem`s whose track plays through our own playback (`DiscPlay`/`DiscStop`); a disc
-  stores only the track hash, so deleting the file (audio gc does not count discs) silences it.
+  stores only the track hash, so deleting the file silences it; `DiscHashes` (saved data on the overworld, filled on burn, `disc give` and first jukebox play) keeps burned tracks out of audio gc until `/acoustic disc forget <hash>`.
 - Trusted editors (`core.access.Editor`) edit and delete like the owner but cannot change the editors list or the owner
   (`ZoneRules.checkManageEditors`).
 - Tutorial chapters for all of this: custom_discs, sound_corners, echo_and_filter, moving_sounds, synced_playback,

@@ -35,6 +35,13 @@ public final class AudioGc {
         return out;
     }
 
+    /** {@code referenced} plus the hashes burned onto discs, which are kept because discs cannot be enumerated. */
+    public static Set<String> withDiscs(Set<String> referenced, Set<String> discHashes) {
+        Set<String> out = new HashSet<>(referenced);
+        out.addAll(discHashes);
+        return out;
+    }
+
     /** For each custom hash, how many cues (zones or bindings) use it; a cue using a clip twice counts once. */
     public static Map<String, Integer> referenceCounts(Collection<SoundCueProfile> cues) {
         Map<String, Integer> counts = new HashMap<>();
