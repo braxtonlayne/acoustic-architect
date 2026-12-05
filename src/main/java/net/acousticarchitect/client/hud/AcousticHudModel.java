@@ -54,6 +54,14 @@ public final class AcousticHudModel {
         default String coneLine(Directivity cone) {
             return "";
         }
+
+        /**
+         * An indented line under an occluded sound: {@code pathBlocks} is 0 when it is heard straight through the wall
+         * ("direct") or the length of the way around the corner. Default: no line.
+         */
+        default String routeLine(int pathBlocks) {
+            return "";
+        }
     }
 
     /** A zone the camera is inside of. {@code id} is the zone's id (what a playing sound reports as its source). */
@@ -63,12 +71,20 @@ public final class AcousticHudModel {
         }
     }
 
-    /** A sound the sound engine holds. {@code fading} sounds are on their way out and do not win the channel. */
+    /**
+     * A sound the sound engine holds. {@code fading} sounds are on their way out and do not win the channel.
+     * {@code route} is -1 when the sound is not occluded, 0 when it is heard through a wall, else the path length.
+     */
     public record PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
-                               boolean fading, Falloff falloff, Directivity cone) {
+                               boolean fading, Falloff falloff, Directivity cone, int route) {
+        public PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
+                            boolean fading, Falloff falloff, Directivity cone) {
+            this(sourceId, channel, cueName, clipName, volume, fading, falloff, cone, -1);
+        }
+
         public PlayingEntry(UUID sourceId, Channel channel, String cueName, String clipName, float volume,
                             boolean fading) {
-            this(sourceId, channel, cueName, clipName, volume, fading, Falloff.LINEAR, Directivity.OFF);
+            this(sourceId, channel, cueName, clipName, volume, fading, Falloff.LINEAR, Directivity.OFF, -1);
         }
     }
 
@@ -112,6 +128,12 @@ public final class AcousticHudModel {
                 anyPlaying = true;
                 out.add(text.playingLine(p.cueName(), p.clipName(), volumePercent(p.volume()), p.fading()));
                 addFalloff(out, text, p.falloff());
+                if (p.route() >= 0) {
+                    String line = text.routeLine(p.route());
+                    if (!line.isEmpty()) {
+                        out.add(line);
+                    }
+                }
                 if (p.cone().enabled()) {
                     String line = text.coneLine(p.cone());
                     if (!line.isEmpty()) {

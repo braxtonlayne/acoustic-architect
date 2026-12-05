@@ -214,4 +214,31 @@ class AcousticHudModelTest {
                 new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false, Falloff.SMOOTH, cone)), TEXT)
                 .size() - 0);
     }
+
+    @Test
+    void routeLineShowsDirectOrPathOnlyForOccludedSounds() {
+        AcousticHudModel.Text text = new AcousticHudModel.Text() {
+            @Override public String title() { return "T"; }
+            @Override public String channelHeader(Channel c) { return "[" + c + "]"; }
+            @Override public String noZones() { return "nz"; }
+            @Override public String zoneLine(String l, int p, String sh, boolean w) { return "z " + l; }
+            @Override public String nothingPlaying() { return "idle"; }
+            @Override public String playingLine(String c, String clip, int v, boolean f) { return "play " + c; }
+            @Override public String shape(ShapeType t) { return "s"; }
+            @Override public String routeLine(int blocks) { return blocks == 0 ? "  direct" : "  path " + blocks + " blocks"; }
+        };
+        List<String> lines = AcousticHudModel.build(List.of(), List.of(
+                new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "open", "clip", 1f, false, Falloff.LINEAR, Directivity.OFF, -1),
+                new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "wall", "clip", 1f, false, Falloff.LINEAR, Directivity.OFF, 0),
+                new AcousticHudModel.PlayingEntry(ZONE_B, Channel.SFX, "door", "clip", 1f, false, Falloff.LINEAR, Directivity.OFF, 9)),
+                text);
+        assertEquals(1, lines.stream().filter(l -> l.equals("  direct")).count());
+        assertTrue(lines.contains("  path 9 blocks"));
+        assertEquals(2, lines.stream().filter(l -> l.startsWith("  ") && !l.startsWith("  nz")).count());
+        // the default Text adds nothing, and the old constructors mean "not occluded"
+        assertEquals(AcousticHudModel.build(List.of(), List.of(
+                new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false)), TEXT),
+                AcousticHudModel.build(List.of(), List.of(
+                        new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false, Falloff.LINEAR, Directivity.OFF, 5)), TEXT));
+    }
 }

@@ -126,6 +126,7 @@ public final class AcousticDebugHud {
             h = mixId(h, inst.source().id());
             h = AcousticHudModel.mix(h, AcousticHudModel.volumePercent(inst.getVolume()));
             h = AcousticHudModel.mix(h, inst.isFadingOut() ? 1 : 0);
+            h = AcousticHudModel.mix(h, inst.occlusionRoute());
         }
         return h;
     }
@@ -150,7 +151,8 @@ public final class AcousticDebugHud {
             AcousticSoundInstance inst = mixer.playingAt(i);
             CueSource s = inst.source();
             playing.add(new AcousticHudModel.PlayingEntry(s.id(), s.channel(), PlaybackLabel.describe(s.cue(), inst.clip()),
-                    clipName(inst.clip()), inst.getVolume(), inst.isFadingOut(), s.falloff(), s.directivity()));
+                    clipName(inst.clip()), inst.getVolume(), inst.isFadingOut(), s.falloff(), s.directivity(),
+                    inst.occlusionRoute()));
         }
         List<String> built = AcousticHudModel.build(zones, playing, text);
         return built.toArray(new String[0]);
@@ -216,6 +218,12 @@ public final class AcousticDebugHud {
         public String coneLine(Directivity cone) {
             return Component.translatable("hud.acoustic_architect.cone", Math.round(cone.innerAngle()),
                     Math.round(cone.outerAngle()), Math.round(cone.outerGain() * 100f)).getString();
+        }
+
+        @Override
+        public String routeLine(int pathBlocks) {
+            return pathBlocks == 0 ? Component.translatable("hud.acoustic_architect.route.direct").getString()
+                    : Component.translatable("hud.acoustic_architect.route.path", pathBlocks).getString();
         }
 
         @Override

@@ -441,6 +441,7 @@ public final class E2eScenario {
                 step("28 sequence binding by redstone: clip order and delays", this::stepSequenceBinding);
                 step("29 scatter zone: one-shots at different points inside the box", this::stepScatterZone);
                 step("30 tempo layers: stem fade starts on a bar line", this::stepTempoLayers);
+                step("32 sound around corners: an open doorway occludes less than a shut one", this::stepSoundAroundCorners);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
                 if (res.failed() == 0) {
                     progress.finished(); // everything passed: the next run is a full one
@@ -3652,6 +3653,87 @@ public final class E2eScenario {
                 }));
                 quietly("revoke advancement", () -> runCommand("advancement revoke @s only minecraft:story/mine_stone"));
                 quietly("remove objective", () -> runCommand("scoreboard objectives remove e2e_phase"));
+            }
+        }
+
+        /**
+         * 32: sound around corners. A positional zone with occlusion sits behind a wall that has a doorway filled by two
+         * fence gates. Heard from the other side, the sound is muffled less with the gates open (it finds the doorway)
+         * than with them shut (it goes through the wall), and the debug HUD names the route.
+         */
+        private void stepSoundAroundCorners() throws Exception {
+            BlockPos c = home.offset(-40, 0, 80);
+            int wallZ = c.getZ() + 3;
+            int doorX = c.getX() + 2;
+            net.minecraft.world.level.block.state.BlockState stone = Blocks.STONE.defaultBlockState();
+            java.util.function.Consumer<Boolean> gates = open -> {
+                try {
+                    onServer(sv -> {
+                        for (int dy = 0; dy < 2; dy++) {
+                            sv.overworld().setBlock(new BlockPos(doorX, c.getY() + dy, wallZ), Blocks.OAK_FENCE_GATE.defaultBlockState()
+                                    .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH)
+                                    .setValue(BlockStateProperties.OPEN, open), 3);
+                        }
+                        return null;
+                    });
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            onServer(sv -> {
+                ServerLevel level = sv.overworld();
+                for (int x = c.getX() - 10; x <= c.getX() + 10; x++) {
+                    for (int y = c.getY(); y <= c.getY() + 8; y++) {
+                        level.setBlock(new BlockPos(x, y, wallZ), stone, 3);
+                    }
+                }
+                return null;
+            });
+            gates.accept(true);
+            teleport(c.getX() + 0.5, homeY, c.getZ() + 0.5, 180f, 0f); // within edit reach
+            AcousticZone zone = makeZone("E2E Corners", c, loopCue("E2E corners loop", List.of(musicClip(
+                    net.acousticarchitect.core.cue.LayerRule.ALWAYS)), PlaybackMode.LOOP),
+                    net.acousticarchitect.core.zone.ZoneAcoustics.NONE)
+                    .withShape(new ZoneShape.Box(c.offset(-8, -1, -8), c.offset(7, 5, 7)))
+                    .withSpatial(SpatialMode.POSITIONAL_3D, 24f, true);
+            UUID id = zone.id();
+            try {
+                putZone(zone);
+                teleport(c.getX() + 0.5, homeY, c.getZ() + 6.5, 0f, 0f); // behind the wall, inside the zone
+                waitClient("the corner sound", 8_000, () -> !instancesFor(id).isEmpty()
+                        && instancesFor(id).get(0).isOcclusionEnabled());
+                waitClient("the sound to be occluded through the open doorway", 8_000, () -> {
+                    AcousticSoundInstance i = instancesFor(id).get(0);
+                    return i.occlusionRoute() > 0 && Math.abs(i.occlusionAmount() - i.occlusionTargetAmount()) < 0.001f;
+                });
+                float open = onClient(() -> instancesFor(id).get(0).occlusionAmount());
+                int route = onClient(() -> instancesFor(id).get(0).occlusionRoute());
+                String hud = String.join("|", onClient(() -> net.acousticarchitect.client.hud.AcousticDebugHud.currentLines()));
+                info("gates open: occlusion " + open + ", path " + route + " blocks");
+                check(open > 0f && open < 0.5f, "a path around the wall should give light occlusion, got " + open);
+                check(hud.contains("path " + route + " blocks"), "the debug HUD does not show the path: " + hud);
+                gates.accept(false);
+                waitClient("the sound to go through the wall with the gates shut", 8_000, () -> {
+                    AcousticSoundInstance i = instancesFor(id).get(0);
+                    return i.occlusionRoute() == 0 && Math.abs(i.occlusionAmount() - i.occlusionTargetAmount()) < 0.001f;
+                });
+                float shut = onClient(() -> instancesFor(id).get(0).occlusionAmount());
+                info("gates shut: occlusion " + shut + ", direct");
+                check(shut >= 0.59f, "through the wall should be fully muffled, got " + shut);
+                check(open < shut - 0.1f, "open doorway (" + open + ") is not lighter than shut (" + shut + ")");
+                check(onClient(() -> net.acousticarchitect.client.hud.AcousticDebugHud.currentLines()).length > 0, "no HUD lines");
+                checkLogClean("sound around corners");
+            } finally {
+                quietly("delete corners zone", () -> removeZone(id));
+                quietly("leave corners", this::leaveToHome);
+                quietly("remove corner wall", () -> onServer(sv -> {
+                    for (int x = c.getX() - 10; x <= c.getX() + 10; x++) {
+                        for (int y = c.getY(); y <= c.getY() + 8; y++) {
+                            sv.overworld().setBlock(new BlockPos(x, y, wallZ), Blocks.AIR.defaultBlockState(), 3);
+                        }
+                    }
+                    return null;
+                }));
             }
         }
 
