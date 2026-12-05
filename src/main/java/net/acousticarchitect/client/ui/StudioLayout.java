@@ -6,7 +6,7 @@ package net.acousticarchitect.client.ui;
  *
  * <pre>
  * +--------------------------------------------------------------+
- * | header: title                        [master volume]   [x]   |
+ * | header: title           [undo][redo] [?] [master volume] [x] |
  * +-----------+--------------------------------------+-----------+
  * |           |  waveform clipper                    |           |
  * |  source   |                                      |  diag-    |
@@ -68,6 +68,8 @@ public final class StudioLayout {
     public final Rect close = new Rect();
     /** The button that opens the tutorial, left of the master volume. */
     public final Rect tutorial = new Rect();
+    /** The Undo and Redo buttons, side by side left of the tutorial button. */
+    public final Rect undo = new Rect(), redo = new Rect();
     public final Rect browser = new Rect();
     public final Rect waveform = new Rect();
     public final Rect inspector = new Rect();
@@ -95,7 +97,9 @@ public final class StudioLayout {
         int volW = clamp(w / 5, 96, 152);
         masterVolume.set(close.x - GAP - volW, cy, volW, AATheme.CTRL_H);
         tutorial.set(masterVolume.x - GAP - AATheme.CTRL_H, cy, AATheme.CTRL_H, AATheme.CTRL_H);
-        title.set(MARGIN + 2, 0, tutorial.x - GAP * 2 - (MARGIN + 2), headerH);
+        redo.set(tutorial.x - GAP - AATheme.CTRL_H, cy, AATheme.CTRL_H, AATheme.CTRL_H);
+        undo.set(redo.x - AATheme.CTRL_H, cy, AATheme.CTRL_H, AATheme.CTRL_H);
+        title.set(MARGIN + 2, 0, undo.x - GAP * 2 - (MARGIN + 2), headerH);
 
         int top = headerH + GAP, bottom = h - MARGIN;
         int bodyH = bottom - top;

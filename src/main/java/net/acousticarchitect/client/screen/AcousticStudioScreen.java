@@ -10,8 +10,10 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.function.Predicate;
 import javax.annotation.Nullable;
 import net.acousticarchitect.AAConfig;
 import net.acousticarchitect.AcousticArchitect;
@@ -30,7 +32,10 @@ import net.acousticarchitect.client.studio.ClipEditors;
 import net.acousticarchitect.client.studio.StudioException;
 import net.acousticarchitect.client.tutorial.TutorialOpener;
 import net.acousticarchitect.client.ui.AAButton;
+import net.acousticarchitect.client.ui.AAConeDiagram;
 import net.acousticarchitect.client.ui.AADropdown;
+import net.acousticarchitect.client.ui.AAFalloffGraph;
+import net.acousticarchitect.client.ui.FalloffGraphMath;
 import net.acousticarchitect.client.ui.AAIcon;
 import net.acousticarchitect.client.ui.AALabel;
 import net.acousticarchitect.client.ui.AANumberField;
@@ -50,7 +55,9 @@ import net.acousticarchitect.client.ui.TransportBar;
 import net.acousticarchitect.client.ui.WaveformModel;
 import net.acousticarchitect.client.ui.WaveformView;
 import net.acousticarchitect.core.binding.AcousticBinding;
+import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.BindingTrigger;
+import net.acousticarchitect.core.binding.Directivity;
 import net.acousticarchitect.core.cue.AnalogMapping;
 import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.cue.ClipRange;
@@ -59,10 +66,13 @@ import net.acousticarchitect.core.cue.CueClip;
 import net.acousticarchitect.core.cue.LayerRule;
 import net.acousticarchitect.core.cue.PlaybackMode;
 import net.acousticarchitect.core.cue.SoundCueProfile;
+import net.acousticarchitect.core.cue.Tempo;
 import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
+import net.acousticarchitect.core.predicate.ScoreCondition;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ReverbPreset;
 import net.acousticarchitect.core.zone.ShapeType;
 import net.acousticarchitect.core.zone.SpatialMode;
@@ -84,23 +94,38 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraftforge.registries.ForgeRegistries;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * The Acoustic Architect Studio: source browser, waveform clipper, zone/binding inspector and the "Now Playing"
  * drawer, on live data. Opened by the Tuning Baton through {@link StudioOpener}. Nothing here blocks the client
  * thread: audio work belongs to {@link ClipEditors}, edits go to the server as packets and come back as
  * {@link EditResult}s, and everything drawn per frame is text that was laid out when it last changed.
+ *
+ * <p>Undo (Ctrl+Z, or the header button) works on two levels. Changes that have not been applied yet are taken back
+ * one at a time first ({@link DraftHistory}, fed by looking at the draft once a tick). When there are none left it
+ * takes back the newest edit, creation or deletion the server accepted ({@link EditHistory} in {@link StudioSession},
+ * which outlives the screen) by sending the earlier record through the normal edit packets, so the server checks an
+ * undo like any other edit and the history only moves when it says yes. Redo (Ctrl+Y, Ctrl+Shift+Z) mirrors this.
  */
 public final class AcousticStudioScreen extends AAScreen {
     private static final UUID PREVIEW_ID = UUID.fromString("5b3c0f3e-7f1a-4c53-9d57-acc0571c0001");
@@ -111,6 +136,25 @@ public final class AcousticStudioScreen extends AAScreen {
     /** Width of the unmute icon's click area at the right end of a Muted row. */
     private static final int UNMUTE_HIT_W = 14;
     private static final String[] DIGITS = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
+    /** Room for eight long biome ids or tags in the biome field. */
+    private static final int BIOME_TEXT_MAX = 400;
+    private static final String NOT_FOUND = "error.acoustic_architect.not_found";
+    private static final DraftHistory.Ops<InspectorState> DRAFT_OPS = new DraftHistory.Ops<>() {
+        @Override
+        public InspectorState copy(InspectorState source) {
+            return source.copy();
+        }
+
+        @Override
+        public void assign(InspectorState from, InspectorState into) {
+            into.copyFrom(from);
+        }
+
+        @Override
+        public boolean same(InspectorState a, InspectorState b) {
+            return a.sameAs(b);
+        }
+    };
 
     /** Which library clips to list. */
     private enum LibraryFilter { ALL, MINE }
@@ -323,12 +367,18 @@ public final class AcousticStudioScreen extends AAScreen {
         AbstractWidget make(int x, int y, int w);
     }
 
-    /** Flows controls into as many equal columns as the pane has room for. */
+    /**
+     * Flows controls into as many equal columns as the pane has room for. A {@link #block} is a taller control (a
+     * graph) at the left of its rows; the cells added after it fill the columns beside it, then carry on below.
+     */
     private static final class Form {
+        static final int ROW = AATheme.CTRL_H + AATheme.GAP;
         final AAScrollPane pane;
         final int width, cols, colW;
         final boolean editable;
         int y, col;
+        /** The columns a tall block takes at the left, and the y below which rows are whole again. */
+        int indent, indentBottom;
 
         Form(AAScrollPane pane, int width, boolean editable) {
             this.pane = pane;
@@ -338,8 +388,17 @@ public final class AcousticStudioScreen extends AAScreen {
             this.colW = (width - (cols - 1) * 8) / cols;
         }
 
+        private int firstCol() {
+            return y < indentBottom ? indent : 0;
+        }
+
+        private void nextRow() {
+            y += ROW;
+            col = firstCol();
+        }
+
         void section(Component title) {
-            newline();
+            endBlock();
             if (y > 0) {
                 y += 4;
             }
@@ -349,16 +408,33 @@ public final class AcousticStudioScreen extends AAScreen {
 
         void add(Cell cell) {
             place(cell.make(col * (colW + 8), y, colW));
-            if (++col == cols) {
-                newline();
+            if (++col >= cols) {
+                nextRow();
             }
         }
 
         /** A control that takes the whole width of the form. */
         void wide(Cell cell) {
-            newline();
+            endBlock();
             place(cell.make(0, y, width));
-            y += AATheme.CTRL_H + AATheme.GAP;
+            y += ROW;
+        }
+
+        /**
+         * A control {@code height} tall across the first {@code span} columns. Where the form has more columns than
+         * that, the following cells go beside it; otherwise it has its rows to itself.
+         */
+        void block(int span, int height, Cell cell) {
+            endBlock();
+            int s = Math.max(1, Math.min(span, cols));
+            place(cell.make(0, y, s * colW + (s - 1) * 8));
+            if (s >= cols) {
+                y += height + AATheme.GAP;
+            } else {
+                indent = s;
+                indentBottom = y + height + AATheme.GAP;
+                col = s;
+            }
         }
 
         /** Somebody else's zone or binding is shown with every control greyed out. */
@@ -370,14 +446,24 @@ public final class AcousticStudioScreen extends AAScreen {
         }
 
         void newline() {
-            if (col > 0) {
-                col = 0;
-                y += AATheme.CTRL_H + AATheme.GAP;
+            if (col > firstCol()) {
+                nextRow();
             }
         }
 
-        int finish() {
+        /** Ends the row and, after a tall block, moves below it. */
+        void endBlock() {
             newline();
+            if (y < indentBottom) {
+                y = indentBottom;
+            }
+            indent = 0;
+            indentBottom = 0;
+            col = 0;
+        }
+
+        int finish() {
+            endBlock();
             return Math.max(0, y - AATheme.GAP);
         }
     }
@@ -464,8 +550,14 @@ public final class AcousticStudioScreen extends AAScreen {
     private int deleteArmedUntil = -1;
     private int applySentAt = -1;
     private boolean unsaved;
-    /** The Tutorial button has already warned about unsaved changes once. */
     private double inspectorScroll;
+    /** Field-by-field undo of what has not been applied yet. */
+    private final DraftHistory<InspectorState> draft;
+    private boolean mouseHeld;
+    /** What is typed in the biome and advancement fields, kept as typed (the draft only holds the valid part). */
+    private String biomeText = "", advancementText = "";
+    @Nullable
+    private final Predicate<String> biomeKnown;
 
     // Drawer.
     @Nullable
@@ -532,7 +624,23 @@ public final class AcousticStudioScreen extends AAScreen {
     @Nullable
     private AAToggle suppressMusicToggle;
     @Nullable
-    private AASlider reverbMixSlider;
+    private AASlider reverbMixSlider, rolloffSlider, yawSlider, coneInnerSlider, coneOuterSlider;
+    @Nullable
+    private AAButton undoButton, redoButton;
+    @Nullable
+    private AADropdown<Integer> clipPicker;
+    @Nullable
+    private AADropdown<Falloff> falloffDropdown;
+    @Nullable
+    private AAFalloffGraph falloffGraph;
+    @Nullable
+    private AAConeDiagram coneDiagram;
+    /** The yaw of the block a cone follows, or NaN when it has no horizontal facing. */
+    private float coneFacingYaw = Float.NaN;
+    @Nullable
+    private AATextField biomeField;
+    @Nullable
+    private AALabel biomeStatus;
     private final List<Runnable> refreshers = new ArrayList<>();
     private int browserListWidth, browserListHeight, playingTextWidth, importTextWidth, titleRoom;
     private int footerTextLeft, footerTextRight;
@@ -574,6 +682,9 @@ public final class AcousticStudioScreen extends AAScreen {
         state.entityType = context.entityType();
         state.entityName = context.entityName();
         loadBase();
+        syncTexts();
+        draft = new DraftHistory<>(DRAFT_OPS, state);
+        biomeKnown = biomeCheck();
         hasClip = context.mode() != Mode.LIBRARY;
         if (hasClip) {
             editorDueTick = 0;
@@ -759,6 +870,10 @@ public final class AcousticStudioScreen extends AAScreen {
         addRenderableWidget(AAButton.icon(layout.close.x, layout.close.y, AAIcon.CLOSE, tr("close"), this::onClose));
         addRenderableWidget(AAButton.icon(layout.tutorial.x, layout.tutorial.y, AAIcon.INFO, tip("tutorial.open"),
                 this::openTutorial));
+        undoButton = addRenderableWidget(new AAButton(layout.undo.x, layout.undo.y, AATheme.CTRL_H, AATheme.CTRL_H,
+                tr("undo"), AAIcon.UNDO, AAButton.Style.GHOST, this::undoPressed).iconOnly(true).tooltip(tip("undo")));
+        redoButton = addRenderableWidget(new AAButton(layout.redo.x, layout.redo.y, AATheme.CTRL_H, AATheme.CTRL_H,
+                tr("redo"), AAIcon.REDO, AAButton.Style.GHOST, this::redoPressed).iconOnly(true).tooltip(tip("redo")));
 
         buildBrowser(f);
         buildClipper(f);
@@ -772,6 +887,7 @@ public final class AcousticStudioScreen extends AAScreen {
         }
         refreshNowPlaying();
         updateEditorStatus();
+        refreshHistoryButtons();
     }
 
     private void cacheTexts(Font f) {
@@ -1255,6 +1371,7 @@ public final class AcousticStudioScreen extends AAScreen {
         transport = bar;
 
         titleRoom = bx - 2 - selW - 8 - (p.x + 18);
+        clipPicker = null;
         if (showPlaylistControls()) {
             buildPlaylistControls(p, titleRoom);
         }
@@ -1262,8 +1379,9 @@ public final class AcousticStudioScreen extends AAScreen {
     }
 
     /**
-     * In playlist and layered modes the clipper's title is a clip picker with add / remove / reorder buttons beside
-     * it. A layered cue's picker tags every clip with the rule that makes it audible.
+     * In the multi-clip modes the clipper's title is a clip picker with add / remove / reorder buttons beside it. A
+     * layered cue's picker tags every clip with the rule that makes it audible, a sequence's with how long the clip
+     * waits ("after 1.0 s").
      */
     private void buildPlaylistControls(StudioLayout.Rect p, int room) {
         int buttons = 4 * AATheme.CTRL_H;
@@ -1274,17 +1392,21 @@ public final class AcousticStudioScreen extends AAScreen {
             indexes.add(i);
         }
         boolean layered = state.mode == PlaybackMode.LAYERED;
+        boolean sequence = InspectorRules.showsClipDelay(state.mode);
         AADropdown<Integer> picker = new AADropdown<>(x, y, pickerW, tr("playlist.clip"), false, indexes,
                 i -> Component.literal((i + 1) + ". " + sourceName(state.clips.get(i).source())),
                 Integer.valueOf(state.selectedClip), i -> {
                     state.selectedClip = i;
                     scheduleEditor();
                     requestRebuild();
-                }).tooltip(tip(layered ? "playlist.layer" : "playlist.clip"));
+                }).tooltip(tip(layered ? "playlist.layer" : sequence ? "playlist.step" : "playlist.clip"));
         if (layered) {
             picker.tags(i -> Playlist.plays(state.mode, i) ? enumName(state.clips.get(i).layer())
                     : tr("playlist.layer_unused"));
+        } else if (sequence) {
+            picker.tags(this::delayTag);
         }
+        clipPicker = picker;
         addRenderableWidget(picker);
         int bx = x + pickerW + 2;
         boolean full = Playlist.multiClip(state.mode) && !Playlist.canAdd(state.mode, state.clips.size());
@@ -1318,6 +1440,12 @@ public final class AcousticStudioScreen extends AAScreen {
         addRenderableWidget(remove);
         addRenderableWidget(earlier);
         addRenderableWidget(later);
+    }
+
+    /** A sequence clip's wait as the picker shows it: "after 1.5 s", or "no wait". */
+    private Component delayTag(Integer index) {
+        int ticks = state.clips.get(index).delayTicks();
+        return ticks <= 0 ? tr("playlist.delay_none") : tr("playlist.delay_tag", StudioFormat.seconds(ticks));
     }
 
     private void updateClipTitle() {
@@ -1483,6 +1611,15 @@ public final class AcousticStudioScreen extends AAScreen {
         applyButton = null;
         suppressMusicToggle = null;
         reverbMixSlider = null;
+        rolloffSlider = null;
+        yawSlider = null;
+        coneInnerSlider = null;
+        coneOuterSlider = null;
+        falloffDropdown = null;
+        falloffGraph = null;
+        coneDiagram = null;
+        biomeField = null;
+        biomeStatus = null;
         if (context.mode() == Mode.LIBRARY) {
             hintLines = f.split(tr("inspector.library_hint"), Math.max(40, p.w - 24));
             return;
@@ -1577,12 +1714,17 @@ public final class AcousticStudioScreen extends AAScreen {
         return (x, y, w) -> new AANumberField(x, y, w, tr(key), min, max, value, suffix, set);
     }
 
+    private static Cell number(String key, int min, int max, int value, String suffix, String tipKey,
+                               IntConsumer set) {
+        return (x, y, w) -> new AANumberField(x, y, w, tr(key), min, max, value, suffix, set).tooltip(tip(tipKey));
+    }
+
     private static Cell check(Component label, @Nullable Component tooltip, boolean value, BooleanConsumer set) {
         return (x, y, w) -> AAToggle.checkbox(x, y, w, label, value, set).tooltip(tooltip);
     }
 
     /** A cell whose control is enabled only while {@code when} holds. */
-    private Cell enabledWhen(java.util.function.BooleanSupplier when, Cell cell) {
+    private Cell enabledWhen(BooleanSupplier when, Cell cell) {
         return (x, y, w) -> {
             AbstractWidget widget = cell.make(x, y, w);
             refreshers.add(() -> widget.active = canEdit && when.getAsBoolean());
@@ -1610,8 +1752,10 @@ public final class AcousticStudioScreen extends AAScreen {
         fillRouting(form);
         if (state.kind == Kind.ZONE) {
             fillAcoustics(form, f);
+        } else {
+            fillDirectivity(form);
         }
-        fillConditions(form);
+        fillConditions(form, f);
         fillVanillaAudio(form);
         return form.finish();
     }
@@ -1789,15 +1933,60 @@ public final class AcousticStudioScreen extends AAScreen {
         String ticksSuffix = " " + str("unit.ticks");
         form.add((x, y, w) -> new AANumberField(x, y, w, tr("inspector.cooldown"), 0,
                 SoundCueProfile.MAX_COOLDOWN_TICKS, state.cooldownTicks, ticksSuffix, v -> state.cooldownTicks = v));
-        if (state.mode == PlaybackMode.SHUFFLE_PLAYLIST) {
+        boolean scatter = state.mode == PlaybackMode.SCATTER;
+        if (InspectorRules.showsGaps(state.mode, state.kind)) {
+            String gapTip = scatter ? "inspector.gap.scatter" : "inspector.gap.playlist";
             form.add(number("inspector.min_gap", 0, SoundCueProfile.MAX_GAP_TICKS, state.minGapTicks, ticksSuffix,
-                    v -> state.minGapTicks = v));
+                    gapTip, v -> state.minGapTicks = v));
             form.add(number("inspector.max_gap", 0, SoundCueProfile.MAX_GAP_TICKS, state.maxGapTicks, ticksSuffix,
-                    v -> state.maxGapTicks = v));
+                    gapTip, v -> state.maxGapTicks = v));
         }
-        if (state.mode == PlaybackMode.LAYERED) {
+        if (InspectorRules.showsScatterRadius(state.mode, state.kind)) {
+            form.add((x, y, w) -> new AASlider(x, y, w, tr("inspector.scatter_radius"),
+                    SoundCueProfile.MIN_SCATTER_RADIUS, SoundCueProfile.MAX_SCATTER_RADIUS, 0.5f, state.scatterRadius,
+                    AASlider.decimals(1, " " + str("unit.blocks")), v -> state.scatterRadius = v)
+                    .defaultValue(SoundCueProfile.DEFAULT_SCATTER_RADIUS).tooltip(tip("inspector.scatter_radius")));
+        }
+        if (InspectorRules.showsClipDelay(state.mode)) {
+            form.add((x, y, w) -> new AANumberField(x, y, w, tr("inspector.clip_delay"), 0, CueClip.MAX_DELAY_TICKS,
+                    state.clip().delayTicks(), ticksSuffix, v -> {
+                        state.setSelectedDelay(v);
+                        // The clip picker shows each clip's wait.
+                        if (clipPicker != null) {
+                            clipPicker.tags(this::delayTag);
+                        }
+                    }).tooltip(tip("inspector.clip_delay")));
+        }
+        if (InspectorRules.showsLayerRule(state.mode)) {
             fillLayer(form);
         }
+        if (InspectorRules.showsTempo(state.mode)) {
+            fillTempo(form);
+        }
+    }
+
+    /**
+     * The beat grid of a layered cue: with a tempo set, layers fade in and out on the next beat or bar instead of at
+     * once. The tempo field's lower end is "off".
+     */
+    private void fillTempo(Form form) {
+        form.add((x, y, w) -> {
+            AANumberField bpm = new AANumberField(x, y, w, tr("inspector.tempo"), (int) Tempo.MIN_BPM,
+                    (int) Tempo.MAX_BPM, 120, " " + str("unit.bpm"), v -> {
+                        state.setTempoBpm(v);
+                        changed();
+                    }).openEnd(0, 120, str("inspector.tempo.off")).tooltip(tip("inspector.tempo"));
+            bpm.setValue(state.tempo.isOff() ? 0 : Math.round(state.tempo.bpm()));
+            return bpm;
+        });
+        BooleanSupplier timed = () -> InspectorRules.tempoDetailsEnabled(state.tempo.bpm());
+        form.add(enabledWhen(timed, number("inspector.beats_per_bar", 1, Tempo.MAX_BEATS_PER_BAR,
+                state.tempo.beatsPerBar(), "", "inspector.beats_per_bar",
+                v -> state.tempo = new Tempo(state.tempo.bpm(), v, state.tempo.quantize()))));
+        form.add(enabledWhen(timed, (x, y, w) -> AADropdown.ofEnum(x, y, w, tr("inspector.quantize"),
+                Tempo.Quantize.class, AcousticStudioScreen::enumName, state.tempo.quantize(),
+                v -> state.tempo = new Tempo(state.tempo.bpm(), state.tempo.beatsPerBar(), v))
+                .tooltip(tip("inspector.quantize"))));
     }
 
     /** Layered music: when the selected clip is audible, and a warning for clips beyond the four that play. */
@@ -1828,16 +2017,180 @@ public final class AcousticStudioScreen extends AAScreen {
                 v -> state.fadeOutMs = Math.round(v)));
         form.add(choice("inspector.space", SpatialMode.class, state.spatialMode, v -> {
             state.spatialMode = v;
-            changed();
+            // The falloff curve (and a binding's sound cone) come and go with positional sound.
+            restructure();
         }));
-        form.add(enabledWhen(() -> state.spatialMode == SpatialMode.POSITIONAL_3D,
-                slider("inspector.rolloff", 4f, 128f, 1f, state.attenuationDistance,
-                        AASlider.integer(" " + str("unit.blocks")), v -> state.attenuationDistance = v)));
+        String blocks = " " + str("unit.blocks");
+        boolean positional = InspectorRules.showsFalloff(state.spatialMode);
+        if (positional) {
+            // The curve editor, with the same two values as plain controls beside it; each keeps the other in step.
+            form.block(form.cols >= 3 ? 2 : 1, AAFalloffGraph.HEIGHT, (x, y, w) -> {
+                AAFalloffGraph graph = new AAFalloffGraph(x, y, w, tr("inspector.falloff_graph"),
+                        AcousticStudioScreen::enumName, blocks, state.falloff, state.attenuationDistance, v -> {
+                            state.attenuationDistance = v;
+                            if (rolloffSlider != null) {
+                                rolloffSlider.setValue(v);
+                            }
+                        }, v -> {
+                            state.falloff = v;
+                            if (falloffDropdown != null) {
+                                falloffDropdown.setValue(v);
+                            }
+                        }).tooltip(tip("inspector.falloff_graph"));
+                falloffGraph = graph;
+                return graph;
+            });
+            form.add((x, y, w) -> {
+                AADropdown<Falloff> curve = AADropdown.ofEnum(x, y, w, tr("inspector.falloff"), Falloff.class,
+                        AcousticStudioScreen::enumName, state.falloff, v -> {
+                            state.falloff = v;
+                            if (falloffGraph != null) {
+                                falloffGraph.setFalloff(v);
+                            }
+                        }).tooltip(tip("inspector.falloff"));
+                falloffDropdown = curve;
+                return curve;
+            });
+        }
+        form.add(enabledWhen(() -> state.spatialMode == SpatialMode.POSITIONAL_3D, (x, y, w) -> {
+            AASlider distance = new AASlider(x, y, w, tr("inspector.rolloff"), FalloffGraphMath.MIN_DISTANCE,
+                    FalloffGraphMath.MAX_DISTANCE, 1f, state.attenuationDistance, AASlider.integer(blocks), v -> {
+                        state.attenuationDistance = v;
+                        if (falloffGraph != null) {
+                            falloffGraph.setDistance(v);
+                        }
+                    }).tooltip(tip("inspector.rolloff"));
+            rolloffSlider = distance;
+            return distance;
+        }));
         if (state.kind == Kind.ZONE) {
             form.add(enabledWhen(() -> state.spatialMode == SpatialMode.POSITIONAL_3D,
                     check(tr("inspector.occlusion"), tip("inspector.occlusion"), state.occlusion,
                             on -> state.occlusion = on)));
         }
+    }
+
+    /**
+     * A binding's sound cone: full volume in front of the source, fading to the "behind" volume outside it. Shown for
+     * positional sound only (UI_2D ignores it), and the angles only once the cone is on.
+     */
+    private void fillDirectivity(Form form) {
+        if (!InspectorRules.showsDirectivity(state.kind, state.spatialMode, state.directivity)) {
+            return;
+        }
+        form.section(tr("inspector.section.directivity"));
+        form.add((x, y, w) -> AAToggle.toggle(x, y, w, tr("inspector.directivity"), state.directivity.enabled(), on -> {
+            state.setDirectivityEnabled(on);
+            restructure();
+        }).tooltip(tip("inspector.directivity")));
+        if (!InspectorRules.showsCone(state.kind, state.spatialMode, state.directivity)) {
+            return;
+        }
+        coneFacingYaw = blockFacingYaw();
+        if (InspectorRules.showsFollowFacing(state.kind)) {
+            form.add(check(tr("inspector.follow_facing"), tip("inspector.follow_facing"),
+                    state.directivity.followFacing(), on -> {
+                        Directivity d = state.directivity;
+                        state.directivity = new Directivity(d.enabled(), on, d.yaw(), d.pitch(), d.innerAngle(),
+                                d.outerAngle(), d.outerGain());
+                        syncCone();
+                        changed();
+                    }));
+        }
+        form.block(1, AAConeDiagram.HEIGHT, (x, y, w) -> {
+            Directivity d = state.directivity;
+            AAConeDiagram diagram = new AAConeDiagram(x, y, w, tr("inspector.cone_diagram"),
+                    str("inspector.cone_diagram.north"), shownYaw(), d.innerAngle(), d.outerAngle(), d.outerGain(),
+                    yaw -> {
+                        aimCone(yaw, state.directivity.pitch());
+                        if (yawSlider != null) {
+                            yawSlider.setValue(yaw);
+                        }
+                    }).tooltip(tip("inspector.cone_diagram"));
+            diagram.setAimable(canEdit && InspectorRules.aimEnabled(state.kind, d));
+            coneDiagram = diagram;
+            return diagram;
+        });
+        AASlider.Formatter degrees = AASlider.integer(str("unit.degrees"));
+        BooleanSupplier aimed = () -> InspectorRules.aimEnabled(state.kind, state.directivity);
+        form.add(enabledWhen(aimed, (x, y, w) -> {
+            AASlider yaw = new AASlider(x, y, w, tr("inspector.cone_yaw"), -180f, 180f, 1f, state.directivity.yaw(),
+                    degrees, v -> {
+                        aimCone(v, state.directivity.pitch());
+                        syncCone();
+                    }).defaultValue(0f).tooltip(tip("inspector.cone_yaw"));
+            yawSlider = yaw;
+            return yaw;
+        }));
+        form.add(enabledWhen(aimed, (x, y, w) -> new AASlider(x, y, w, tr("inspector.cone_pitch"), -90f, 90f, 1f,
+                state.directivity.pitch(), degrees, v -> aimCone(state.directivity.yaw(), v)).defaultValue(0f)
+                .tooltip(tip("inspector.cone_pitch"))));
+        form.add((x, y, w) -> {
+            AASlider inner = new AASlider(x, y, w, tr("inspector.cone_inner"), 0f, 360f, 1f,
+                    state.directivity.innerAngle(), degrees, v -> {
+                        state.setConeInner(v);
+                        if (coneOuterSlider != null) {
+                            coneOuterSlider.setValue(state.directivity.outerAngle());
+                        }
+                        syncCone();
+                    }).defaultValue(90f).tooltip(tip("inspector.cone_inner"));
+            coneInnerSlider = inner;
+            return inner;
+        });
+        form.add((x, y, w) -> {
+            AASlider outer = new AASlider(x, y, w, tr("inspector.cone_outer"), 0f, 360f, 1f,
+                    state.directivity.outerAngle(), degrees, v -> {
+                        state.setConeOuter(v);
+                        if (coneInnerSlider != null) {
+                            coneInnerSlider.setValue(state.directivity.innerAngle());
+                        }
+                        syncCone();
+                    }).defaultValue(180f).tooltip(tip("inspector.cone_outer"));
+            coneOuterSlider = outer;
+            return outer;
+        });
+        form.add((x, y, w) -> new AASlider(x, y, w, tr("inspector.cone_outer_gain"), 0f, 1f, 0.01f,
+                state.directivity.outerGain(), AASlider.percent(), v -> {
+                    Directivity d = state.directivity;
+                    state.directivity = new Directivity(d.enabled(), d.followFacing(), d.yaw(), d.pitch(),
+                            d.innerAngle(), d.outerAngle(), v);
+                    syncCone();
+                }).defaultValue(0.25f).tooltip(tip("inspector.cone_outer_gain")));
+    }
+
+    private void aimCone(float yaw, float pitch) {
+        Directivity d = state.directivity;
+        state.directivity = new Directivity(d.enabled(), d.followFacing(), yaw, pitch, d.innerAngle(), d.outerAngle(),
+                d.outerGain());
+    }
+
+    /** The yaw the diagram draws: the block's own facing while the cone follows it, else the yaw that was set. */
+    private float shownYaw() {
+        Directivity d = state.directivity;
+        return InspectorRules.aimEnabled(state.kind, d) || Float.isNaN(coneFacingYaw) ? d.yaw() : coneFacingYaw;
+    }
+
+    private void syncCone() {
+        AAConeDiagram diagram = coneDiagram;
+        if (diagram != null) {
+            Directivity d = state.directivity;
+            diagram.setCone(shownYaw(), d.innerAngle(), d.outerAngle(), d.outerGain());
+            diagram.setAimable(canEdit && InspectorRules.aimEnabled(state.kind, d));
+        }
+    }
+
+    /** The yaw of the bound block's FACING / HORIZONTAL_FACING, or NaN when it has none or faces up or down. */
+    private float blockFacingYaw() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || !(state.target instanceof BindingTarget.Block block)) {
+            return Float.NaN;
+        }
+        BlockState blockState = mc.level.getBlockState(BlockPos.of(block.pos()));
+        Direction facing = blockState.hasProperty(BlockStateProperties.FACING)
+                ? blockState.getValue(BlockStateProperties.FACING)
+                : blockState.hasProperty(BlockStateProperties.HORIZONTAL_FACING)
+                ? blockState.getValue(BlockStateProperties.HORIZONTAL_FACING) : null;
+        return facing == null || facing.getAxis().isVertical() ? Float.NaN : facing.toYRot();
     }
 
     /** The zone's reverb: a preset and how much of each sound is sent to it. */
@@ -1868,7 +2221,7 @@ public final class AcousticStudioScreen extends AAScreen {
         }));
     }
 
-    private void fillConditions(Form form) {
+    private void fillConditions(Form form, Font f) {
         form.section(tr("inspector.section.conditions"));
         form.add(choice("inspector.time", TimeOfDay.class, state.time, v -> state.time = v));
         form.add(choice("inspector.weather", Weather.class, state.weather, v -> state.weather = v));
@@ -1885,6 +2238,174 @@ public final class AcousticStudioScreen extends AAScreen {
         form.add(number("inspector.min_y", Conditions.Y_MIN, Conditions.Y_MAX, state.minConditionY, "", v -> state.minConditionY = v));
         form.add(number("inspector.max_y", Conditions.Y_MIN, Conditions.Y_MAX, state.maxConditionY, "",
                 v -> state.maxConditionY = v));
+        fillBiomes(form, f);
+        fillScore(form, f);
+        fillAdvancement(form, f);
+    }
+
+    /**
+     * Biomes: one field of ids and #tags separated by commas, with a line under it that says how it was read. What
+     * is typed stays as typed; the draft takes the entries that are valid.
+     */
+    private void fillBiomes(Form form, Font f) {
+        form.wide((x, y, w) -> {
+            AATextField field = new AATextField(f, x, y, w, tr("inspector.biomes"), tr("inspector.biomes.hint"), null);
+            field.setMaxLength(BIOME_TEXT_MAX);
+            field.setValue(biomeText);
+            field.setResponder(s -> {
+                biomeText = s;
+                readBiomes(true);
+            });
+            biomeField = field;
+            return field.tooltip(tip("inspector.biomes"));
+        });
+        form.wide((x, y, w) -> {
+            AALabel status = new AALabel(x, y, w, Component.empty(), AALabel.Kind.BODY);
+            biomeStatus = status;
+            return status;
+        });
+        readBiomes(false);
+    }
+
+    /** Reads the biome field, stores its valid entries into the draft if {@code store}, and reports under it. */
+    private void readBiomes(boolean store) {
+        BiomeEntries.Parsed parsed = BiomeEntries.parse(biomeText, biomeKnown);
+        if (store) {
+            state.setBiomes(parsed.valid());
+        }
+        BiomeEntries.Problem problem = parsed.problem();
+        if (biomeField != null) {
+            biomeField.setInvalid(problem == BiomeEntries.Problem.INVALID);
+        }
+        AALabel status = biomeStatus;
+        if (status == null) {
+            return;
+        }
+        switch (problem) {
+            case INVALID -> status.show(tr("inspector.biomes.invalid", BiomeEntries.brief(parsed.invalid(), 2)),
+                    AALabel.Kind.WARN);
+            case TOO_MANY -> status.show(tr("inspector.biomes.too_many", Conditions.MAX_BIOMES), AALabel.Kind.WARN);
+            case UNKNOWN -> status.show(tr("inspector.biomes.unknown", BiomeEntries.brief(parsed.unknown(), 2)),
+                    AALabel.Kind.WARN);
+            case NONE -> status.show(parsed.valid().isEmpty() ? tr("inspector.biomes.any")
+                    : tr("inspector.biomes.count", parsed.valid().size(), Conditions.MAX_BIOMES), AALabel.Kind.BODY);
+        }
+    }
+
+    /** Says whether a biome id or #tag exists in the world the player is in; null when there is no world. */
+    @Nullable
+    private static Predicate<String> biomeCheck() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) {
+            return null;
+        }
+        Registry<Biome> biomes = mc.level.registryAccess().registryOrThrow(Registries.BIOME);
+        return entry -> {
+            boolean tag = entry.startsWith("#");
+            ResourceLocation id = ResourceLocation.tryParse(tag ? entry.substring(1) : entry);
+            if (id == null) {
+                return false;
+            }
+            return tag ? biomes.getTag(TagKey.create(Registries.BIOME, id)).isPresent() : biomes.containsKey(id);
+        };
+    }
+
+    /**
+     * A scoreboard condition (the server checks it): the objective, whose score (empty: the player's own) and the
+     * range. Either end of the range can be left open.
+     */
+    private void fillScore(Form form, Font f) {
+        form.newline();
+        form.add(check(tr("inspector.score"), tip("inspector.score"), state.scoreCondition != null, on -> {
+            state.setScoreEnabled(on, "");
+            restructure();
+        }));
+        ScoreCondition score = state.scoreCondition;
+        if (score == null) {
+            return;
+        }
+        String open = str("inspector.score.no_limit");
+        form.add((x, y, w) -> {
+            AATextField field = new AATextField(f, x, y, w, tr("inspector.score_objective"),
+                    tr("inspector.score_objective"), null);
+            field.setMaxLength(ScoreCondition.MAX_OBJECTIVE);
+            field.setValue(score.objective());
+            // Without an objective there is nothing to check: the server drops the condition.
+            field.setInvalid(score.objective().isBlank());
+            field.setResponder(s -> {
+                ScoreCondition c = state.scoreCondition;
+                if (c != null) {
+                    state.scoreCondition = new ScoreCondition(s, c.holder(), c.min(), c.max());
+                }
+                field.setInvalid(s.isBlank());
+            });
+            return field.tooltip(tip("inspector.score_objective"));
+        });
+        form.add((x, y, w) -> {
+            AATextField field = new AATextField(f, x, y, w, tr("inspector.score_holder"),
+                    tr("inspector.score_holder.hint"), null);
+            field.setMaxLength(ScoreCondition.MAX_HOLDER);
+            field.setValue(score.holder());
+            field.setResponder(s -> {
+                ScoreCondition c = state.scoreCondition;
+                if (c != null) {
+                    state.scoreCondition = new ScoreCondition(c.objective(), s.strip(), c.min(), c.max());
+                }
+            });
+            return field.tooltip(tip("inspector.score_holder"));
+        });
+        form.add((x, y, w) -> {
+            AANumberField min = new AANumberField(x, y, w, tr("inspector.score_min"), Integer.MIN_VALUE + 1,
+                    Integer.MAX_VALUE, 0, "", v -> {
+                        ScoreCondition c = state.scoreCondition;
+                        if (c != null) {
+                            state.scoreCondition = new ScoreCondition(c.objective(), c.holder(), v, c.max());
+                        }
+                    }).openEnd(Integer.MIN_VALUE, 0, open).tooltip(tip("inspector.score_min"));
+            min.setValue(score.min());
+            return min;
+        });
+        form.add((x, y, w) -> {
+            AANumberField max = new AANumberField(x, y, w, tr("inspector.score_max"), Integer.MIN_VALUE,
+                    Integer.MAX_VALUE - 1, 0, "", v -> {
+                        ScoreCondition c = state.scoreCondition;
+                        if (c != null) {
+                            state.scoreCondition = new ScoreCondition(c.objective(), c.holder(), c.min(), v);
+                        }
+                    }).openEnd(Integer.MAX_VALUE, 0, open).tooltip(tip("inspector.score_max"));
+            max.setValue(score.max());
+            return max;
+        });
+    }
+
+    /** An advancement condition (the server checks it): its id, and whether it must be completed or must not be. */
+    private void fillAdvancement(Form form, Font f) {
+        form.newline();
+        form.add((x, y, w) -> {
+            AATextField field = new AATextField(f, x, y, w, tr("inspector.advancement"),
+                    tr("inspector.advancement.hint"), null);
+            field.setMaxLength(128);
+            field.setValue(advancementText);
+            field.setInvalid(!StudioFormat.idFieldOk(advancementText));
+            field.setResponder(s -> {
+                advancementText = s;
+                state.advancementCondition = StudioFormat.parseId(s);
+                field.setInvalid(!StudioFormat.idFieldOk(s));
+                changed();
+            });
+            return field.tooltip(tip("inspector.advancement"));
+        });
+        form.add(enabledWhen(() -> state.advancementCondition != null, (x, y, w) -> new AADropdown<>(x, y, w,
+                tr("inspector.advancement_state"), true, List.of(Boolean.TRUE, Boolean.FALSE),
+                done -> tr(done ? "inspector.advancement.done" : "inspector.advancement.not_done"),
+                Boolean.valueOf(state.advancementDone), done -> state.advancementDone = done)
+                .tooltip(tip("inspector.advancement_state"))));
+    }
+
+    /** Fills the id fields' text from the draft, after the draft was loaded or restored. */
+    private void syncTexts() {
+        biomeText = BiomeEntries.join(state.biomes);
+        advancementText = state.advancementCondition == null ? "" : state.advancementCondition.toString();
     }
 
     private void fillVanillaAudio(Form form) {
@@ -1936,6 +2457,8 @@ public final class AcousticStudioScreen extends AAScreen {
         if (inspectorPane != null) {
             inspectorScroll = inspectorPane.scrollOffset();
         }
+        // A change made this very tick is still its own undo step; the clamping below is not one.
+        draft.observe(state, ticks, false);
         if (state.kind == Kind.ZONE) {
             boolean flood = state.needsFloodSolve();
             BlockPos origin = state.floodOrigin;
@@ -1953,11 +2476,16 @@ public final class AcousticStudioScreen extends AAScreen {
             int request = ClientNetState.newRequest(result -> onSaved(result, null, binding));
             send(new UpsertBinding(request, binding));
         }
+        syncTexts();
+        draft.resync(state);
         applySentAt = ticks;
         requestRebuild();
     }
 
-    /** The server's answer to Apply. May arrive after the Studio closed; the toast is shown either way. */
+    /**
+     * The server's answer to Apply. May arrive after the Studio closed; the toast is shown and the edit goes into
+     * the undo history either way. A refused edit leaves the history alone.
+     */
     private void onSaved(EditResult result, @Nullable AcousticZone sentZone, @Nullable AcousticBinding sentBinding) {
         Component detail = Component.translatable(result.translationKey(), result.args().toArray());
         if (!result.success()) {
@@ -1965,32 +2493,49 @@ public final class AcousticStudioScreen extends AAScreen {
         } else {
             AAToast.success(tr(sentZone != null ? "toast.zone_saved" : "toast.binding_saved"), detail);
         }
+        Object stored = null;
+        if (result.success()) {
+            // The server's copy has the owner it decided on and, for a flood room, the filled shape.
+            Object sent = sentZone != null ? sentZone : sentBinding;
+            Object cached = sentZone != null ? ClientZoneCache.get().zone(sentZone.id())
+                    : sentBinding != null ? ClientZoneCache.get().bindings().get(sentBinding.id()) : null;
+            stored = cached != null ? cached : sent;
+            Object before = isNew ? null : sentZone != null ? baseZone : baseBinding;
+            if (stored != null && !stored.equals(before)) {
+                StudioSession.history().record(before, stored);
+            }
+        }
         if (closed) {
             return;
         }
         applySentAt = -1;
-        if (result.success()) {
+        if (stored != null) {
             isNew = false;
-            if (sentZone != null) {
-                // The server's copy has the owner it decided on and, for a flood room, the filled shape.
-                AcousticZone stored = ClientZoneCache.get().zone(sentZone.id());
+            if (stored instanceof AcousticZone zone) {
                 boolean untouched = state.needsFloodSolve() || state.toZone().equals(sentZone);
-                baseZone = stored != null ? stored : sentZone;
+                baseZone = zone;
                 if (untouched) {
-                    state.load(baseZone);
+                    state.load(zone);
+                    settled();
                 }
                 ClientSelection.clearBox();
-                ClientSelection.selectZone(baseZone.id());
-            } else if (sentBinding != null) {
-                AcousticBinding stored = ClientZoneCache.get().bindings().get(sentBinding.id());
+                ClientSelection.selectZone(zone.id());
+            } else if (stored instanceof AcousticBinding binding) {
                 boolean untouched = state.toBinding().equals(sentBinding);
-                baseBinding = stored != null ? stored : sentBinding;
+                baseBinding = binding;
                 if (untouched) {
-                    state.load(baseBinding);
+                    state.load(binding);
+                    settled();
                 }
             }
         }
         requestRebuild();
+    }
+
+    /** The draft now equals what is saved: its text fields follow it and there is nothing left to undo in it. */
+    private void settled() {
+        syncTexts();
+        draft.reset(state);
     }
 
     private void deletePressed() {
@@ -2013,11 +2558,17 @@ public final class AcousticStudioScreen extends AAScreen {
         }
         boolean zone = state.kind == Kind.ZONE;
         UUID id = state.id;
+        // What undo brings back: the server's copy as this client last saw it.
+        Object cached = zone ? ClientZoneCache.get().zone(id) : ClientZoneCache.get().bindings().get(id);
+        Object before = cached != null ? cached : zone ? baseZone : baseBinding;
         int request = ClientNetState.newRequest(result -> {
             Component detail = Component.translatable(result.translationKey(), result.args().toArray());
             if (!result.success()) {
                 AAToast.error(tr("toast.rejected"), detail);
                 return;
+            }
+            if (before != null) {
+                StudioSession.history().record(before, null);
             }
             AAToast.success(tr(zone ? "toast.zone_deleted" : "toast.binding_deleted"), detail);
             if (zone && id.equals(ClientSelection.selectedZone())) {
@@ -2038,9 +2589,11 @@ public final class AcousticStudioScreen extends AAScreen {
         }
     }
 
+    /** Back to what is saved. The draft history sees this as one more change, so Undo brings the edits back. */
     private void revert() {
         state.selectedClip = 0;
         loadBase();
+        syncTexts();
         inspectorScroll = 0;
         scheduleEditor();
         requestRebuild();
@@ -2055,6 +2608,169 @@ public final class AcousticStudioScreen extends AAScreen {
         }
         return state.kind == Kind.ZONE ? state.needsFloodSolve() || !state.toZone().equals(baseZone)
                 : !state.toBinding().equals(baseBinding);
+    }
+
+    // ---- undo / redo --------------------------------------------------------------------------------------------
+
+    /** Field-by-field undo applies while this player's own zone or binding is open in the inspector. */
+    private boolean draftActive() {
+        return context.mode() != Mode.LIBRARY && canEdit;
+    }
+
+    /** Ctrl+Z and the Undo button: an unapplied change first, else the newest edit the server accepted. */
+    private void undoPressed() {
+        if (draftActive()) {
+            InspectorState back = draft.undo(state);
+            if (back != null) {
+                restoreDraft(back);
+                return;
+            }
+        }
+        historyStep(true);
+    }
+
+    /** Ctrl+Y, Ctrl+Shift+Z and the Redo button. */
+    private void redoPressed() {
+        if (draftActive()) {
+            InspectorState again = draft.redo(state);
+            if (again != null) {
+                restoreDraft(again);
+                return;
+            }
+        }
+        historyStep(false);
+    }
+
+    /** Puts a snapshot back into the inspector; the clipper reopens only if the clip it shows changed. */
+    private void restoreDraft(InspectorState snapshot) {
+        CueClip shown = state.clip();
+        state.copyFrom(snapshot);
+        syncTexts();
+        if (!state.clip().equals(shown)) {
+            scheduleEditor();
+        }
+        restructure();
+    }
+
+    /**
+     * Sends the newest undoable (or oldest redoable) applied edit back to the server as an ordinary edit packet. The
+     * history is locked until the answer comes and only moves if the server accepted it.
+     */
+    private void historyStep(boolean undo) {
+        EditHistory<Object> history = StudioSession.history();
+        if (undo ? !history.canUndo() : !history.canRedo()) {
+            return;
+        }
+        if (!connected()) {
+            AAToast.error(tr(undo ? "toast.undo_failed" : "toast.redo_failed"), tr("toast.not_connected"));
+            return;
+        }
+        EditHistory.Step<Object> step = undo ? history.beginUndo() : history.beginRedo();
+        if (step == null) {
+            return;
+        }
+        Object restores = step.restores();
+        AcousticZone existing = restores instanceof AcousticZone zone ? ClientZoneCache.get().zone(zone.id()) : null;
+        StudioEdits.ZoneRoute route = restores instanceof AcousticZone zone ? StudioEdits.routeFor(zone, existing)
+                : StudioEdits.ZoneRoute.UPSERT;
+        boolean refilled = route == StudioEdits.ZoneRoute.REFILL;
+        int request = ClientNetState.newRequest(result -> onHistoryResult(history, step, refilled, result));
+        if (restores instanceof AcousticZone zone) {
+            if (refilled) {
+                send(new CreateFloodRoom(request, ((ZoneShape.FloodRoom) zone.shape()).origin(), zone));
+            } else if (route == StudioEdits.ZoneRoute.KEEP_ROOM && existing != null) {
+                send(new UpsertZone(request, zone.withShape(existing.shape())));
+            } else {
+                send(new UpsertZone(request, zone));
+            }
+        } else if (restores instanceof AcousticBinding binding) {
+            send(new UpsertBinding(request, binding));
+        } else {
+            Object gone = Objects.requireNonNull(step.replaces());
+            UUID id = StudioEdits.idOf(gone);
+            send(gone instanceof AcousticZone ? new DeleteZone(request, id) : new DeleteBinding(request, id));
+        }
+        StudioSession.stepSent();
+    }
+
+    /** The server's answer to an undo or redo. May arrive after the Studio closed. */
+    private void onHistoryResult(EditHistory<Object> history, EditHistory.Step<Object> step, boolean refilled,
+                                 EditResult result) {
+        Object restores = step.restores();
+        boolean deletes = restores == null;
+        Object subject = deletes ? Objects.requireNonNull(step.replaces()) : restores;
+        UUID id = StudioEdits.idOf(subject);
+        // Taking back a creation that somebody already deleted has nothing left to do: that counts as done.
+        boolean accepted = result.success() || (deletes && NOT_FOUND.equals(result.translationKey()));
+        Object stored = null;
+        if (accepted && !deletes) {
+            stored = subject instanceof AcousticZone ? ClientZoneCache.get().zone(id)
+                    : ClientZoneCache.get().bindings().get(id);
+        }
+        if (!history.complete(step, accepted, stored)) {
+            if (!accepted) {
+                AAToast.error(tr(step.undo() ? "toast.undo_failed" : "toast.redo_failed"),
+                        Component.translatable(result.translationKey(), result.args().toArray()));
+            }
+            return;
+        }
+        AAToast.success(tr(step.undo() ? "toast.undone" : "toast.redone"), historyDetail(step, refilled));
+        if (deletes && subject instanceof AcousticZone && id.equals(ClientSelection.selectedZone())) {
+            ClientSelection.selectZone(null);
+        }
+        if (closed || context.mode() == Mode.LIBRARY || !id.equals(state.id)) {
+            return;
+        }
+        // The record open in the inspector changed under it.
+        if (deletes) {
+            // It is gone from the server; what is shown can be created again.
+            isNew = true;
+        } else {
+            Object now = stored != null ? stored : subject;
+            if (now instanceof AcousticZone zone) {
+                baseZone = zone;
+            } else {
+                baseBinding = (AcousticBinding) now;
+            }
+            isNew = false;
+            if (!draft.canUndo()) {
+                // No unapplied work to protect: show what is saved now.
+                CueClip shown = state.clip();
+                loadBase();
+                settled();
+                if (!state.clip().equals(shown)) {
+                    scheduleEditor();
+                }
+            }
+        }
+        restructure();
+    }
+
+    /** One line for the toast: what an undo or redo did, and to what. */
+    private static Component historyDetail(EditHistory.Step<Object> step, boolean refilled) {
+        Object subject = step.restores() != null ? step.restores() : step.replaces();
+        String label = subject == null ? "" : StudioEdits.labelOf(subject);
+        if (refilled) {
+            return tr("history.refilled", label);
+        }
+        boolean undo = step.undo();
+        return tr(switch (step.entry().kind()) {
+            case CREATE -> undo ? "history.removed" : "history.created";
+            case DELETE -> undo ? "history.restored" : "history.deleted";
+            case EDIT -> undo ? "history.reverted" : "history.reapplied";
+        }, label);
+    }
+
+    /** Enables Undo and Redo while there is something for them to do. Runs every tick; allocates nothing. */
+    private void refreshHistoryButtons() {
+        EditHistory<Object> history = StudioSession.history();
+        boolean drafting = draftActive();
+        if (undoButton != null) {
+            undoButton.active = (drafting && draft.canUndo()) || history.canUndo();
+        }
+        if (redoButton != null) {
+            redoButton.active = (drafting && draft.canRedo()) || history.canRedo();
+        }
     }
 
     // ---- now playing drawer -------------------------------------------------------------------------------------
@@ -2293,10 +3009,52 @@ public final class AcousticStudioScreen extends AAScreen {
                 applyButton.active = canEdit;
             }
         }
+        if (draftActive()) {
+            draft.observe(state, ticks, mouseHeld);
+        }
+        refreshHistoryButtons();
         if (ticks % NOW_PLAYING_TICKS == 0) {
             refreshNowPlaying();
             unsaved = computeUnsaved();
         }
+    }
+
+    // ---- input --------------------------------------------------------------------------------------------------
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (Screen.hasControlDown() && !Screen.hasAltDown() && popup() == null) {
+            if (keyCode == GLFW.GLFW_KEY_Z) {
+                if (Screen.hasShiftDown()) {
+                    redoPressed();
+                } else {
+                    undoPressed();
+                }
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_Y) {
+                redoPressed();
+                return true;
+            }
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0) {
+            // While the button is down, whatever changes is one gesture and so one undo step.
+            mouseHeld = true;
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button == 0) {
+            mouseHeld = false;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     // ---- paint --------------------------------------------------------------------------------------------------
@@ -2493,6 +3251,7 @@ public final class AcousticStudioScreen extends AAScreen {
     public void removed() {
         super.removed();
         closed = true;
+        mouseHeld = false;
         closeEditor();
         stopPreview();
         MasterVolume.saveIfChanged();

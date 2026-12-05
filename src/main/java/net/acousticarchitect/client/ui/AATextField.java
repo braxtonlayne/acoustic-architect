@@ -19,6 +19,9 @@ public class AATextField extends EditBox implements AATickable {
     @Nullable
     private final AAIcon icon;
     private final int padLeft;
+    @Nullable
+    private AATooltip tooltip;
+    private boolean invalid;
 
     public AATextField(Font font, int x, int y, int width, Component narration, @Nullable Component hint,
                        @Nullable AAIcon icon) {
@@ -35,6 +38,23 @@ public class AATextField extends EditBox implements AATickable {
 
     public AATextField(Font font, int x, int y, int width, Component narration) {
         this(font, x, y, width, narration, null, null);
+    }
+
+    public AATextField tooltip(@Nullable Component text) {
+        tooltip = text == null ? null : AATooltip.of(text);
+        return this;
+    }
+
+    /** Marks what is typed as not usable: the text and the frame turn red until it is fixed. */
+    public void setInvalid(boolean next) {
+        if (next != invalid) {
+            invalid = next;
+            setTextColor(next ? AATheme.DANGER_TEXT : AATheme.TEXT);
+        }
+    }
+
+    public boolean isInvalid() {
+        return invalid;
     }
 
     @Override
@@ -54,8 +74,8 @@ public class AATextField extends EditBox implements AATickable {
         }
         int x = getX(), y = getY();
         boolean focused = isFocused();
-        AATheme.well(g, x, y, width, height, focused ? AATheme.ACCENT : isHovered ? AATheme.BORDER_STRONG
-                : AATheme.BORDER);
+        AATheme.well(g, x, y, width, height, invalid ? AATheme.DANGER_BORDER : focused ? AATheme.ACCENT
+                : isHovered ? AATheme.BORDER_STRONG : AATheme.BORDER);
         if (icon != null) {
             icon.draw(g, x + PAD, y + (height - AAIcon.SIZE) / 2, focused ? AATheme.TEXT_DIM : AATheme.TEXT_MUTED);
         }
@@ -63,6 +83,9 @@ public class AATextField extends EditBox implements AATickable {
         g.pose().translate(padLeft, (height - 8) / 2f, 0f);
         super.renderWidget(g, mouseX, mouseY, partialTick);
         g.pose().popPose();
+        if (tooltip != null) {
+            tooltip.update(isHovered);
+        }
     }
 
     @Override

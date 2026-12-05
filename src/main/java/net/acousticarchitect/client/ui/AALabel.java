@@ -19,7 +19,7 @@ import org.jetbrains.annotations.Nullable;
 public class AALabel extends AbstractWidget {
     public enum Kind { SECTION, BODY, VALUE, WARN }
 
-    private final Kind kind;
+    private Kind kind;
     private String text = "";
     private int textWidth;
     private boolean dirty = true;
@@ -37,6 +37,18 @@ public class AALabel extends AbstractWidget {
     public void setMessage(Component message) {
         super.setMessage(message);
         dirty = true;
+    }
+
+    /**
+     * Changes the text and how it is shown, for a status line that turns into a warning. A section heading has its
+     * own height, so a label cannot become one (or stop being one) after it was made.
+     */
+    public void show(Component message, Kind next) {
+        if ((kind == Kind.SECTION) != (next == Kind.SECTION)) {
+            throw new IllegalArgumentException("a label cannot change to or from a section heading");
+        }
+        kind = next;
+        setMessage(message);
     }
 
     @Override

@@ -2,6 +2,7 @@ package net.acousticarchitect.client.screen;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.acousticarchitect.core.binding.AcousticBinding;
@@ -19,6 +20,7 @@ import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.cue.Tempo;
 import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
+import net.acousticarchitect.core.predicate.ScoreCondition;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
 import net.acousticarchitect.core.zone.Falloff;
@@ -115,13 +117,11 @@ public final class InspectorState {
     public ResourceLocation dimension;
     public int minConditionY = Conditions.Y_MIN, maxConditionY = Conditions.Y_MAX;
     /** Biome ids / #tags the player must be in (empty = any); at most {@link Conditions#MAX_BIOMES}. */
-    public List<String> biomes = new ArrayList<>();
-    /**
-     * Score and advancement conditions are set with commands or data packs, not in the Studio; they are kept here
-     * so editing a zone or binding does not drop them.
-     */
+    public final List<String> biomes = new ArrayList<>();
+    /** A scoreboard score that must be in a range (the server checks it); null for none. */
     @Nullable
-    public net.acousticarchitect.core.predicate.ScoreCondition scoreCondition;
+    public ScoreCondition scoreCondition;
+    /** An advancement the player must have completed or, with {@link #advancementDone} off, must not have. */
     @Nullable
     public ResourceLocation advancementCondition;
     public boolean advancementDone = true;
@@ -386,7 +386,7 @@ public final class InspectorState {
         dimension = c.dimension();
         minConditionY = c.minY();
         maxConditionY = c.maxY();
-        biomes = new ArrayList<>(c.biomes());
+        setBiomes(c.biomes());
         scoreCondition = c.score();
         advancementCondition = c.advancement();
         advancementDone = c.advancement() == null || c.advancementDone();
@@ -469,5 +469,212 @@ public final class InspectorState {
 
     public void moveSelectedClip(int delta) {
         selectedClip = Playlist.move(clips, selectedClip, delta);
+    }
+
+    // ---- snapshots (undo) ---------------------------------------------------------------------------------------
+
+    /** A separate draft equal to this one. */
+    public InspectorState copy() {
+        InspectorState c = new InspectorState();
+        c.copyFrom(this);
+        return c;
+    }
+
+    /**
+     * Makes this draft equal to {@code o}. Allocates nothing (the lists are refilled in place), so a snapshot can
+     * follow a slider drag tick by tick. Every field must be listed here and in {@link #sameAs}: the tests go through
+     * the fields by reflection and fail for one that is missing.
+     */
+    public void copyFrom(InspectorState o) {
+        kind = o.kind;
+        id = o.id;
+        ownerUuid = o.ownerUuid;
+        ownerName = o.ownerName;
+        label = o.label;
+        shapeType = o.shapeType;
+        minX = o.minX;
+        minY = o.minY;
+        minZ = o.minZ;
+        maxX = o.maxX;
+        maxY = o.maxY;
+        maxZ = o.maxZ;
+        centerX = o.centerX;
+        centerY = o.centerY;
+        centerZ = o.centerZ;
+        radius = o.radius;
+        bottomY = o.bottomY;
+        topY = o.topY;
+        floodRoom = o.floodRoom;
+        floodOrigin = o.floodOrigin;
+        reflood = o.reflood;
+        channel = o.channel;
+        priority = o.priority;
+        fadeInMs = o.fadeInMs;
+        fadeOutMs = o.fadeOutMs;
+        spatialMode = o.spatialMode;
+        attenuationDistance = o.attenuationDistance;
+        muteVanillaSound = o.muteVanillaSound;
+        triggersMask = o.triggersMask;
+        suppressVanillaMusic = o.suppressVanillaMusic;
+        silenceZone = o.silenceZone;
+        silencedCategoriesMask = o.silencedCategoriesMask;
+        occlusion = o.occlusion;
+        reverbPreset = o.reverbPreset;
+        reverbMix = o.reverbMix;
+        falloff = o.falloff;
+        target = o.target;
+        proximityRadius = o.proximityRadius;
+        directivity = o.directivity;
+        entityUuid = o.entityUuid;
+        entityType = o.entityType;
+        entityName = o.entityName;
+        time = o.time;
+        weather = o.weather;
+        maxSkyLight = o.maxSkyLight;
+        maxBlockLight = o.maxBlockLight;
+        dimension = o.dimension;
+        minConditionY = o.minConditionY;
+        maxConditionY = o.maxConditionY;
+        refill(biomes, o.biomes);
+        scoreCondition = o.scoreCondition;
+        advancementCondition = o.advancementCondition;
+        advancementDone = o.advancementDone;
+        cueName = o.cueName;
+        refill(clips, o.clips);
+        selectedClip = o.selectedClip;
+        mode = o.mode;
+        volume = o.volume;
+        basePitch = o.basePitch;
+        pitchVariance = o.pitchVariance;
+        volumeVariance = o.volumeVariance;
+        cooldownTicks = o.cooldownTicks;
+        minGapTicks = o.minGapTicks;
+        maxGapTicks = o.maxGapTicks;
+        analogMapping = o.analogMapping;
+        scatterRadius = o.scatterRadius;
+        tempo = o.tempo;
+    }
+
+    private static <T> void refill(List<T> into, List<T> from) {
+        if (into == from) {
+            return;
+        }
+        into.clear();
+        for (int i = 0; i < from.size(); i++) {
+            into.add(from.get(i));
+        }
+    }
+
+    /** True if every field equals {@code o}'s. Allocation-free. */
+    public boolean sameAs(InspectorState o) {
+        return kind == o.kind && id.equals(o.id) && ownerUuid.equals(o.ownerUuid) && ownerName.equals(o.ownerName)
+                && label.equals(o.label) && shapeType == o.shapeType
+                && minX == o.minX && minY == o.minY && minZ == o.minZ
+                && maxX == o.maxX && maxY == o.maxY && maxZ == o.maxZ
+                && Double.compare(centerX, o.centerX) == 0 && Double.compare(centerY, o.centerY) == 0
+                && Double.compare(centerZ, o.centerZ) == 0 && Float.compare(radius, o.radius) == 0
+                && Float.compare(bottomY, o.bottomY) == 0 && Float.compare(topY, o.topY) == 0
+                // A solved room is only ever replaced by another one: the same room is the same object.
+                && floodRoom == o.floodRoom && floodOrigin.equals(o.floodOrigin) && reflood == o.reflood
+                && channel == o.channel && priority == o.priority && fadeInMs == o.fadeInMs
+                && fadeOutMs == o.fadeOutMs && spatialMode == o.spatialMode
+                && Float.compare(attenuationDistance, o.attenuationDistance) == 0
+                && muteVanillaSound == o.muteVanillaSound && triggersMask == o.triggersMask
+                && suppressVanillaMusic == o.suppressVanillaMusic && silenceZone == o.silenceZone
+                && silencedCategoriesMask == o.silencedCategoriesMask && occlusion == o.occlusion
+                && reverbPreset == o.reverbPreset && Float.compare(reverbMix, o.reverbMix) == 0
+                && falloff == o.falloff && Objects.equals(target, o.target)
+                && Float.compare(proximityRadius, o.proximityRadius) == 0 && directivity.equals(o.directivity)
+                && Objects.equals(entityUuid, o.entityUuid) && Objects.equals(entityType, o.entityType)
+                && Objects.equals(entityName, o.entityName) && time == o.time && weather == o.weather
+                && maxSkyLight == o.maxSkyLight && maxBlockLight == o.maxBlockLight
+                && Objects.equals(dimension, o.dimension) && minConditionY == o.minConditionY
+                && maxConditionY == o.maxConditionY && sameList(biomes, o.biomes)
+                && Objects.equals(scoreCondition, o.scoreCondition)
+                && Objects.equals(advancementCondition, o.advancementCondition)
+                && advancementDone == o.advancementDone && cueName.equals(o.cueName) && sameList(clips, o.clips)
+                && selectedClip == o.selectedClip && mode == o.mode && Float.compare(volume, o.volume) == 0
+                && Float.compare(basePitch, o.basePitch) == 0 && Float.compare(pitchVariance, o.pitchVariance) == 0
+                && Float.compare(volumeVariance, o.volumeVariance) == 0 && cooldownTicks == o.cooldownTicks
+                && minGapTicks == o.minGapTicks && maxGapTicks == o.maxGapTicks && analogMapping == o.analogMapping
+                && Float.compare(scatterRadius, o.scatterRadius) == 0 && tempo.equals(o.tempo);
+    }
+
+    private static <T> boolean sameList(List<T> a, List<T> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            // Clips are records over more records: unchanged ones are the same objects, so compare by identity first.
+            if (a.get(i) != b.get(i) && !a.get(i).equals(b.get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // ---- wave I data --------------------------------------------------------------------------------------------
+
+    /** Replaces the biome list (at most {@link Conditions#MAX_BIOMES} entries are kept). */
+    public void setBiomes(List<String> entries) {
+        biomes.clear();
+        for (int i = 0; i < entries.size() && i < Conditions.MAX_BIOMES; i++) {
+            biomes.add(entries.get(i));
+        }
+    }
+
+    /** Sets how long the selected clip of a SEQUENCE waits (ticks, kept in 0..{@link CueClip#MAX_DELAY_TICKS}). */
+    public void setSelectedDelay(int ticks) {
+        int clamped = Math.max(0, Math.min(CueClip.MAX_DELAY_TICKS, ticks));
+        CueClip current = clips.get(selectedClip);
+        if (current.delayTicks() != clamped) {
+            clips.set(selectedClip, current.withDelayTicks(clamped));
+        }
+    }
+
+    /**
+     * Sets the tempo of a LAYERED cue: 0 (or less) switches the grid off, anything else is kept within
+     * {@link Tempo#MIN_BPM}..{@link Tempo#MAX_BPM}.
+     */
+    public void setTempoBpm(float bpm) {
+        float b = bpm <= 0f ? 0f : Math.max(Tempo.MIN_BPM, Math.min(Tempo.MAX_BPM, bpm));
+        tempo = new Tempo(b, tempo.beatsPerBar(), tempo.quantize());
+    }
+
+    /** Switches the score condition on (any score of {@code objective} counts until a range is set) or off. */
+    public void setScoreEnabled(boolean on, String objective) {
+        if (!on) {
+            scoreCondition = null;
+        } else if (scoreCondition == null) {
+            scoreCondition = new ScoreCondition(objective, "", Integer.MIN_VALUE, Integer.MAX_VALUE);
+        }
+    }
+
+    /** Sets the cone's inner angle and keeps the outer angle at least as wide, as the server would. */
+    public void setConeInner(float inner) {
+        Directivity d = directivity;
+        directivity = new Directivity(d.enabled(), d.followFacing(), d.yaw(), d.pitch(), inner,
+                Math.max(inner, d.outerAngle()), d.outerGain());
+    }
+
+    /** Sets the cone's outer angle and keeps the inner angle no wider. */
+    public void setConeOuter(float outer) {
+        Directivity d = directivity;
+        directivity = new Directivity(d.enabled(), d.followFacing(), d.yaw(), d.pitch(),
+                Math.min(d.innerAngle(), outer), outer, d.outerGain());
+    }
+
+    /**
+     * Switches the cone on or off. A cone that was never set up (both angles 360) starts as a 90 degree beam inside
+     * a 180 degree falloff with a quarter of the volume behind, so switching it on is audible at once.
+     */
+    public void setDirectivityEnabled(boolean on) {
+        Directivity d = directivity;
+        if (on && d.innerAngle() >= 360f && d.outerAngle() >= 360f) {
+            directivity = new Directivity(true, d.followFacing(), d.yaw(), d.pitch(), 90f, 180f, 0.25f);
+        } else {
+            directivity = new Directivity(on, d.followFacing(), d.yaw(), d.pitch(), d.innerAngle(), d.outerAngle(),
+                    d.outerGain());
+        }
     }
 }

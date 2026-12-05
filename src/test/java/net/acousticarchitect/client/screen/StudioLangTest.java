@@ -21,9 +21,11 @@ import net.acousticarchitect.core.cue.AnalogMapping;
 import net.acousticarchitect.core.cue.LayerRule;
 import net.acousticarchitect.core.cue.PlaybackMode;
 import net.acousticarchitect.core.cue.SoundCueProfile;
+import net.acousticarchitect.core.cue.Tempo;
 import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ReverbPreset;
 import net.acousticarchitect.core.zone.ShapeType;
 import net.acousticarchitect.core.zone.SpatialMode;
@@ -75,6 +77,8 @@ class StudioLangTest {
         shown.addAll(List.of(BindingTrigger.values()));
         shown.addAll(List.of(InspectorState.EntityScope.values()));
         shown.addAll(List.of(AudioImporter.Stage.values()));
+        shown.addAll(List.of(Falloff.values()));
+        shown.addAll(List.of(Tempo.Quantize.values()));
         for (Enum<?> value : shown) {
             assertTranslated(StudioKeys.enumKey(value));
         }
@@ -112,6 +116,49 @@ class StudioLangTest {
                 "the warning says how many clips play");
         String explained = lang.get(StudioKeys.TOOLTIP + "inspector.layer").getAsString();
         assertTrue(explained.contains("fades in") && explained.indexOf('.') < 0, "one plain sentence: " + explained);
+    }
+
+    @Test
+    void waveOneControlsAreNamedAndExplained() {
+        // Every control added for scatter, sequences, tempo, falloff, sound cones and the new conditions has a
+        // name and a tooltip under the same key.
+        for (String key : List.of("undo", "redo", "inspector.scatter_radius", "inspector.clip_delay",
+                "inspector.tempo", "inspector.beats_per_bar", "inspector.quantize", "inspector.falloff",
+                "inspector.falloff_graph", "inspector.directivity", "inspector.follow_facing",
+                "inspector.cone_diagram", "inspector.cone_yaw", "inspector.cone_pitch", "inspector.cone_inner",
+                "inspector.cone_outer", "inspector.cone_outer_gain", "inspector.biomes", "inspector.score",
+                "inspector.score_objective", "inspector.score_holder", "inspector.score_min",
+                "inspector.score_max", "inspector.advancement", "inspector.advancement_state")) {
+            assertTranslated(StudioKeys.SCREEN + key);
+            assertTranslated(StudioKeys.TOOLTIP + key);
+        }
+        for (String key : List.of("toast.undone", "toast.redone", "toast.undo_failed", "toast.redo_failed",
+                "playlist.delay_none", "inspector.tempo.off", "unit.bpm", "unit.degrees",
+                "inspector.section.directivity", "inspector.cone_diagram.north", "inspector.biomes.hint",
+                "inspector.biomes.any", "inspector.score_holder.hint", "inspector.score.no_limit",
+                "inspector.advancement.hint", "inspector.advancement.done", "inspector.advancement.not_done")) {
+            assertTranslated(StudioKeys.SCREEN + key);
+        }
+        for (String key : List.of("playlist.step", "inspector.gap.playlist", "inspector.gap.scatter",
+                "inspector.rolloff")) {
+            assertTranslated(StudioKeys.TOOLTIP + key);
+        }
+    }
+
+    @Test
+    void messagesWithAPlaceholderHaveOne() {
+        for (String key : List.of("history.removed", "history.created", "history.restored", "history.deleted",
+                "history.reverted", "history.reapplied", "history.refilled", "playlist.delay_tag",
+                "inspector.biomes.invalid", "inspector.biomes.too_many", "inspector.biomes.unknown")) {
+            assertTranslated(StudioKeys.SCREEN + key);
+            String text = lang.get(StudioKeys.SCREEN + key).getAsString();
+            assertEquals(text.indexOf("%s"), text.lastIndexOf("%s"), key + " takes one value");
+            assertTrue(text.contains("%s"), key + " says what it is about");
+        }
+        String count = lang.get(StudioKeys.SCREEN + "inspector.biomes.count").getAsString();
+        assertEquals("3 of 8 biomes or tags; any one of them is enough", String.format(Locale.ROOT, count, 3, 8));
+        assertEquals("after 1.5 s", String.format(Locale.ROOT,
+                lang.get(StudioKeys.SCREEN + "playlist.delay_tag").getAsString(), StudioFormat.seconds(30)));
     }
 
     @Test
