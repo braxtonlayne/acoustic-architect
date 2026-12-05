@@ -32,6 +32,7 @@ import net.acousticarchitect.network.s2c.PredicateTableSync;
 import net.acousticarchitect.network.s2c.ServerSettings;
 import net.acousticarchitect.network.s2c.StopBindingCue;
 import net.acousticarchitect.network.s2c.UploadStatus;
+import net.acousticarchitect.network.s2c.GroupSync;
 import net.acousticarchitect.network.s2c.WorldBindingsSync;
 import net.acousticarchitect.network.s2c.ZoneRemove;
 import net.acousticarchitect.network.s2c.ZoneUpsert;
@@ -100,7 +101,8 @@ public final class AANetwork {
         s2c(id++, DiscStop.class, DiscStop::encode, DiscStop::decode, DiscStop::handle);
         c2s(id++, BurnDisc.class, BurnDisc::encode, BurnDisc::decode, BurnDisc::handle);
         // Protocol 3 (wave J).
-        s2c(id, WorldBindingsSync.class, WorldBindingsSync::encode, WorldBindingsSync::decode, WorldBindingsSync::handle);
+        s2c(id++, WorldBindingsSync.class, WorldBindingsSync::encode, WorldBindingsSync::decode, WorldBindingsSync::handle);
+        s2c(id, GroupSync.class, GroupSync::encode, GroupSync::decode, GroupSync::handle);
     }
 
     /** Sends a message to one player without allocating a distributor. */

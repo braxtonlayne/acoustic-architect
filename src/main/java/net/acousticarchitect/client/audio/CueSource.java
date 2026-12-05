@@ -43,6 +43,17 @@ public record CueSource(Object origin, UUID id, UUID ownerUuid, String ownerName
                 whileInside, centerX, centerY, centerZ, Falloff.LINEAR, Directivity.OFF);
     }
 
+    /** The group of the zone or binding this was made from ({@code ""} = none, or another origin). Allocation-free. */
+    public String group() {
+        if (origin instanceof AcousticZone zone) {
+            return zone.group();
+        }
+        if (origin instanceof AcousticBinding b) {
+            return b.group();
+        }
+        return "";
+    }
+
     public static CueSource of(AcousticZone zone) {
         ZoneShape s = zone.shape();
         return new CueSource(zone, zone.id(), zone.ownerUuid(), zone.ownerName(), zone.label(), false, zone.channel(),

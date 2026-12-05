@@ -125,6 +125,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     private MixerPlanner.StartResult lastFailure = MixerPlanner.StartResult.FAILED;
 
     private AcousticMixer() {
+        planner.setGroups(ClientZoneCache.get().groups()); // disabled groups fade out at the next presence update
     }
 
     public static AcousticMixer get() {
@@ -807,8 +808,11 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         proximitySeen.add(binding.id());
         if (proximityActiveSet.add(binding.id())) {
             proximityActive.add(binding.id());
-            fire(binding, BindingTrigger.ENTITY_PROXIMITY, entity.getX(), entity.getY(0.5), entity.getZ(),
-                    entity.getId(), -1);
+            // ENTITY_PROXIMITY fires on this client only, so its chance is rolled here, once per approach
+            if (!binding.cue().isChancy() || binding.cue().passesChance(random.nextFloat())) {
+                fire(binding, BindingTrigger.ENTITY_PROXIMITY, entity.getX(), entity.getY(0.5), entity.getZ(),
+                        entity.getId(), -1);
+            }
         }
     }
 

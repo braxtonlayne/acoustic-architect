@@ -13,6 +13,8 @@ import javax.annotation.Nullable;
 import net.acousticarchitect.core.binding.BindingTrigger;
 import net.acousticarchitect.core.cue.ConditionContext;
 import net.acousticarchitect.core.cue.PlaybackMode;
+import net.acousticarchitect.core.cue.SoundCueProfile;
+import net.acousticarchitect.core.group.GroupState;
 import net.acousticarchitect.core.spatial.ScatterPoint;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
@@ -49,7 +51,10 @@ import net.acousticarchitect.core.zone.Channel;
  *       leaving cuts it, pending clips included. Scheduling needs {@link #tick} once per client tick.</li>
  *   <li>LAYERED plans like LOOP (one playback, one sound id); the executor starts all of its stems under that id and
  *       reports the end once, when the last stem is gone.</li>
- *   <li>Muted creators/zones are treated as not there; {@code cooldownTicks} limits how often a source can start an
+ *   <li>Chance: a zone rolls its cue's {@code chance} per sting, per WHILE_INSIDE entry of a one-shot, session cue or
+ *       sequence, per shuffle clip and per scatter voice; a binding fire was rolled by the server already.</li>
+ *   <li>Muted creators/zones and sources in a disabled group ({@link #setGroups}) are treated as not there;
+ *       {@code cooldownTicks} limits how often a source can start an
  *       event.</li>
  * </ul>
  * Allocation-free once warm: playbacks are pooled and every collection is reused. Single-threaded (client thread).
@@ -231,6 +236,7 @@ public final class MixerPlanner {
     private final ObjectArrayList<Playback> voices = new ObjectArrayList<>();
     private final double[] scatterOut = new double[3];
     private final LongSupplier rng;
+    private GroupState groups = new GroupState();
 
     private long tick;
     private long epoch;
@@ -244,6 +250,38 @@ public final class MixerPlanner {
         this.rng = random::nextLong;
         lastFire.defaultReturnValue(Long.MIN_VALUE / 2);
         lastClipOf.defaultReturnValue(-1);
+    }
+
+    /**
+     * The disabled groups to honour (the client's {@code ClientZoneCache.groups()}, kept and read live). A source in a
+     * disabled group is treated like a muted one: it is not inside, its events are dropped and what plays fades out
+     * over the source's fade-out at the next {@link #update}.
+     */
+    public void setGroups(GroupState groups) {
+        this.groups = groups;
+    }
+
+    /** Muted by the player's blocklist or in a disabled group. Allocation-free. */
+    private boolean silenced(CueSource src) {
+        return mutes.isMuted(src) || !groups.isEnabled(src.group());
+    }
+
+    /**
+     * The client-side chance roll of a zone (see {@code SoundCueProfile#chance}): once per ON_ENTER/ON_EXIT sting,
+     * once per entry of a WHILE_INSIDE one-shot, session cue or sequence, once per clip of a WHILE_INSIDE shuffle
+     * playlist and once per voice of a SCATTER zone. Bindings are rolled by the server. A cue with chance 1 never
+     * draws a number, so the clip choices of existing cues are unchanged.
+     */
+    private boolean rollChance(CueSource src) {
+        SoundCueProfile cue = src.cue();
+        return !cue.isChancy() || cue.passesChance(random.nextFloat());
+    }
+
+    /** A random silent gap of the cue, {@code minGapTicks..maxGapTicks}. */
+    private int gapTicks(CueSource src) {
+        int min = src.cue().minGapTicks();
+        int max = Math.max(min, src.cue().maxGapTicks());
+        return min + (max > min ? random.nextInt(max - min + 1) : 0);
     }
 
     // ------------------------------------------------------------------------------------------------ presence
@@ -267,14 +305,14 @@ public final class MixerPlanner {
         nowIds.clear();
         for (int i = 0; i < inside.size(); i++) {
             CueSource src = inside.get(i);
-            if (mutes.isMuted(src) || !src.conditions().test(ctx) || !nowIds.add(src.id())) {
+            if (silenced(src) || !src.conditions().test(ctx) || !nowIds.add(src.id())) {
                 continue;
             }
             nowList.add(src);
         }
         for (int i = 0; i < nowList.size(); i++) {
             CueSource src = nowList.get(i);
-            if (src.enter() && !prevIds.contains(src.id())) {
+            if (src.enter() && !prevIds.contains(src.id()) && rollChance(src)) {
                 fireEvent(src, true, null, 0, 0, 0, -1, Float.NaN, Float.NaN);
             }
         }
@@ -282,7 +320,7 @@ public final class MixerPlanner {
             CueSource src = prevList.get(i);
             if (!nowIds.contains(src.id())) {
                 consumed.remove(src.id());
-                if (src.exit() && !mutes.isMuted(src)) {
+                if (src.exit() && !silenced(src) && rollChance(src)) {
                     fireEvent(src, true, null, src.centerX(), src.centerY(), src.centerZ(), -1, Float.NaN, Float.NaN);
                 }
             }
@@ -306,12 +344,24 @@ public final class MixerPlanner {
     private void dropMutedEvents() {
         for (int i = live.size() - 1; i >= 0; i--) {
             Playback p = live.get(i);
-            if (p.event && mutes.isMuted(p.src)) {
+            if (p.event && silenced(p.src)) {
                 retire(p);
                 live.remove(i);
                 recycle(p);
             }
         }
+        for (int i = voices.size() - 1; i >= 0; i--) {
+            if (silenced(voices.get(i).src)) {
+                stopVoices(voices.get(i).src.id()); // a binding's scatter voices (a zone's go with its scheduler)
+                i = Math.min(i, voices.size());
+            }
+        }
+    }
+
+    /** WHILE_INSIDE modes that play once per entry and so roll their chance once per entry. */
+    private static boolean rollsPerEntry(PlaybackMode mode) {
+        return mode == PlaybackMode.ONE_SHOT || mode == PlaybackMode.ONCE_PER_PLAYER_SESSION
+                || mode == PlaybackMode.SEQUENCE;
     }
 
     private void syncContinuous() {
@@ -337,6 +387,10 @@ public final class MixerPlanner {
                 }
             }
             if (p == null) {
+                if (rollsPerEntry(src.cue().mode()) && !rollChance(src)) {
+                    consumed.add(src.id()); // the roll failed: silent until the next entry
+                    continue;
+                }
                 p = obtain();
                 p.src = src;
                 p.event = false;
@@ -382,7 +436,7 @@ public final class MixerPlanner {
                            int entityId, float pitch,
                            float volume) {
         UUID id = src.id();
-        if (mutes.isMuted(src)) {
+        if (silenced(src)) {
             return;
         }
         PlaybackMode mode = src.cue().mode();
@@ -604,6 +658,13 @@ public final class MixerPlanner {
         }
         CueSource src = p.src;
         PlaybackMode mode = src.cue().mode();
+        if (!p.event && mode == PlaybackMode.SHUFFLE_PLAYLIST && !rollChance(src)) {
+            // the roll failed: this clip is skipped; the playlist keeps its channel and waits for the next gap
+            p.active = true;
+            p.soundId = -1;
+            p.gapUntil = tick + gapTicks(src);
+            return;
+        }
         p.clipIndex = pickClip(p);
         p.fadeInTicks = p.firstClip ? FadeEnvelope.msToTicks(src.fadeInMs()) : 0;
         if (!p.event) {
@@ -715,7 +776,7 @@ public final class MixerPlanner {
         int max = Math.max(min, src.cue().maxGapTicks());
         int gap = min + (max > min ? random.nextInt(max - min + 1) : 0);
         p.nextAt = tick + Math.max(1, Math.max(gap, src.cue().cooldownTicks()));
-        if (voiceCount(src.id()) < SCATTER_VOICE_CAP && voices.size() < SCATTER_GLOBAL_CAP) {
+        if (voiceCount(src.id()) < SCATTER_VOICE_CAP && voices.size() < SCATTER_GLOBAL_CAP && rollChance(src)) {
             spawnVoice(src, null, src.centerX(), src.centerY(), src.centerZ(), Float.NaN, Float.NaN);
         }
     }

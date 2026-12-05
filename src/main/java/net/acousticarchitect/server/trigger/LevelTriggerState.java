@@ -18,6 +18,7 @@ public final class LevelTriggerState implements BlockTriggerDetector.PowerProbe,
     final ServerLevel level;
     final AcousticSavedData data;
     final BlockTriggerDetector detector;
+    private final BooleanEdge thunder = new BooleanEdge();
     private final BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
     private final BlockPos.MutableBlockPos neighbor = new BlockPos.MutableBlockPos();
     private final BlockPos.MutableBlockPos around = new BlockPos.MutableBlockPos();
@@ -38,6 +39,11 @@ public final class LevelTriggerState implements BlockTriggerDetector.PowerProbe,
 
     public BlockTriggerDetector detector() {
         return detector;
+    }
+
+    /** Records whether the dimension is thundering now; true on a change (never on the first tick seen). */
+    boolean thunderEdge(boolean thundering) {
+        return thunder.update(thundering);
     }
 
     /**
@@ -97,10 +103,10 @@ public final class LevelTriggerState implements BlockTriggerDetector.PowerProbe,
         return best;
     }
 
-    /** Fires a block binding: sound at the block centre. */
+    /** Fires a block binding: sound at the block centre (unless its group is off or its chance roll fails). */
     @Override
     public void fire(AcousticBinding binding, BindingTrigger trigger, long pos, int analogPower) {
-        CueSender.play(level, binding, trigger, BlockPos.getX(pos) + 0.5, BlockPos.getY(pos) + 0.5,
+        CueSender.fire(level, data.groups(), binding, trigger, BlockPos.getX(pos) + 0.5, BlockPos.getY(pos) + 0.5,
                 BlockPos.getZ(pos) + 0.5, -1, analogPower);
     }
 

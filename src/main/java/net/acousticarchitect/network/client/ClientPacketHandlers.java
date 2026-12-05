@@ -18,6 +18,7 @@ import net.acousticarchitect.network.s2c.DiscPlay;
 import net.acousticarchitect.network.s2c.DiscStop;
 import net.acousticarchitect.network.s2c.EditResult;
 import net.acousticarchitect.network.s2c.EntityBindingsSync;
+import net.acousticarchitect.network.s2c.GroupSync;
 import net.acousticarchitect.network.s2c.LibraryList;
 import net.acousticarchitect.network.s2c.PlayBindingCue;
 import net.acousticarchitect.network.s2c.PredicateBitsSync;
@@ -83,6 +84,11 @@ public final class ClientPacketHandlers {
         for (AcousticBinding binding : message.bindings()) {
             cache.putBinding(binding);
         }
+    }
+
+    /** Disabled groups changed: the mixer sees the new state on its next presence update and fades out what is off. */
+    public static void onGroupSync(GroupSync message) {
+        message.applyTo(ClientZoneCache.get().groups());
     }
 
     public static void onPlayCue(PlayBindingCue message) {
