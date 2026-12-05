@@ -32,6 +32,15 @@ public interface PcmSource extends AutoCloseable {
     /** Rewinds to the clip start, re-applying the intro and the fade-in. */
     void restart();
 
+    /**
+     * Moves the play position {@code elapsedFrames} into the clip's timeline (the intro, then the loop region
+     * repeating), as if the clip had been playing that long; used by synced playback right after opening. False when
+     * the clip stays at its start (a non-looping clip already past its end there, or a source that cannot seek).
+     */
+    default boolean seekTimeline(long elapsedFrames) {
+        return false;
+    }
+
     /** Releases native resources. Idempotent. */
     @Override
     void close();

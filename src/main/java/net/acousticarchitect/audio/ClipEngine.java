@@ -67,6 +67,32 @@ final class ClipEngine {
         return true;
     }
 
+    /**
+     * Jumps {@code elapsed} frames into the clip's timeline (intro, then the loop region repeating; see
+     * {@link SyncedTimeline#positionFrame}). False, leaving the clip at its start, when a non-looping clip is already
+     * past its end there or the source cannot seek. Call right after a {@link #restart}.
+     */
+    boolean seekTimeline(long elapsed) {
+        if (eof) {
+            return false;
+        }
+        if (elapsed <= 0L) {
+            return true;
+        }
+        long pos = SyncedTimeline.positionFrame(elapsed, start, end, loopStart, loop);
+        if (pos == SyncedTimeline.PAST_END || pos < 0L || pos >= end) {
+            return false;
+        }
+        if (!raw.seek(pos)) {
+            restart();
+            return false;
+        }
+        cur = pos;
+        firstPass = !SyncedTimeline.inLoopRegion(elapsed, start, end);
+        progressed = false;
+        return true;
+    }
+
     int read(float[] out, int maxFrames) {
         if (maxFrames <= 0 || eof) {
             return 0;

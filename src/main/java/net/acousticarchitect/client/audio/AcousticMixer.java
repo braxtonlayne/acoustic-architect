@@ -275,7 +275,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         }
         AcousticSoundInstance inst = begin(p.src(), p.clipIndex(), p.soundId(), p.loop(), p.fadeInTicks(),
                 p.pitchOverride(), p.volumeOverride(), p.x(), p.y(), p.z(), p.entityId(), p.trigger(), true,
-                p.scatter());
+                p.scatter(), p.loop() && !p.scatter());
         return inst == null ? lastFailure : MixerPlanner.StartResult.STARTED;
     }
 
@@ -313,7 +313,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     private AcousticSoundInstance begin(CueSource src, int clipIndex, int soundId, boolean loop, int fadeInTicks,
                                         float pitchOverride, float volumeOverride, double bx, double by, double bz,
                                         int entityId, @Nullable BindingTrigger trigger, boolean allowStatic,
-                                        boolean scatter) {
+                                        boolean scatter, boolean syncable) {
         Minecraft mc = Minecraft.getInstance();
         SoundCueProfile cue = src.cue();
         CueClip clip = cue.clips().get(Math.min(Math.max(clipIndex, 0), cue.clips().size() - 1));
@@ -342,6 +342,9 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
             lastFailure = MixerPlanner.StartResult.PENDING; // every streaming slot is taken; ask again shortly
             return null;
         }
+        if (syncable) {
+            syncIfShared(mc, src, inst);
+        }
         SoundManager sounds = mc.getSoundManager();
         sounds.play(inst);
         if (!sounds.isActive(inst)) {
@@ -352,6 +355,16 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         live.add(inst);
         routeReverb(inst);
         return inst;
+    }
+
+    /**
+     * Synced playback: a looping zone cue with {@code syncedStart} joins the zone's shared timeline (see
+     * {@link AcousticSoundInstance#syncTo}). Bindings, stings, scatter voices and previews always start at the top.
+     */
+    private static void syncIfShared(Minecraft mc, CueSource src, AcousticSoundInstance inst) {
+        if (src.origin() instanceof AcousticZone zone && zone.syncedStart() && mc.level != null) {
+            inst.syncTo(mc.level.getGameTime(), zone.syncAnchorTick(), mc.getFrameTime());
+        }
     }
 
     /** Finds the audio of one clip; null (with {@link #lastFailure} set) while it downloads or when it is missing. */
@@ -429,6 +442,9 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
                         stemAudio[i], category, x, y, z, p.entityId(), p.loop(), requested, maxVolume, pitch,
                         p.fadeInTicks(), true);
                 stems[i] = inst;
+                if (p.loop()) {
+                    syncIfShared(mc, src, inst); // every stem seeks the same timeline, so they stay in step
+                }
                 if (!inst.isStatic()) {
                     streaming++;
                 }
@@ -1136,12 +1152,13 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     @Nullable
     public AcousticSoundInstance playPreview(CueSource src, int clipIndex, boolean loop, double x, double y, double z) {
         return begin(src, clipIndex, nextPreviewId--, loop, FadeEnvelope.msToTicks(src.fadeInMs()), Float.NaN, Float.NaN,
-                x, y, z, -1, null, false, false);
+                x, y, z, -1, null, false, false, false);
     }
 
     /** Dev smoke test: plays one clip once, as a static sound when it is short enough. */
     @Nullable
     AcousticSoundInstance playOneShot(CueSource src, int clipIndex, double x, double y, double z) {
-        return begin(src, clipIndex, nextPreviewId--, false, 0, Float.NaN, Float.NaN, x, y, z, -1, null, true, false);
+        return begin(src, clipIndex, nextPreviewId--, false, 0, Float.NaN, Float.NaN, x, y, z, -1, null, true, false,
+                false);
     }
 }

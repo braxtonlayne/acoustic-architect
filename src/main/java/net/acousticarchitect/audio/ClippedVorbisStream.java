@@ -116,6 +116,14 @@ public final class ClippedVorbisStream implements PcmSource {
     }
 
     @Override
+    public boolean seekTimeline(long elapsedFrames) {
+        if (closed) {
+            throw new IllegalStateException("stream is closed");
+        }
+        return engine.seekTimeline(elapsedFrames);
+    }
+
+    @Override
     public boolean isEof() {
         return engine.isEof();
     }

@@ -8,6 +8,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 import net.acousticarchitect.AAConfig;
 import net.acousticarchitect.core.CoreCodec;
+import net.acousticarchitect.core.access.Editor;
 import net.acousticarchitect.core.binding.AcousticBinding;
 import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.BindingTrigger;
@@ -87,7 +88,8 @@ public final class ZoneService {
         if (existing == null) {
             return Result.fail("error.acoustic_architect.not_found");
         }
-        Denial denial = ZoneRules.checkOwnership(existing.ownerUuid(), player.getUUID(), Perms.level(player));
+        Denial denial = ZoneRules.checkOwnership(existing.ownerUuid(), existing.editors(), player.getUUID(),
+                Perms.level(player));
         if (denial == null) {
             denial = reachToShape(player, existing.shape());
         }
@@ -143,7 +145,8 @@ public final class ZoneService {
         int permission = Perms.level(player);
         AcousticZone zone = incoming.sanitized();
         AcousticZone existing = data.getZone(zone.id());
-        Denial denial = ZoneRules.checkOwnership(existing == null ? null : existing.ownerUuid(), player.getUUID(),
+        Denial denial = ZoneRules.checkOwnership(existing == null ? null : existing.ownerUuid(),
+                existing == null ? List.of() : existing.editors(), player.getUUID(),
                 permission);
         if (denial != null) {
             return Result.denied(denial);
@@ -180,6 +183,8 @@ public final class ZoneService {
         AcousticZone saved = zone.withCue(cue.profile());
         saved = existing == null ? saved.withOwner(player.getUUID(), player.getGameProfile().getName())
                 : saved.withOwner(existing.ownerUuid(), existing.ownerName());
+        saved = saved.withEditors(ZoneRules.editorsAfterSave(existing == null ? null : existing.ownerUuid(),
+                existing == null ? List.of() : existing.editors(), saved.editors(), player.getUUID(), permission));
         saved = withSyncAnchor(saved, level);
         ZoneShape oldShape = existing == null ? null : existing.shape();
         data.putZone(saved);
@@ -229,7 +234,8 @@ public final class ZoneService {
         int permission = Perms.level(player);
         AcousticBinding binding = incoming.sanitized();
         AcousticBinding existing = data.getBinding(binding.id());
-        Denial denial = ZoneRules.checkOwnership(existing == null ? null : existing.ownerUuid(), player.getUUID(),
+        Denial denial = ZoneRules.checkOwnership(existing == null ? null : existing.ownerUuid(),
+                existing == null ? List.of() : existing.editors(), player.getUUID(),
                 permission);
         if (denial != null) {
             return Result.denied(denial);
@@ -293,6 +299,8 @@ public final class ZoneService {
         AcousticBinding saved = binding.withCue(cue.profile());
         saved = existing == null ? saved.withOwner(player.getUUID(), player.getGameProfile().getName())
                 : saved.withOwner(existing.ownerUuid(), existing.ownerName());
+        saved = saved.withEditors(ZoneRules.editorsAfterSave(existing == null ? null : existing.ownerUuid(),
+                existing == null ? List.of() : existing.editors(), saved.editors(), player.getUUID(), permission));
         storeBinding(level, data, existing, saved);
         return Result.ok("message.acoustic_architect.binding_saved", saved.label());
     }
@@ -305,7 +313,8 @@ public final class ZoneService {
         if (existing == null) {
             return Result.fail("error.acoustic_architect.not_found");
         }
-        Denial denial = ZoneRules.checkOwnership(existing.ownerUuid(), player.getUUID(), Perms.level(player));
+        Denial denial = ZoneRules.checkOwnership(existing.ownerUuid(), existing.editors(), player.getUUID(),
+                Perms.level(player));
         if (denial != null) {
             return Result.denied(denial);
         }
@@ -332,7 +341,7 @@ public final class ZoneService {
         int permission = Perms.level(actor);
         AcousticZone zone = data.getZone(id);
         if (zone != null) {
-            Denial denial = ZoneRules.checkOwnership(zone.ownerUuid(), actor.getUUID(), permission);
+            Denial denial = ZoneRules.checkOwnership(zone.ownerUuid(), zone.editors(), actor.getUUID(), permission);
             if (denial != null) {
                 return Result.denied(denial);
             }
@@ -341,7 +350,8 @@ public final class ZoneService {
         }
         AcousticBinding binding = data.getBinding(id);
         if (binding != null) {
-            Denial denial = ZoneRules.checkOwnership(binding.ownerUuid(), actor.getUUID(), permission);
+            Denial denial = ZoneRules.checkOwnership(binding.ownerUuid(), binding.editors(), actor.getUUID(),
+                    permission);
             if (denial != null) {
                 return Result.denied(denial);
             }
@@ -349,6 +359,81 @@ public final class ZoneService {
             return Result.ok("message.acoustic_architect.binding_deleted");
         }
         return Result.fail("error.acoustic_architect.not_found");
+    }
+
+    // =====================================================================================================
+    // Shared editing (trusted editors)
+    // =====================================================================================================
+
+    /**
+     * Adds a trusted editor to a zone or binding of {@code level} (the {@code /acoustic editors} command): only the
+     * owner or an op may. No reach or claim checks (the command is the owner's remote control, like delete); the zone's
+     * sync timeline is left alone. Re-adding a listed player refreshes the stored name.
+     *
+     * @param actor      the player running it ({@code Util.NIL_UUID} for the console, with permission 4)
+     * @param permission the actor's permission level
+     */
+    public static Result addEditor(ServerLevel level, UUID actor, int permission, UUID id, Editor editor) {
+        return changeEditors(level, actor, permission, id, editor.id(), editor);
+    }
+
+    /** Removes a trusted editor by UUID; see {@link #addEditor}. */
+    public static Result removeEditor(ServerLevel level, UUID actor, int permission, UUID id, UUID editor) {
+        return changeEditors(level, actor, permission, id, editor, null);
+    }
+
+    private static Result changeEditors(ServerLevel level, UUID actor, int permission, UUID id, UUID who,
+                                        @Nullable Editor add) {
+        AcousticSavedData data = AcousticSavedData.get(level);
+        AcousticZone zone = data.getZone(id);
+        AcousticBinding binding = zone == null ? data.getBinding(id) : null;
+        if (zone == null && binding == null) {
+            return Result.fail("error.acoustic_architect.not_found");
+        }
+        UUID owner = zone != null ? zone.ownerUuid() : binding.ownerUuid();
+        List<Editor> editors = zone != null ? zone.editors() : binding.editors();
+        String label = zone != null ? zone.label() : binding.label();
+        Denial denial = ZoneRules.checkManageEditors(owner, editors, actor, permission);
+        if (denial != null) {
+            return Result.denied(denial);
+        }
+        List<Editor> changed;
+        String name;
+        if (add != null) {
+            if (owner.equals(who)) {
+                return Result.fail("commands.acoustic_architect.editors.is_owner", add.name(), label);
+            }
+            changed = ZoneRules.withEditorAdded(editors, add);
+            if (changed == null) {
+                return Result.fail("commands.acoustic_architect.editors.full", label,
+                        Integer.toString(Editor.MAX_EDITORS));
+            }
+            name = add.name();
+        } else {
+            name = editorName(editors, who);
+            changed = ZoneRules.withEditorRemoved(editors, who);
+            if (changed == editors) {
+                return Result.fail("commands.acoustic_architect.editors.not_listed", who.toString(), label);
+            }
+        }
+        if (zone != null) {
+            AcousticZone saved = zone.withEditors(changed);
+            data.putZone(saved);
+            ZoneSync.zoneUpserted(level, zone.shape(), saved);
+        } else {
+            storeBinding(level, data, binding, binding.withEditors(changed));
+        }
+        return Result.ok(add != null ? "commands.acoustic_architect.editors.added"
+                : "commands.acoustic_architect.editors.removed", name, label);
+    }
+
+    private static String editorName(List<Editor> editors, UUID id) {
+        for (Editor e : editors) {
+            if (e.id().equals(id)) {
+                return e.name();
+            }
+        }
+        return id.toString();
     }
 
     private static void storeBinding(ServerLevel level, AcousticSavedData data, @Nullable AcousticBinding existing,
@@ -540,7 +625,7 @@ public final class ZoneService {
         data.zones().collectAt(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, found);
         int permission = Perms.level(player);
         for (AcousticZone zone : found) {
-            if (ZoneRules.mayModify(zone.ownerUuid(), player.getUUID(), permission)) {
+            if (ZoneRules.mayModify(zone.ownerUuid(), zone.editors(), player.getUUID(), permission)) {
                 return Optional.of(ReelData.fromZone(zone));
             }
         }
@@ -574,7 +659,7 @@ public final class ZoneService {
         AcousticBinding own = null;
         if (there != null) {
             for (AcousticBinding b : there) {
-                if (b.ownerUuid().equals(player.getUUID())) {
+                if (b.isOwnerOrEditor(player.getUUID())) {
                     own = b;
                     break;
                 }
