@@ -218,6 +218,42 @@ class MotionRuntimeTest {
     }
 
     @Test
+    void syncedElapsedTicksCountFromTheAnchor() {
+        assertEquals(0L, MovingSource.syncedElapsedTicks(1000L, 0L), "no anchor: start at 0");
+        assertEquals(0L, MovingSource.syncedElapsedTicks(900L, 1000L), "clock behind the anchor: 0");
+        assertEquals(0L, MovingSource.syncedElapsedTicks(1000L, 1000L));
+        assertEquals(250L, MovingSource.syncedElapsedTicks(1250L, 1000L));
+        assertEquals(Long.MAX_VALUE - 1, MovingSource.syncedElapsedTicks(Long.MAX_VALUE, 1L));
+    }
+
+    @Test
+    void playersJoiningAtDifferentTimesShareTheRoutePoint() {
+        long anchor = 5_000L;
+        // a 4x4 square LOOP at 4 b/s (80 ticks a circuit); A joins at tick 5 030, B at 5 517
+        MotionPath square = path(MotionPath.Mode.LOOP, 4f, 0, 0, 0, 4, 0, 0, 4, 0, 4, 0, 0, 4);
+        MovingSource a = new MovingSource();
+        a.start(square, 0f, 10, 64, 10);
+        a.setElapsedTicks(MovingSource.syncedElapsedTicks(5_030L, anchor));
+        MovingSource b = new MovingSource();
+        b.start(square, 0f, 10, 64, 10);
+        b.setElapsedTicks(MovingSource.syncedElapsedTicks(5_517L, anchor));
+        ticks(a, 5_517 - 5_030); // A keeps playing until B joins
+        assertEquals(a.x(), b.x(), 1e-6);
+        assertEquals(a.z(), b.z(), 1e-6);
+        assertEquals(a.vx(), b.vx(), 1e-9);
+        ticks(a, 13);
+        ticks(b, 13);
+        assertEquals(a.x(), b.x(), 1e-6);
+        assertEquals(a.z(), b.z(), 1e-6);
+        // ONCE clamps: joining long after the end puts the sound at the last point, still
+        MovingSource late = new MovingSource();
+        late.start(path(MotionPath.Mode.ONCE, 2f, 0, 0, 0, 6, 0, 0), 0f, 0, 0, 0);
+        late.setElapsedTicks(MovingSource.syncedElapsedTicks(anchor + 10_000L, anchor));
+        assertEquals(6, late.x(), EPS);
+        assertEquals(0, late.vx(), EPS);
+    }
+
+    @Test
     void everyRouteModeHasAHudKey() throws Exception {
         String lang = Files.readString(Path.of("src/main/resources/assets/acoustic_architect/lang/en_us.json"),
                 StandardCharsets.UTF_8);
