@@ -5,6 +5,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import net.acousticarchitect.AcousticArchitect;
 import net.acousticarchitect.core.CoreCodec;
+import net.acousticarchitect.network.c2s.BurnDisc;
 import net.acousticarchitect.network.c2s.CreateFloodRoom;
 import net.acousticarchitect.network.c2s.DeleteBinding;
 import net.acousticarchitect.network.c2s.DeleteZone;
@@ -19,6 +20,8 @@ import net.acousticarchitect.network.s2c.AudioUnavailable;
 import net.acousticarchitect.network.s2c.BindingRemove;
 import net.acousticarchitect.network.s2c.BindingUpsert;
 import net.acousticarchitect.network.s2c.ChunkAcousticData;
+import net.acousticarchitect.network.s2c.DiscPlay;
+import net.acousticarchitect.network.s2c.DiscStop;
 import net.acousticarchitect.network.s2c.EditResult;
 import net.acousticarchitect.network.s2c.EntityBindingsSync;
 import net.acousticarchitect.network.s2c.LibraryList;
@@ -90,7 +93,11 @@ public final class AANetwork {
         // Added after the first release of the list above: new messages go at the end so existing ids never move.
         s2c(id++, OpenTutorial.class, OpenTutorial::encode, OpenTutorial::decode, OpenTutorial::handle);
         s2c(id++, PredicateTableSync.class, PredicateTableSync::encode, PredicateTableSync::decode, PredicateTableSync::handle);
-        s2c(id, PredicateBitsSync.class, PredicateBitsSync::encode, PredicateBitsSync::decode, PredicateBitsSync::handle);
+        s2c(id++, PredicateBitsSync.class, PredicateBitsSync::encode, PredicateBitsSync::decode, PredicateBitsSync::handle);
+        // Wave J: custom discs.
+        s2c(id++, DiscPlay.class, DiscPlay::encode, DiscPlay::decode, DiscPlay::handle);
+        s2c(id++, DiscStop.class, DiscStop::encode, DiscStop::decode, DiscStop::handle);
+        c2s(id, BurnDisc.class, BurnDisc::encode, BurnDisc::decode, BurnDisc::handle);
     }
 
     /** Sends a message to one player without allocating a distributor. */

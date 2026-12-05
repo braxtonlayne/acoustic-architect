@@ -335,7 +335,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
             y = src.binding() || scatter ? by : src.centerY();
             z = src.binding() || scatter ? bz : src.centerZ();
         }
-        SoundSource category = SoundCategories.forCue(src.channel(), trigger);
+        SoundSource category = SoundCategories.forCue(src.channel(), trigger, src.id());
         AcousticSoundInstance inst = new AcousticSoundInstance(src, soundId, clip, located, category, x, y, z,
                 entityId, loop, requested, maxVolume, pitch, fadeInTicks, allowStatic, scatter);
         if (!inst.isStatic() && !reserveStreams(src.priority(), 1)) {
@@ -421,7 +421,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
             y = src.binding() ? p.y() : src.centerY();
             z = src.binding() ? p.z() : src.centerZ();
         }
-        SoundSource category = SoundCategories.forCue(src.channel(), p.trigger());
+        SoundSource category = SoundCategories.forCue(src.channel(), p.trigger(), src.id());
         int streaming = 0;
         for (int i = 0; i < n; i++) {
             if (stemAudio[i] != null) {

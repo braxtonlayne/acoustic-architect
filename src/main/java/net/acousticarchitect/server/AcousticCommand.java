@@ -25,6 +25,8 @@ import net.acousticarchitect.network.AANetwork;
 import net.acousticarchitect.network.s2c.PlayBindingCue;
 import net.acousticarchitect.network.s2c.StopBindingCue;
 import net.acousticarchitect.server.audio.AudioGc;
+import net.acousticarchitect.server.disc.DiscLookup;
+import net.acousticarchitect.server.disc.DiscService;
 import net.acousticarchitect.server.audio.LibraryIndex;
 import net.acousticarchitect.server.trigger.CueSender;
 import net.minecraft.commands.arguments.EntityArgument;
@@ -62,7 +64,7 @@ import net.minecraftforge.fml.common.Mod;
 /**
  * {@code /acousticarchitect tutorial [chapter]} (also {@code /acoustic tutorial}) opens the tutorial for any player.
  * {@code /acoustic}: {@code list [radius]}, {@code delete <id>}, {@code quota [player]}, {@code play}, {@code stop},
- * {@code audio list|gc [confirm]} and
+ * {@code audio list|gc [confirm]}, {@code disc burn|give} and
  * {@code purge player <player>}. All text is translatable under {@code commands.acoustic_architect.*}.
  */
 @Mod.EventBusSubscriber(modid = AcousticArchitect.MOD_ID)
@@ -129,6 +131,7 @@ public final class AcousticCommand {
                                 .executes(ctx -> audioGc(ctx.getSource(), false))
                                 .then(Commands.literal("confirm")
                                         .executes(ctx -> audioGc(ctx.getSource(), true)))))
+                .then(discNode())
                 .then(Commands.literal("export")
                         .requires(source -> source.hasPermission(Perms.OP_LEVEL))
                         .then(Commands.argument("name", StringArgumentType.word())
@@ -148,6 +151,75 @@ public final class AcousticCommand {
                                                 ctx.getSource().getPlayerOrException(),
                                                 StringArgumentType.getString(ctx, "name"),
                                                 BlockPosArgument.getBlockPos(ctx, "pos")))))));
+    }
+
+    // ---- discs ----
+
+    /** Suggests the names of the stored tracks. */
+    private static final SuggestionProvider<CommandSourceStack> DISC_TRACKS = (ctx, builder) -> {
+        String typed = builder.getRemaining();
+        for (DiscLookup.Candidate c : DiscService.candidates()) {
+            if (CommandArgs.matchesPrefix(c.displayName(), typed)) {
+                builder.suggest(c.displayName());
+            }
+        }
+        return builder.buildFuture();
+    };
+
+    /** {@code disc burn <track>} for any player holding a blank disc; {@code disc give <player> <track>} for ops. */
+    private static LiteralArgumentBuilder<CommandSourceStack> discNode() {
+        return Commands.literal("disc")
+                .then(Commands.literal("burn")
+                        .then(Commands.argument("track", StringArgumentType.greedyString())
+                                .suggests(DISC_TRACKS)
+                                .executes(ctx -> discBurn(ctx.getSource(), StringArgumentType.getString(ctx, "track")))))
+                .then(Commands.literal("give")
+                        .requires(source -> source.hasPermission(Perms.OP_LEVEL))
+                        .then(Commands.argument("player", EntityArgument.player())
+                                .then(Commands.argument("track", StringArgumentType.greedyString())
+                                        .suggests(DISC_TRACKS)
+                                        .executes(ctx -> discGive(ctx.getSource(), EntityArgument.getPlayer(ctx, "player"),
+                                                StringArgumentType.getString(ctx, "track"))))));
+    }
+
+    /** The track {@code query} names, or null after telling the source why not. */
+    private static String resolveTrack(CommandSourceStack source, String query) {
+        DiscLookup.Match match = DiscLookup.find(DiscService.candidates(), query);
+        if (match.kind() == DiscLookup.Kind.FOUND) {
+            return match.sha256();
+        }
+        source.sendFailure(Component.translatable(match.kind() == DiscLookup.Kind.AMBIGUOUS
+                ? "commands.acoustic_architect.disc.ambiguous" : "commands.acoustic_architect.disc.unknown", query));
+        return null;
+    }
+
+    private static int discBurn(CommandSourceStack source, String query) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        String sha = resolveTrack(source, query);
+        if (sha == null) {
+            return 0;
+        }
+        ZoneService.Result result = DiscService.burn(player, sha);
+        if (!result.success()) {
+            source.sendFailure(Component.translatable(result.key(), result.args().toArray()));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable(result.key(), result.args().toArray()), false);
+        return 1;
+    }
+
+    private static int discGive(CommandSourceStack source, ServerPlayer target, String query) {
+        String sha = resolveTrack(source, query);
+        if (sha == null) {
+            return 0;
+        }
+        ZoneService.Result result = DiscService.give(target, sha, source.getTextName());
+        if (!result.success()) {
+            source.sendFailure(Component.translatable(result.key(), result.args().toArray()));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable(result.key(), result.args().toArray()), true);
+        return 1;
     }
 
     // ---- tutorial ----

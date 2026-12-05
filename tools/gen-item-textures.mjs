@@ -24,6 +24,33 @@ const SIZE = 16;
 // recipe ingredients so the items sit next to them in the inventory without standing out.
 // ---------------------------------------------------------------------------------------------------------------
 
+// Vanilla music disc silhouette: a 14 px black disc, light from the top left, with a 6 px label and a centre hole.
+const DISC_BODY = {
+  o: '#101014', // outline
+  s: '#6a6a7c', // sheen
+  h: '#454552', // light
+  d: '#26262e', // body
+  e: '#17171c', // shade
+};
+const DISC_ROWS = [
+  '................',
+  '.....oooooo.....',
+  '...oshdddddeo...',
+  '..ohddddddddeo..',
+  '.ohddddddddddeo.',
+  '.ohddlLLmdddddo.',
+  '.ohdlLLLLmddeeo.',
+  '.ohdlLHHLmddeeo.',
+  '.odddLHHLmdeeeo.',
+  '.odddLLLLmdeeeo.',
+  '.oddddmLmmdeeeo.',
+  '.oddddddddeeeeo.',
+  '..odddddddeeeo..',
+  '...oddddeeeeo...',
+  '.....oooooo.....',
+  '................',
+];
+
 export const TEXTURES = {
   // Stick handle (bottom left) -> note-block-wood head (centre) -> amethyst shard tip (top right).
   tuning_baton: {
@@ -104,6 +131,18 @@ export const TEXTURES = {
       '..........SSSS..',
       '................',
     ],
+  },
+
+  // Black vinyl disc with a plain silver label: nothing burned onto it yet.
+  blank_disc: {
+    palette: { ...DISC_BODY, L: '#c4c4cc', l: '#e8e8ee', m: '#8e8e98', H: '#0b0b0f' },
+    rows: DISC_ROWS,
+  },
+
+  // The same disc with a teal label, as burned by the mod (vanilla discs use other label colours).
+  custom_disc: {
+    palette: { ...DISC_BODY, L: '#27b9bd', l: '#8ff3ee', m: '#17707c', H: '#0b0b0f' },
+    rows: DISC_ROWS,
   },
 };
 
