@@ -12,9 +12,13 @@ public final class Playlist {
     private Playlist() {
     }
 
-    /** True for the modes whose cue is a list of clips: a shuffled playlist, or the stems of layered music. */
+    /**
+     * True for the modes whose cue is a list of clips: a shuffled playlist, the stems of layered music, a scatter
+     * pool or a sequence.
+     */
     public static boolean multiClip(PlaybackMode mode) {
-        return mode == PlaybackMode.SHUFFLE_PLAYLIST || mode == PlaybackMode.LAYERED;
+        return mode == PlaybackMode.SHUFFLE_PLAYLIST || mode == PlaybackMode.LAYERED
+                || mode == PlaybackMode.SCATTER || mode == PlaybackMode.SEQUENCE;
     }
 
     /** The most clips a cue in {@code mode} plays: 4 layers, or a full playlist. */

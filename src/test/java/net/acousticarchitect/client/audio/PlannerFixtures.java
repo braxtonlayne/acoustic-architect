@@ -96,6 +96,11 @@ final class PlannerFixtures {
         }
 
         @Override
+        public boolean biomeMatches(java.util.List<String> biomesOrTags) {
+            return true;
+        }
+
+        @Override
         public double y() {
             return 64.0;
         }

@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 import net.acousticarchitect.core.binding.AcousticBinding;
 import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.BindingTrigger;
+import net.acousticarchitect.core.binding.Directivity;
 import net.acousticarchitect.core.cue.AnalogMapping;
 import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.cue.ClipRange;
@@ -15,10 +16,12 @@ import net.acousticarchitect.core.cue.CueClip;
 import net.acousticarchitect.core.cue.LayerRule;
 import net.acousticarchitect.core.cue.PlaybackMode;
 import net.acousticarchitect.core.cue.SoundCueProfile;
+import net.acousticarchitect.core.cue.Tempo;
 import net.acousticarchitect.core.cue.TimeOfDay;
 import net.acousticarchitect.core.cue.Weather;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ReverbPreset;
 import net.acousticarchitect.core.zone.ShapeType;
 import net.acousticarchitect.core.zone.SpatialMode;
@@ -87,11 +90,15 @@ public final class InspectorState {
     public ReverbPreset reverbPreset = ReverbPreset.NONE;
     /** Reverb send level {@code 0..1}; bind a slider here. */
     public float reverbMix;
+    /** Distance falloff of a zone or binding; bind a dropdown here. */
+    public Falloff falloff = Falloff.LINEAR;
 
     // ---- binding only -------------------------------------------------------------------------------------------
     @Nullable
     public BindingTarget target;
     public float proximityRadius = 16f;
+    /** Sound cone of a binding. */
+    public Directivity directivity = Directivity.OFF;
     /** The mob the Studio was opened on, so the scope can go back to it from a rule. */
     @Nullable
     public UUID entityUuid;
@@ -107,6 +114,8 @@ public final class InspectorState {
     @Nullable
     public ResourceLocation dimension;
     public int minConditionY = Conditions.Y_MIN, maxConditionY = Conditions.Y_MAX;
+    /** Biome ids / #tags the player must be in (empty = any); at most {@link Conditions#MAX_BIOMES}. */
+    public List<String> biomes = new ArrayList<>();
 
     // ---- cue ----------------------------------------------------------------------------------------------------
     public String cueName = "";
@@ -116,6 +125,9 @@ public final class InspectorState {
     public float volume = 1f, basePitch = 1f, pitchVariance, volumeVariance;
     public int cooldownTicks, minGapTicks, maxGapTicks;
     public AnalogMapping analogMapping = AnalogMapping.NONE;
+    /** SCATTER radius around a binding's target. */
+    public float scatterRadius = SoundCueProfile.DEFAULT_SCATTER_RADIUS;
+    public Tempo tempo = Tempo.OFF;
 
     public InspectorState() {
         loadCue(SoundCueProfile.DEFAULT);
@@ -143,6 +155,7 @@ public final class InspectorState {
         occlusion = zone.occlusion();
         reverbPreset = zone.acoustics().reverb();
         reverbMix = zone.acoustics().reverbMix();
+        falloff = zone.falloff();
         triggersMask = zone.triggersMask();
         target = null;
         loadCue(zone.cue());
@@ -153,7 +166,7 @@ public final class InspectorState {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape(), channel, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
                 attenuationDistance, occlusion, triggersMask, toCue(), toConditions(),
-                new ZoneAcoustics(reverbPreset, reverbMix));
+                new ZoneAcoustics(reverbPreset, reverbMix), falloff);
     }
 
     /**
@@ -298,6 +311,8 @@ public final class InspectorState {
         attenuationDistance = binding.attenuationDistance();
         muteVanillaSound = binding.muteVanillaSound();
         proximityRadius = binding.proximityRadius();
+        directivity = binding.directivity();
+        falloff = binding.falloff();
         loadCue(binding.cue());
         loadConditions(binding.conditions());
     }
@@ -308,7 +323,7 @@ public final class InspectorState {
         }
         return new AcousticBinding(id, ownerUuid, ownerName, label, target, triggersMask, toCue(), toConditions(),
                 channel, priority, fadeInMs, fadeOutMs, spatialMode, attenuationDistance, muteVanillaSound,
-                proximityRadius);
+                proximityRadius, directivity, falloff);
     }
 
     public boolean hasBindingTrigger(BindingTrigger trigger) {
@@ -362,10 +377,12 @@ public final class InspectorState {
         dimension = c.dimension();
         minConditionY = c.minY();
         maxConditionY = c.maxY();
+        biomes = new ArrayList<>(c.biomes());
     }
 
     public Conditions toConditions() {
-        return new Conditions(time, weather, maxSkyLight, maxBlockLight, dimension, minConditionY, maxConditionY);
+        return new Conditions(time, weather, maxSkyLight, maxBlockLight, dimension, minConditionY, maxConditionY,
+                biomes);
     }
 
     // ---- cue ----------------------------------------------------------------------------------------------------
@@ -384,11 +401,13 @@ public final class InspectorState {
         minGapTicks = cue.minGapTicks();
         maxGapTicks = cue.maxGapTicks();
         analogMapping = cue.analogMapping();
+        scatterRadius = cue.scatterRadius();
+        tempo = cue.tempo();
     }
 
     public SoundCueProfile toCue() {
         return new SoundCueProfile(cueName, clips, mode, volume, basePitch, pitchVariance, volumeVariance,
-                cooldownTicks, minGapTicks, maxGapTicks, analogMapping);
+                cooldownTicks, minGapTicks, maxGapTicks, analogMapping, scatterRadius, tempo);
     }
 
     public CueClip clip() {
@@ -397,7 +416,8 @@ public final class InspectorState {
 
     /** Replaces the selected clip's sound, starting from the whole file. */
     public void setSelectedSource(AudioSourceRef source) {
-        clips.set(selectedClip, new CueClip(source, ClipRange.FULL, clips.get(selectedClip).layer()));
+        CueClip old = clips.get(selectedClip);
+        clips.set(selectedClip, new CueClip(source, ClipRange.FULL, old.layer(), old.delayTicks()));
     }
 
     public void setSelectedClip(CueClip clip) {

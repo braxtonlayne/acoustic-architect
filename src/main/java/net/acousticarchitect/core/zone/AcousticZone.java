@@ -16,7 +16,8 @@ public record AcousticZone(UUID id, UUID ownerUuid, String ownerName, String lab
                            int priority, int fadeInMs, int fadeOutMs, boolean suppressVanillaMusic,
                            boolean muteVanillaSound, boolean silenceZone, int silencedCategoriesMask,
                            SpatialMode spatialMode, float attenuationDistance, boolean occlusion, int triggersMask,
-                           SoundCueProfile cue, Conditions conditions, ZoneAcoustics acoustics) {
+                           SoundCueProfile cue, Conditions conditions, ZoneAcoustics acoustics,
+                           Falloff falloff) {
     public static final int MAX_OWNER_NAME = 16;
     public static final int MAX_LABEL = 48;
     public static final int MAX_FADE_MS = 15000;
@@ -26,6 +27,17 @@ public record AcousticZone(UUID id, UUID ownerUuid, String ownerName, String lab
 
     /** Higher priority first, then smaller volume first, then id. A single shared instance. */
     public static final Comparator<AcousticZone> PRIORITY_ORDER = AcousticZone::compareByPriority;
+
+    /** A zone with {@link Falloff#LINEAR}. */
+    public AcousticZone(UUID id, UUID ownerUuid, String ownerName, String label, ZoneShape shape, Channel channel,
+                        int priority, int fadeInMs, int fadeOutMs, boolean suppressVanillaMusic,
+                        boolean muteVanillaSound, boolean silenceZone, int silencedCategoriesMask,
+                        SpatialMode spatialMode, float attenuationDistance, boolean occlusion, int triggersMask,
+                        SoundCueProfile cue, Conditions conditions, ZoneAcoustics acoustics) {
+        this(id, ownerUuid, ownerName, label, shape, channel, priority, fadeInMs, fadeOutMs, suppressVanillaMusic,
+                muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode, attenuationDistance, occlusion,
+                triggersMask, cue, conditions, acoustics, Falloff.LINEAR);
+    }
 
     public AcousticZone {
         Objects.requireNonNull(id, "id");
@@ -38,6 +50,7 @@ public record AcousticZone(UUID id, UUID ownerUuid, String ownerName, String lab
         Objects.requireNonNull(cue, "cue");
         Objects.requireNonNull(conditions, "conditions");
         Objects.requireNonNull(acoustics, "acoustics");
+        Objects.requireNonNull(falloff, "falloff");
     }
 
     private static int compareByPriority(AcousticZone a, AcousticZone b) {
@@ -68,61 +81,61 @@ public record AcousticZone(UUID id, UUID ownerUuid, String ownerName, String lab
     public AcousticZone withLabel(String v) {
         return new AcousticZone(id, ownerUuid, ownerName, v, shape, channel, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
-                attenuationDistance, occlusion, triggersMask, cue, conditions, acoustics);
+                attenuationDistance, occlusion, triggersMask, cue, conditions, acoustics, falloff);
     }
 
     public AcousticZone withShape(ZoneShape v) {
         return new AcousticZone(id, ownerUuid, ownerName, label, v, channel, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
-                attenuationDistance, occlusion, triggersMask, cue, conditions, acoustics);
+                attenuationDistance, occlusion, triggersMask, cue, conditions, acoustics, falloff);
     }
 
     public AcousticZone withChannel(Channel v) {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape, v, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
-                attenuationDistance, occlusion, triggersMask, cue, conditions, acoustics);
+                attenuationDistance, occlusion, triggersMask, cue, conditions, acoustics, falloff);
     }
 
     public AcousticZone withPriority(int v) {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape, channel, v, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
-                attenuationDistance, occlusion, triggersMask, cue, conditions, acoustics);
+                attenuationDistance, occlusion, triggersMask, cue, conditions, acoustics, falloff);
     }
 
     public AcousticZone withFades(int fadeIn, int fadeOut) {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape, channel, priority, fadeIn, fadeOut,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
-                attenuationDistance, occlusion, triggersMask, cue, conditions, acoustics);
+                attenuationDistance, occlusion, triggersMask, cue, conditions, acoustics, falloff);
     }
 
     public AcousticZone withSuppressVanillaMusic(boolean v) {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape, channel, priority, fadeInMs, fadeOutMs, v,
                 muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode, attenuationDistance, occlusion,
-                triggersMask, cue, conditions, acoustics);
+                triggersMask, cue, conditions, acoustics, falloff);
     }
 
     public AcousticZone withMuteVanillaSound(boolean v) {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape, channel, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, v, silenceZone, silencedCategoriesMask, spatialMode, attenuationDistance,
-                occlusion, triggersMask, cue, conditions, acoustics);
+                occlusion, triggersMask, cue, conditions, acoustics, falloff);
     }
 
     public AcousticZone withSilence(boolean silence, int categoriesMask) {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape, channel, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silence, categoriesMask, spatialMode, attenuationDistance,
-                occlusion, triggersMask, cue, conditions, acoustics);
+                occlusion, triggersMask, cue, conditions, acoustics, falloff);
     }
 
     public AcousticZone withSpatial(SpatialMode mode, float attenuation, boolean occlude) {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape, channel, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, mode, attenuation,
-                occlude, triggersMask, cue, conditions, acoustics);
+                occlude, triggersMask, cue, conditions, acoustics, falloff);
     }
 
     public AcousticZone withTriggersMask(int v) {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape, channel, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
-                attenuationDistance, occlusion, v, cue, conditions, acoustics);
+                attenuationDistance, occlusion, v, cue, conditions, acoustics, falloff);
     }
 
     public AcousticZone withCue(SoundCueProfile v) {
@@ -137,10 +150,16 @@ public record AcousticZone(UUID id, UUID ownerUuid, String ownerName, String lab
                 attenuationDistance, occlusion, triggersMask, cue, v, acoustics);
     }
 
+    public AcousticZone withFalloff(Falloff v) {
+        return new AcousticZone(id, ownerUuid, ownerName, label, shape, channel, priority, fadeInMs, fadeOutMs,
+                suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
+                attenuationDistance, occlusion, triggersMask, cue, conditions, acoustics, v);
+    }
+
     public AcousticZone withAcoustics(ZoneAcoustics v) {
         return new AcousticZone(id, ownerUuid, ownerName, label, shape, channel, priority, fadeInMs, fadeOutMs,
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask, spatialMode,
-                attenuationDistance, occlusion, triggersMask, cue, conditions, v);
+                attenuationDistance, occlusion, triggersMask, cue, conditions, v, falloff);
     }
 
     /** Copy with every field clamped to its legal range; call on all client input. */
@@ -150,7 +169,8 @@ public record AcousticZone(UUID id, UUID ownerUuid, String ownerName, String lab
                 CoreCodec.clamp(fadeInMs, 0, MAX_FADE_MS), CoreCodec.clamp(fadeOutMs, 0, MAX_FADE_MS),
                 suppressVanillaMusic, muteVanillaSound, silenceZone, silencedCategoriesMask & ALL_CATEGORIES_MASK,
                 spatialMode, CoreCodec.clamp(attenuationDistance, 4f, 128f), occlusion,
-                triggersMask & ALL_TRIGGERS_MASK, cue.sanitized(), conditions.sanitized(), acoustics.sanitized());
+                triggersMask & ALL_TRIGGERS_MASK, cue.sanitized(), conditions.sanitized(), acoustics.sanitized(),
+                falloff);
     }
 
     public void write(FriendlyByteBuf buf) {
@@ -174,6 +194,7 @@ public record AcousticZone(UUID id, UUID ownerUuid, String ownerName, String lab
         cue.write(buf);
         conditions.write(buf);
         acoustics.write(buf);
+        CoreCodec.writeEnum(buf, falloff);
     }
 
     public static AcousticZone read(FriendlyByteBuf buf) {
@@ -197,8 +218,9 @@ public record AcousticZone(UUID id, UUID ownerUuid, String ownerName, String lab
         SoundCueProfile cue = SoundCueProfile.read(buf);
         Conditions conditions = Conditions.read(buf);
         ZoneAcoustics acoustics = ZoneAcoustics.read(buf);
+        Falloff falloff = CoreCodec.readEnum(buf, Falloff.values());
         return new AcousticZone(id, owner, ownerName, label, shape, channel, priority, fadeIn, fadeOut, suppress,
-                mute, silence, silencedMask, spatial, attenuation, occlusion, triggers, cue, conditions, acoustics);
+                mute, silence, silencedMask, spatial, attenuation, occlusion, triggers, cue, conditions, acoustics, falloff);
     }
 
     public CompoundTag save() {
@@ -223,6 +245,7 @@ public record AcousticZone(UUID id, UUID ownerUuid, String ownerName, String lab
         tag.put("cue", cue.save());
         tag.put("conditions", conditions.save());
         tag.put("acoustics", acoustics.save());
+        CoreCodec.saveEnum(tag, "falloff", falloff);
         return tag;
     }
 
@@ -236,6 +259,7 @@ public record AcousticZone(UUID id, UUID ownerUuid, String ownerName, String lab
                 tag.getBoolean("occlusion"), tag.getInt("triggers"), SoundCueProfile.load(tag.getCompound("cue")),
                 Conditions.load(tag.getCompound("conditions")),
                 tag.contains("acoustics", Tag.TAG_COMPOUND) ? ZoneAcoustics.load(tag.getCompound("acoustics"))
-                        : ZoneAcoustics.NONE);
+                        : ZoneAcoustics.NONE,
+                Falloff.byName(tag.getString("falloff")));
     }
 }

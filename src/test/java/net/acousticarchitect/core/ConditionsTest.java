@@ -20,6 +20,11 @@ class ConditionsTest {
         static Ctx at(long time) {
             return new Ctx(time, false, false, 0, 0, OVERWORLD, 64);
         }
+
+        @Override
+        public boolean biomeMatches(java.util.List<String> biomesOrTags) {
+            return false;
+        }
     }
 
     private static Conditions time(TimeOfDay t) {

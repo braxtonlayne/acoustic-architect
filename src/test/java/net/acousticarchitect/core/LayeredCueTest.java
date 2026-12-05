@@ -55,7 +55,11 @@ class LayeredCueTest {
     @Test
     void layeredIsAppendedAndRoundTrips() {
         PlaybackMode[] modes = PlaybackMode.values();
-        assertEquals(PlaybackMode.LAYERED, modes[modes.length - 1], "ordinals are serialized: append only");
+        assertEquals(PlaybackMode.SEQUENCE, modes[modes.length - 1], "ordinals are serialized: append only");
+        assertEquals(modes.length - 3, PlaybackMode.LAYERED.ordinal());
+        assertEquals(PlaybackMode.SCATTER, modes[modes.length - 2]);
+        assertFalse(PlaybackMode.SCATTER.loops());
+        assertFalse(PlaybackMode.SEQUENCE.loops());
         assertEquals(3, PlaybackMode.SHUFFLE_PLAYLIST.ordinal());
         assertTrue(PlaybackMode.LAYERED.loops());
         assertTrue(PlaybackMode.LOOP.loops());

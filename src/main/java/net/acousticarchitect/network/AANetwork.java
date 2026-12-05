@@ -39,7 +39,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 /** The mod's single {@link SimpleChannel} and the registration of every message. */
 public final class AANetwork {
     /** Bump when any message layout changes; client and server must match exactly. */
-    public static final String PROTOCOL_VERSION = "1";
+    public static final String PROTOCOL_VERSION = "2";
     /**
      * Upload chunk payload size. A C2S custom payload is capped at 32767 bytes in 1.20.1, so the 32 KiB
      * {@code ChunkedTransferAssembler.CHUNK_SIZE} cannot be used for uploads (downloads, S2C, use it).
