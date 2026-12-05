@@ -10,6 +10,7 @@ import net.acousticarchitect.AAConfig;
 import net.acousticarchitect.AcousticArchitect;
 import net.acousticarchitect.audio.AudioFormatException;
 import net.acousticarchitect.audio.PcmSource;
+import net.acousticarchitect.audio.SyncedTimeline;
 import net.acousticarchitect.core.CoreCodec;
 import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.binding.AcousticBinding;
@@ -140,6 +141,13 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     private float entityPitch;
     private boolean entitySeen;
     private volatile PcmAudioStream stream;
+    // ---- synced playback (wave J): set on the client thread before play, read when the stream opens
+    /** Seconds since the zone's sync anchor when {@link #syncTo} was called; negative when not synced. */
+    private volatile double syncSeconds = -1.0;
+    private volatile long syncNanos;
+    private volatile float syncPitch = 1f;
+    /** Frames the stream was moved into its timeline when it opened (added to {@link #playheadFrames}). */
+    private volatile long syncedFrames;
     /** Measures the heard position for tempo-quantized layer changes; made on first use (client thread). */
     @Nullable
     private PlayheadProbe probe;
@@ -246,6 +254,22 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         refreshVolume();
     }
 
+    /**
+     * Synced playback: when the stream opens it starts {@code (gameTime - anchorTick + partialTick)} ticks into the
+     * clip's timeline (plus the real time the open took), wrapped into the loop region, so every listener hears the
+     * same point. Call on the client thread before the sound is played. Has no effect on a static (unstreamed) sound.
+     */
+    public void syncTo(long gameTime, long anchorTick, float partialTick) {
+        syncPitch = pitch;
+        syncNanos = System.nanoTime();
+        syncSeconds = SyncedTimeline.elapsedSeconds(gameTime, anchorTick, partialTick, 0.0);
+    }
+
+    /** Frames the stream was moved into its timeline by {@link #syncTo} when it opened (0 when not synced). */
+    public long syncedFrames() {
+        return syncedFrames;
+    }
+
     /** Master volume of the mod (config), applied to every instance. */
     public static void setMasterVolume(float v) {
         masterVolume = v;
@@ -330,6 +354,12 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         try {
             PcmSource source = AudioResolver.open(located, Minecraft.getInstance().getResourceManager(), clip.range(),
                     loop, mono, pcmGain);
+            double synced = syncSeconds;
+            if (synced >= 0.0) {
+                double seconds = synced + (System.nanoTime() - syncNanos) / 1.0e9;
+                long frames = SyncedTimeline.elapsedFrames(seconds, source.sampleRate(), syncPitch);
+                syncedFrames = source.seekTimeline(frames) ? frames : 0L;
+            }
             PcmAudioStream s = new PcmAudioStream(source);
             stream = s;
             return s;
@@ -547,7 +577,8 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         if (probe == null) {
             probe = new PlayheadProbe(this);
         }
-        return probe.heardFrames(nowNanos, s, s.getFormat().getFrameSize());
+        long heard = probe.heardFrames(nowNanos, s, s.getFormat().getFrameSize());
+        return heard < 0L ? heard : heard + syncedFrames;
     }
 
     /** Sample rate of the open stream (frames per second of {@link #playheadFrames}), or 0 before it opens. */

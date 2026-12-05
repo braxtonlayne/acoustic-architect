@@ -36,7 +36,9 @@ import net.acousticarchitect.client.ui.AAButton;
 import net.acousticarchitect.client.ui.AAScrollList;
 import net.acousticarchitect.client.ui.AAScrollPane;
 import net.acousticarchitect.client.ui.AATextField;
+import net.acousticarchitect.audio.SyncedTimeline;
 import net.acousticarchitect.core.CoreCodec;
+import net.acousticarchitect.core.access.Editor;
 import net.acousticarchitect.core.binding.AcousticBinding;
 import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.BindingTrigger;
@@ -60,6 +62,9 @@ import net.acousticarchitect.network.client.ClientNetState;
 import net.acousticarchitect.network.s2c.EditResult;
 import net.acousticarchitect.network.s2c.LibraryList;
 import net.acousticarchitect.server.AcousticSavedData;
+import net.acousticarchitect.server.Perms;
+import net.acousticarchitect.server.ZoneRules;
+import net.acousticarchitect.server.ZoneService;
 import net.acousticarchitect.server.audio.AudioService;
 import net.acousticarchitect.server.trigger.TriggerEvents;
 import net.acousticarchitect.server.trigger.TriggerRegistry;
@@ -81,6 +86,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.ServerOpListEntry;
 import net.minecraft.sounds.Musics;
 import net.minecraft.world.Container;
 import net.minecraft.world.Difficulty;
@@ -444,6 +450,8 @@ public final class E2eScenario {
                 step("31 custom music disc: burn, jukebox plays it, comparator, eject and break stop it", this::stepDisc);
                 step("32 sound around corners: an open doorway occludes less than a shut one", this::stepSoundAroundCorners);
                 step("35 echo and tone filter: zone sets the echo slot and source filter", this::stepEchoFilter);
+                step("39 shared editing: an editor can edit, a stranger cannot", this::stepSharedEditing);
+                step("40 synced playback: start offset matches the shared timeline", this::stepSyncedPlayback);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
                 if (res.failed() == 0) {
                     progress.finished(); // everything passed: the next run is a full one
@@ -4608,6 +4616,244 @@ public final class E2eScenario {
                 quietly("time of day", () -> setDayTime(6000L));
                 quietly("delete tempo zone", () -> removeZone(id));
                 quietly("leave tempo zone", this::leaveToHome);
+            }
+        }
+
+        // ---- step 39: shared editing ------------------------------------------------------------------------------
+
+        /** Drops this player to permission level 0 (an ops entry of level 0 overrides the single-player owner's 4). */
+        private void setPlainPlayer(boolean plain) throws Exception {
+            int level = onServer(sv -> {
+                ServerPlayer p = player(sv);
+                if (plain) {
+                    sv.getPlayerList().getOps().add(new ServerOpListEntry(p.getGameProfile(), 0, false));
+                } else {
+                    sv.getPlayerList().getOps().remove(p.getGameProfile());
+                }
+                return Perms.level(p);
+            });
+            check(plain ? level == 0 : level >= Perms.OP_LEVEL, "could not set the player's permission level, it is " + level);
+        }
+
+        /**
+         * 39: a zone and a block binding owned by someone else (a made-up UUID) list this player, as a plain non-op
+         * player, as a trusted editor: the edit goes through but keeps the owner and the editors list whatever the
+         * client sent, the editor cannot share it further, and after the owner's side (an op, by command) removes them
+         * they are a stranger who can neither edit nor delete. Re-added, the editor deletes both.
+         */
+        private void stepSharedEditing() throws Exception {
+            BlockPos center = home.offset(60, 0, 100);
+            BlockPos block = center.offset(4, 0, 0);
+            teleport(center.getX() + 0.5, homeY, center.getZ() + 8.5, 180f, 0f); // within edit reach, outside the zone
+            UUID otherOwner = new UUID(0x3939L, 0x0001L);
+            UUID friend = new UUID(0x3939L, 0x0002L);
+            UUID[] ids = new UUID[2];
+            String myName = onClient(() -> mc.player.getGameProfile().getName());
+            try {
+                onServer(sv -> {
+                    ServerPlayer p = player(sv);
+                    ServerLevel level = p.serverLevel();
+                    Editor me = new Editor(p.getUUID(), myName);
+                    AcousticZone zone = AcousticZone.create(otherOwner, "e2e_owner",
+                                    new ZoneShape.Box(center.offset(-2, -1, -2), center.offset(2, 3, 2)))
+                            .withLabel("E2E Shared").withEditors(List.of(me));
+                    ids[0] = zone.id();
+                    ZoneService.Result placed = ZoneService.placeZone(level, zone, false);
+                    check(placed.success(), "could not place the shared zone: " + placed.key());
+                    level.setBlock(block, Blocks.STONE.defaultBlockState(), 3);
+                    AcousticBinding binding = AcousticBinding.create(otherOwner, "e2e_owner",
+                                    new BindingTarget.Block(block.asLong()), BindingTrigger.BLOCK_INTERACT.bit())
+                            .withLabel("E2E Shared Binding").withEditors(List.of(me));
+                    ids[1] = binding.id();
+                    placed = ZoneService.placeBinding(level, binding, false);
+                    check(placed.success(), "could not place the shared binding: " + placed.key());
+                    return null;
+                });
+                setPlainPlayer(true);
+                // The editor edits both, and tries to take them over and to share them with a friend on the way.
+                onServer(sv -> {
+                    ServerPlayer p = player(sv);
+                    AcousticSavedData data = AcousticSavedData.get(p.serverLevel());
+                    List<Editor> grab = List.of(new Editor(p.getUUID(), myName), new Editor(friend, "friend"));
+                    ZoneService.Result r = ZoneService.upsertZone(p, data.getZone(ids[0]).withLabel("E2E Shared edited")
+                            .withOwner(p.getUUID(), myName).withEditors(grab));
+                    check(r.success(), "the trusted editor could not edit the zone: " + r.key());
+                    AcousticZone z = data.getZone(ids[0]);
+                    check(z.label().equals("E2E Shared edited"), "the zone edit was not stored");
+                    check(z.ownerUuid().equals(otherOwner), "an editor's save changed the zone's owner");
+                    check(z.editors().size() == 1 && z.editors().get(0).id().equals(p.getUUID()),
+                            "an editor's save changed the zone's editors: " + z.editors());
+                    r = ZoneService.upsertBinding(p, data.getBinding(ids[1]).withLabel("E2E Shared Binding edited")
+                            .withOwner(p.getUUID(), myName).withEditors(grab));
+                    check(r.success(), "the trusted editor could not edit the binding: " + r.key());
+                    AcousticBinding b = data.getBinding(ids[1]);
+                    check(b.label().equals("E2E Shared Binding edited") && b.ownerUuid().equals(otherOwner)
+                            && b.editors().size() == 1, "the binding edit did not keep owner and editors: " + b.editors());
+                    r = ZoneService.addEditor(p.serverLevel(), p.getUUID(), Perms.level(p), ids[0], new Editor(friend, "friend"));
+                    check(!r.success() && r.key().equals(ZoneRules.Denial.EDITORS_OWNER_ONLY.key()),
+                            "an editor could share the zone further: " + r.key());
+                    return null;
+                });
+                List<String> refused = runCommand("acoustic editors " + ids[0] + " add " + myName);
+                check(refused.toString().contains(ZoneRules.Denial.EDITORS_OWNER_ONLY.key()),
+                        "the editors command did not refuse a trusted editor: " + refused);
+                // An op removes the player from both lists by command.
+                setPlainPlayer(false);
+                List<String> listed = runCommand("acoustic editors " + ids[0] + " list");
+                check(listed.toString().contains("commands.acoustic_architect.editors.list") && listed.toString().contains(myName),
+                        "/acoustic editors list did not name the editor: " + listed);
+                for (UUID id : ids) {
+                    List<String> out = runCommand("acoustic editors " + id + " remove " + myName);
+                    check(out.toString().contains("commands.acoustic_architect.editors.removed"), "remove failed: " + out);
+                }
+                setPlainPlayer(true);
+                onServer(sv -> {
+                    ServerPlayer p = player(sv);
+                    AcousticSavedData data = AcousticSavedData.get(p.serverLevel());
+                    check(data.getZone(ids[0]).editors().isEmpty() && data.getBinding(ids[1]).editors().isEmpty(),
+                            "the command did not empty the editors lists");
+                    String notOwner = ZoneRules.Denial.NOT_OWNER.key();
+                    ZoneService.Result r = ZoneService.upsertZone(p, data.getZone(ids[0]).withLabel("E2E stranger"));
+                    check(!r.success() && r.key().equals(notOwner), "a stranger could edit the zone: " + r.key());
+                    r = ZoneService.deleteZone(p, ids[0]);
+                    check(!r.success() && r.key().equals(notOwner), "a stranger could delete the zone: " + r.key());
+                    r = ZoneService.upsertBinding(p, data.getBinding(ids[1]).withLabel("E2E stranger"));
+                    check(!r.success() && r.key().equals(notOwner), "a stranger could edit the binding: " + r.key());
+                    r = ZoneService.deleteBinding(p, ids[1]);
+                    check(!r.success() && r.key().equals(notOwner), "a stranger could delete the binding: " + r.key());
+                    check(data.getZone(ids[0]).label().equals("E2E Shared edited"), "the stranger's edit was stored");
+                    return null;
+                });
+                setPlainPlayer(false);
+                for (UUID id : ids) {
+                    List<String> out = runCommand("acoustic editors " + id + " add " + myName);
+                    check(out.toString().contains("commands.acoustic_architect.editors.added"), "add failed: " + out);
+                }
+                setPlainPlayer(true);
+                waitClient("the editors list on the client", 5_000, () -> {
+                    AcousticZone c = ClientZoneCache.get().zone(ids[0]);
+                    return c != null && c.isOwnerOrEditor(mc.player.getUUID());
+                });
+                onServer(sv -> {
+                    ServerPlayer p = player(sv);
+                    ZoneService.Result r = ZoneService.deleteZone(p, ids[0]);
+                    check(r.success(), "the trusted editor could not delete the zone: " + r.key());
+                    r = ZoneService.deleteBinding(p, ids[1]);
+                    check(r.success(), "the trusted editor could not delete the binding: " + r.key());
+                    return null;
+                });
+                info("editor: edit kept owner and editors, sharing refused; stranger: edit and delete refused; "
+                        + "editor deleted both");
+                checkLogClean("shared editing");
+            } finally {
+                quietly("restore permission", () -> setPlainPlayer(false));
+                quietly("delete shared entries", () -> onServer(sv -> {
+                    ServerLevel level = sv.overworld();
+                    for (UUID id : ids) {
+                        if (id != null) {
+                            ZoneService.removeZoneById(level, id);
+                            ZoneService.removeBindingById(level, id);
+                        }
+                    }
+                    level.setBlock(block, Blocks.AIR.defaultBlockState(), 3);
+                    return null;
+                }));
+            }
+        }
+
+        // ---- step 40: synced playback -----------------------------------------------------------------------------
+
+        /**
+         * 40: a looping zone with synced start, on the 8 s fixture. The shared timeline runs past one whole loop before
+         * the player walks in; the heard position must then be where the timeline says ((now - anchor) mod length),
+         * not the top of the clip, and again after leaving and coming back.
+         */
+        private void stepSyncedPlayback() throws Exception {
+            final double toleranceMs = 350.0;
+            BlockPos center = home.offset(60, 0, 120);
+            boolean uploadsWas = AAConfig.SERVER.allowCustomUploads.get();
+            AAConfig.SERVER.allowCustomUploads.set(true);
+            onServer(sv -> {
+                ServerPlayer p = player(sv);
+                AANetwork.sendTo(p, AudioService.settingsFor(p));
+                return null;
+            });
+            UUID[] zoneId = new UUID[1];
+            try {
+                waitClient("uploads to be allowed", 5_000, () -> ClipEditors.importer().uploadsAllowed());
+                AudioSourceRef.Custom custom = uploadedCustom != null ? uploadedCustom : importFixture("long_mono_8s.ogg");
+                long total = custom.totalSamples();
+                check(total > 0 && custom.sampleRate() > 0, "the fixture has no length: " + custom);
+                teleport(center.getX() + 0.5, homeY, center.getZ() + 10.5, 180f, 0f); // within edit reach, outside
+                UUID owner = onClient(() -> mc.player.getUUID());
+                String name = onClient(() -> mc.player.getGameProfile().getName());
+                SoundCueProfile cue = new SoundCueProfile("E2E synced", List.of(new CueClip(custom, ClipRange.FULL)),
+                        PlaybackMode.LOOP, 1f, 1f, 0f, 0f, 0, 0, 0, AnalogMapping.NONE);
+                AcousticZone zone = AcousticZone.create(owner, name,
+                                new ZoneShape.Box(center.offset(-3, -1, -3), center.offset(3, 4, 3)))
+                        .withLabel("E2E Synced").withChannel(Channel.MUSIC).withFades(0, 300).withCue(cue)
+                        .withSyncedStart(true);
+                zoneId[0] = zone.id();
+                putZone(zone);
+                UUID id = zone.id();
+                long anchor = onClient(() -> ClientZoneCache.get().zone(id).syncAnchorTick());
+                check(anchor > 0L, "the server did not anchor the synced zone");
+                long loopTicks = (total * 20L + custom.sampleRate() - 1) / custom.sampleRate();
+                waitServer("the shared timeline to pass one whole loop", loopTicks * 50L + 10_000L,
+                        sv -> sv.overworld().getGameTime() - anchor >= loopTicks + 30);
+                for (int visit = 0; visit < 2; visit++) {
+                    enter(center);
+                    waitClient("the synced sound to start", 10_000, () -> !instancesFor(id).isEmpty());
+                    waitClient("its playhead to be measured", 8_000,
+                            () -> !instancesFor(id).isEmpty() && instancesFor(id).get(0).playheadFrames(System.nanoTime()) > 0L);
+                    waitTicks(8);
+                    double worst = 0.0;
+                    for (int i = 0; i < 5; i++) {
+                        double[] s = onClient(() -> {
+                            AcousticSoundInstance inst = instancesFor(id).get(0);
+                            return new double[] {inst.playheadFrames(System.nanoTime()), inst.playheadRate(),
+                                    mc.level.getGameTime(), mc.getFrameTime(), inst.syncedFrames()};
+                        });
+                        check(s[4] > 0.0, "the synced sound started at the top of the clip instead of seeking");
+                        double rate = s[1];
+                        double expected = SyncedTimeline.elapsedSeconds((long) s[2], anchor, (float) s[3], 0.0) * rate;
+                        double diff = (s[0] - expected) % total;
+                        if (diff > total / 2.0) {
+                            diff -= total;
+                        } else if (diff < -total / 2.0) {
+                            diff += total;
+                        }
+                        double diffMs = diff / rate * 1000.0;
+                        worst = Math.max(worst, Math.abs(diffMs));
+                        check(Math.abs(diffMs) <= toleranceMs, "visit " + (visit + 1) + ": heard " + Math.round(s[0] / rate * 1000.0)
+                                + " ms into the timeline, the shared timeline says " + Math.round(expected / rate * 1000.0)
+                                + " ms (off by " + Math.round(diffMs) + " ms, tolerance " + Math.round(toleranceMs) + " ms)");
+                        Thread.sleep(200);
+                    }
+                    info("visit " + (visit + 1) + ": heard position within " + Math.round(worst) + " ms of the shared timeline");
+                    leaveToHome();
+                    waitClient("the synced sound to stop", 8_000, () -> instancesFor(id).isEmpty());
+                    Thread.sleep(1_300); // come back at a different point of the loop
+                }
+                checkLogClean("synced playback");
+            } finally {
+                quietly("leave synced zone", this::leaveToHome);
+                if (zoneId[0] != null) {
+                    UUID id = zoneId[0];
+                    // the player is home by now, out of edit reach: remove it on the server directly
+                    quietly("delete synced zone", () -> onServer(sv -> {
+                        ZoneService.removeZoneById(sv.overworld(), id);
+                        return null;
+                    }));
+                }
+                quietly("restore allowCustomUploads", () -> {
+                    AAConfig.SERVER.allowCustomUploads.set(uploadsWas);
+                    onServer(sv -> {
+                        ServerPlayer p = player(sv);
+                        AANetwork.sendTo(p, AudioService.settingsFor(p));
+                        return null;
+                    });
+                });
             }
         }
     }

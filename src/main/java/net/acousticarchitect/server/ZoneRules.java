@@ -1,7 +1,10 @@
 package net.acousticarchitect.server;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import javax.annotation.Nullable;
+import net.acousticarchitect.core.access.Editor;
 import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.BindingTrigger;
 import net.acousticarchitect.core.cue.PlaybackMode;
@@ -39,7 +42,9 @@ public final class ZoneRules {
         TOO_MANY_ENTITY_BINDINGS("error.acoustic_architect.too_many_entity_bindings"),
         NO_VALID_TRIGGERS("error.acoustic_architect.no_valid_triggers"),
         DATAPACK_OWNED("error.acoustic_architect.datapack_owned"),
-        WORLD_BINDING_NEEDS_OP("error.acoustic_architect.world_binding_needs_op");
+        WORLD_BINDING_NEEDS_OP("error.acoustic_architect.world_binding_needs_op"),
+        /** A trusted editor (not the owner or an operator) tried to change who may edit, or the owner. */
+        EDITORS_OWNER_ONLY("error.acoustic_architect.editors_owner_only");
 
         private final String key;
 
@@ -65,7 +70,10 @@ public final class ZoneRules {
         return permissionLevel >= Perms.OP_LEVEL;
     }
 
-    /** The owner, or an op, may modify an existing entry; datapack-owned entries can never be modified by players. */
+    /**
+     * The owner, or an op (not a trusted editor; see the overload with editors): who may change who may edit an entry.
+     * Datapack-owned entries can never be modified by players.
+     */
     public static boolean mayModify(UUID owner, UUID actor, int permissionLevel) {
         if (DATAPACK_OWNER.equals(owner)) {
             return false;
@@ -73,7 +81,7 @@ public final class ZoneRules {
         return owner.equals(actor) || isOp(permissionLevel);
     }
 
-    /** For an existing entry ({@code existingOwner} non-null): only its owner or an op may edit or delete it. */
+    /** For an existing entry ({@code existingOwner} non-null): only its owner or an op (trusted editors not counted). */
     @Nullable
     public static Denial checkOwnership(@Nullable UUID existingOwner, UUID actor, int permissionLevel) {
         if (existingOwner != null && DATAPACK_OWNER.equals(existingOwner)) {
@@ -83,6 +91,97 @@ public final class ZoneRules {
             return null;
         }
         return Denial.NOT_OWNER;
+    }
+
+    /**
+     * Shared editing: the owner, a listed trusted editor, or an op may modify an existing entry; datapack-owned entries
+     * never. Allocation-free.
+     */
+    public static boolean mayModify(UUID owner, List<Editor> editors, UUID actor, int permissionLevel) {
+        if (DATAPACK_OWNER.equals(owner)) {
+            return false;
+        }
+        return owner.equals(actor) || isOp(permissionLevel) || Editor.contains(editors, actor);
+    }
+
+    /**
+     * For an existing entry ({@code existingOwner} non-null): its owner, a trusted editor or an op may edit or delete
+     * it; anyone may create a new one ({@code existingOwner} null).
+     */
+    @Nullable
+    public static Denial checkOwnership(@Nullable UUID existingOwner, List<Editor> editors, UUID actor,
+                                        int permissionLevel) {
+        if (existingOwner != null && DATAPACK_OWNER.equals(existingOwner)) {
+            return Denial.DATAPACK_OWNED;
+        }
+        if (existingOwner == null || mayModify(existingOwner, editors, actor, permissionLevel)) {
+            return null;
+        }
+        return Denial.NOT_OWNER;
+    }
+
+    /**
+     * Who may change an entry's editors list (and so who may share it): its owner or an op, never a trusted editor.
+     * Datapack-owned entries cannot be shared.
+     */
+    @Nullable
+    public static Denial checkManageEditors(UUID owner, List<Editor> editors, UUID actor, int permissionLevel) {
+        if (DATAPACK_OWNER.equals(owner)) {
+            return Denial.DATAPACK_OWNED;
+        }
+        if (mayModify(owner, actor, permissionLevel)) {
+            return null;
+        }
+        return Editor.contains(editors, actor) ? Denial.EDITORS_OWNER_ONLY : Denial.NOT_OWNER;
+    }
+
+    /**
+     * The editors list an accepted save stores. A new entry keeps what its creator sent; on an existing entry the owner
+     * or an op may change the list, while a trusted editor's save always keeps the stored list, whatever the client
+     * sent (the owner itself is always kept for existing entries by the caller).
+     */
+    public static List<Editor> editorsAfterSave(@Nullable UUID existingOwner, List<Editor> existingEditors,
+                                                List<Editor> incoming, UUID actor, int permissionLevel) {
+        if (existingOwner == null || mayModify(existingOwner, actor, permissionLevel)) {
+            return incoming;
+        }
+        return existingEditors;
+    }
+
+    /** Adds {@code editor} (replacing an entry with the same id, to refresh its name); null when the list is full. */
+    @Nullable
+    public static List<Editor> withEditorAdded(List<Editor> editors, Editor editor) {
+        List<Editor> out = new ArrayList<>(editors.size() + 1);
+        boolean replaced = false;
+        for (Editor e : editors) {
+            if (e.id().equals(editor.id())) {
+                out.add(editor.sanitized());
+                replaced = true;
+            } else {
+                out.add(e);
+            }
+        }
+        if (!replaced) {
+            if (out.size() >= Editor.MAX_EDITORS) {
+                return null;
+            }
+            out.add(editor.sanitized());
+        }
+        return List.copyOf(out);
+    }
+
+    /** The list without {@code id}; the same list when it was not there. */
+    public static List<Editor> withEditorRemoved(List<Editor> editors, UUID id) {
+        if (!Editor.contains(editors, id)) {
+            return editors;
+        }
+        List<Editor> out = new ArrayList<>(editors.size());
+        for (Editor e : editors) {
+            if (!e.id().equals(id)) {
+                out.add(e);
+            }
+        }
+        return List.copyOf(out);
     }
 
     /** Zones larger than {@code maxVolume} blocks are refused unless the editor is an op. */

@@ -54,6 +54,7 @@ import net.acousticarchitect.client.ui.StudioLayout;
 import net.acousticarchitect.client.ui.TransportBar;
 import net.acousticarchitect.client.ui.WaveformModel;
 import net.acousticarchitect.client.ui.WaveformView;
+import net.acousticarchitect.core.access.Editor;
 import net.acousticarchitect.core.binding.AcousticBinding;
 import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.BindingTrigger;
@@ -843,6 +844,7 @@ public final class AcousticStudioScreen extends AAScreen {
         }
         refreshers.clear();
         canEdit = isNew || context.mode() == Mode.LIBRARY || state.ownerUuid.equals(playerUuid)
+                || Editor.contains(state.editors, playerUuid)
                 || ClientNetState.settings().opBypass();
         canAppend = context.mode() != Mode.LIBRARY && canEdit && Playlist.multiClip(state.mode);
         clipsFull = !Playlist.canAdd(state.mode, state.clips.size());
