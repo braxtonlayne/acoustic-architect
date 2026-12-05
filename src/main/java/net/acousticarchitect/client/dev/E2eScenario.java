@@ -443,6 +443,8 @@ public final class E2eScenario {
                 step("30 tempo layers: stem fade starts on a bar line", this::stepTempoLayers);
                 step("31 custom music disc: burn, jukebox plays it, comparator, eject and break stop it", this::stepDisc);
                 step("32 sound around corners: an open doorway occludes less than a shut one", this::stepSoundAroundCorners);
+                step("33 moving sound: position follows the path", this::stepMovingSound);
+                step("34 doppler: approaching source has a positive velocity toward the listener", this::stepDoppler);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
                 if (res.failed() == 0) {
                     progress.finished(); // everything passed: the next run is a full one
@@ -4497,6 +4499,154 @@ public final class E2eScenario {
                 quietly("time of day", () -> setDayTime(6000L));
                 quietly("delete tempo zone", () -> removeZone(id));
                 quietly("leave tempo zone", this::leaveToHome);
+            }
+        }
+
+        // ---- steps 33-34: wave J moving sounds and Doppler ------------------------------------------------------------
+
+        /** Client thread: the live (not fading out) instance of {@code id} whose route moves it, or null. */
+        private AcousticSoundInstance movingInstance(UUID id) {
+            for (AcousticSoundInstance i : instancesFor(id)) {
+                if (!i.isFadingOut() && i.motion().moving()) {
+                    return i;
+                }
+            }
+            return null;
+        }
+
+        /**
+         * 33: a POSITIONAL_3D zone with a LOOP route round a 6x6 square: the live instance sits at the zone's minimum
+         * corner plus {@code positionAt(seconds since it started)}, and moves on as time passes.
+         */
+        private void stepMovingSound() throws Exception {
+            BlockPos center = home.offset(-70, 0, 40);
+            net.acousticarchitect.core.spatial.MotionPath path = new net.acousticarchitect.core.spatial.MotionPath(List.of(
+                    new net.acousticarchitect.core.spatial.PathPoint(0f, 2f, 0f),
+                    new net.acousticarchitect.core.spatial.PathPoint(6f, 2f, 0f),
+                    new net.acousticarchitect.core.spatial.PathPoint(6f, 2f, 6f),
+                    new net.acousticarchitect.core.spatial.PathPoint(0f, 2f, 6f)),
+                    3f, net.acousticarchitect.core.spatial.MotionPath.Mode.LOOP);
+            teleport(center.getX() + 0.5, homeY, center.getZ() + 0.5, -90f, 0f); // within edit reach
+            AcousticZone zone = makeZone("E2E Moving", center, loopCue("E2E moving loop", List.of(musicClip(
+                    net.acousticarchitect.core.cue.LayerRule.ALWAYS)), PlaybackMode.LOOP), net.acousticarchitect.core.zone.ZoneAcoustics.NONE)
+                    .withSpatial(SpatialMode.POSITIONAL_3D, 16f, false).withMotion(path);
+            UUID id = zone.id();
+            double[] anchor = new double[3];
+            zone.motionAnchor(anchor);
+            try {
+                putZone(zone);
+                waitClient("the moving zone sound", 8_000, () -> movingInstance(id) != null);
+                double[][] samples = new double[2][];
+                for (int s = 0; s < 2; s++) {
+                    // x, y, z, seconds, anchor x, y, z, speed
+                    samples[s] = onClient(() -> {
+                        AcousticSoundInstance i = movingInstance(id);
+                        return i == null ? null : new double[] {i.getX(), i.getY(), i.getZ(), i.motion().seconds(),
+                                i.motion().anchorX(), i.motion().anchorY(), i.motion().anchorZ(),
+                                Math.sqrt(i.motion().velocityX() * i.motion().velocityX()
+                                        + i.motion().velocityY() * i.motion().velocityY()
+                                        + i.motion().velocityZ() * i.motion().velocityZ())};
+                    });
+                    check(samples[s] != null, "the moving sound stopped");
+                    double[] v = samples[s];
+                    double[] expected = new double[3];
+                    path.positionAt(v[3], expected);
+                    info(String.format(java.util.Locale.ROOT, "t=%.2f s: sound at %.2f, %.2f, %.2f (route offset %.2f, %.2f, %.2f), speed %.2f",
+                            v[3], v[0], v[1], v[2], expected[0], expected[1], expected[2], v[7]));
+                    check(Math.abs(v[4] - anchor[0]) < 1e-6 && Math.abs(v[5] - anchor[1]) < 1e-6 && Math.abs(v[6] - anchor[2]) < 1e-6,
+                            "the route is not anchored at the zone's minimum corner");
+                    for (int a = 0; a < 3; a++) {
+                        check(Math.abs(v[a] - (anchor[a] + expected[a])) < 1e-3,
+                                "axis " + a + " is " + v[a] + ", the path says " + (anchor[a] + expected[a]));
+                    }
+                    check(Math.abs(v[7] - 3.0) < 1e-3, "the sound moves at " + v[7] + " blocks/s, not 3");
+                    if (s == 0) {
+                        waitTicks(20);
+                    }
+                }
+                double dx = samples[1][0] - samples[0][0];
+                double dz = samples[1][2] - samples[0][2];
+                check(samples[1][3] > samples[0][3] + 0.5, "the route's clock did not advance");
+                check(Math.sqrt(dx * dx + dz * dz) > 1.0, "the sound did not move along its route");
+                checkLogClean("a moving sound");
+            } finally {
+                quietly("delete moving zone", () -> removeZone(id));
+                quietly("leave moving zone", this::leaveToHome);
+            }
+        }
+
+        /**
+         * 34: a zone sound with Doppler 1 travels ONCE at 8 blocks/s along a 60-block line through the listener: while
+         * it approaches, the velocity handed to OpenAL points toward the listener and the pitch estimate is above 1;
+         * after it passes, away and below 1; once the route ends, the velocity is zero.
+         */
+        private void stepDoppler() throws Exception {
+            BlockPos center = home.offset(-70, 0, 80);
+            // relative to the minimum corner (centre - (3, 1, 3)): from 30 blocks west of the centre to 30 east of it
+            net.acousticarchitect.core.spatial.MotionPath path = new net.acousticarchitect.core.spatial.MotionPath(List.of(
+                    new net.acousticarchitect.core.spatial.PathPoint(-27f, 2.5f, 3.5f),
+                    new net.acousticarchitect.core.spatial.PathPoint(33f, 2.5f, 3.5f)),
+                    8f, net.acousticarchitect.core.spatial.MotionPath.Mode.ONCE);
+            teleport(center.getX() + 0.5, homeY, center.getZ() + 0.5, -90f, 0f); // within edit reach
+            AcousticZone zone = makeZone("E2E Doppler", center, loopCue("E2E doppler loop", List.of(musicClip(
+                    net.acousticarchitect.core.cue.LayerRule.ALWAYS)), PlaybackMode.LOOP), net.acousticarchitect.core.zone.ZoneAcoustics.NONE)
+                    .withSpatial(SpatialMode.POSITIONAL_3D, 48f, false).withMotion(path).withDoppler(1f);
+            UUID id = zone.id();
+            try {
+                putZone(zone);
+                waitClient("the Doppler zone sound", 8_000, () -> movingInstance(id) != null);
+                // x, y, z, seconds, sent vx, vy, vz, approach speed, pitch factor, listener x, y, z
+                Supplier<double[]> probe = () -> {
+                    AcousticSoundInstance i = movingInstance(id);
+                    if (i == null) {
+                        return null;
+                    }
+                    net.minecraft.world.phys.Vec3 cam = mc.gameRenderer.getMainCamera().getPosition();
+                    net.acousticarchitect.client.audio.MotionDriver m = i.motion();
+                    return new double[] {i.getX(), i.getY(), i.getZ(), m.seconds(), m.sentVelocityX(), m.sentVelocityY(),
+                            m.sentVelocityZ(), m.approachSpeed(), m.pitchFactor(), cam.x, cam.y, cam.z};
+                };
+                waitClient("a velocity sent to OpenAL", 3_000, () -> {
+                    double[] v = probe.get();
+                    return v != null && v[4] != 0.0;
+                });
+                double[] near = onClient(probe);
+                check(near != null, "the Doppler sound stopped");
+                double toward = (near[4] * (near[9] - near[0]) + near[5] * (near[10] - near[1]) + near[6] * (near[11] - near[2]));
+                info(String.format(java.util.Locale.ROOT,
+                        "approaching at t=%.2f s: source x %.1f, OpenAL velocity %.2f, %.2f, %.2f, closing %.2f b/s, pitch x%.3f (%s)",
+                        near[3], near[0] - near[9], near[4], near[5], near[6], near[7], near[8],
+                        net.acousticarchitect.client.audio.MotionDriver.status()));
+                check(near[0] < near[9], "the sound already passed the listener at t=" + near[3]);
+                check(toward > 0.0, "the OpenAL velocity does not point toward the listener");
+                check(near[7] > 4.0, "closing speed " + near[7] + " is too low for an 8 b/s source");
+                check(near[8] > 1.01, "the pitch estimate " + near[8] + " is not raised while approaching");
+                check(Math.abs(near[4] - 8.0) < 0.5, "the OpenAL x velocity " + near[4] + " is not the route's 8 b/s");
+                waitClient("the sound to pass and recede", 10_000, () -> {
+                    double[] v = probe.get();
+                    return v != null && v[0] > v[9] + 6.0;
+                });
+                double[] far = onClient(probe);
+                check(far != null, "the Doppler sound stopped after passing");
+                double away = (far[4] * (far[9] - far[0]) + far[5] * (far[10] - far[1]) + far[6] * (far[11] - far[2]));
+                info(String.format(java.util.Locale.ROOT, "receding at t=%.2f s: closing %.2f b/s, pitch x%.3f",
+                        far[3], far[7], far[8]));
+                check(away < 0.0, "the OpenAL velocity still points toward the listener after passing");
+                check(far[8] < 0.99, "the pitch estimate " + far[8] + " is not lowered while receding");
+                waitClient("the route to end", 8_000, () -> {
+                    AcousticSoundInstance i = movingInstance(id);
+                    return i != null && i.motion().seconds() > 7.6;
+                });
+                waitTicks(3);
+                double[] end = onClient(probe);
+                check(end != null, "the Doppler sound stopped at the end of its route");
+                check(end[4] == 0.0 && end[5] == 0.0 && end[6] == 0.0, "the velocity is not zero once the ONCE route ended");
+                check(Math.abs(end[8] - 1.0) < 1e-6, "pitch still shifted at rest: " + end[8]);
+                info("at rest at the end of the route: velocity 0, pitch x1");
+                checkLogClean("a Doppler sound");
+            } finally {
+                quietly("delete Doppler zone", () -> removeZone(id));
+                quietly("leave Doppler zone", this::leaveToHome);
             }
         }
     }

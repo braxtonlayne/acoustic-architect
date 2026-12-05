@@ -5,16 +5,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import javax.annotation.Nullable;
 import net.acousticarchitect.AcousticArchitect;
 import net.acousticarchitect.client.ClientZoneCache;
 import net.acousticarchitect.client.audio.AcousticMixer;
 import net.acousticarchitect.client.audio.AcousticSoundInstance;
 import net.acousticarchitect.client.audio.CueSource;
+import net.acousticarchitect.client.audio.MotionDriver;
 import net.acousticarchitect.client.audio.PlaybackLabel;
 import net.acousticarchitect.client.screen.StudioKeys;
 import net.acousticarchitect.core.binding.Directivity;
 import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.cue.CueClip;
+import net.acousticarchitect.core.spatial.MotionPath;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
 import net.acousticarchitect.core.zone.Falloff;
@@ -127,6 +130,12 @@ public final class AcousticDebugHud {
             h = AcousticHudModel.mix(h, AcousticHudModel.volumePercent(inst.getVolume()));
             h = AcousticHudModel.mix(h, inst.isFadingOut() ? 1 : 0);
             h = AcousticHudModel.mix(h, inst.occlusionRoute());
+            MotionDriver m = inst.motion();
+            if (m.moving() || m.dopplerOn()) {
+                h = AcousticHudModel.mix(h, Float.floatToIntBits(m.path().speed()));
+                h = AcousticHudModel.mix(h, Float.floatToIntBits(m.dopplerFactor()));
+                h = AcousticHudModel.mix(h, Math.round(m.pitchFactor() * 100f));
+            }
         }
         return h;
     }
@@ -152,10 +161,18 @@ public final class AcousticDebugHud {
             CueSource s = inst.source();
             playing.add(new AcousticHudModel.PlayingEntry(s.id(), s.channel(), PlaybackLabel.describe(s.cue(), inst.clip()),
                     clipName(inst.clip()), inst.getVolume(), inst.isFadingOut(), s.falloff(), s.directivity(),
-                    inst.occlusionRoute()));
+                    inst.occlusionRoute(), motionInfo(inst.motion())));
         }
         List<String> built = AcousticHudModel.build(zones, playing, text);
         return built.toArray(new String[0]);
+    }
+
+    private static AcousticHudModel.MotionInfo motionInfo(MotionDriver m) {
+        if (!m.moving() && !m.dopplerOn()) {
+            return AcousticHudModel.MotionInfo.NONE;
+        }
+        return new AcousticHudModel.MotionInfo(m.moving() ? m.path().speed() : 0f, m.moving() ? m.path().mode() : null,
+                m.dopplerOn() ? m.dopplerFactor() : 0f, m.pitchFactor());
     }
 
     private static String clipName(CueClip clip) {
@@ -224,6 +241,19 @@ public final class AcousticDebugHud {
         public String routeLine(int pathBlocks) {
             return pathBlocks == 0 ? Component.translatable("hud.acoustic_architect.route.direct").getString()
                     : Component.translatable("hud.acoustic_architect.route.path", pathBlocks).getString();
+        }
+
+        @Override
+        public String motionLine(float speed, @Nullable MotionPath.Mode mode, float doppler, int pitchPercent) {
+            String moving = mode == null ? Component.translatable("hud.acoustic_architect.motion.still").getString()
+                    : Component.translatable("hud.acoustic_architect.motion.path", String.format(Locale.ROOT, "%.1f", speed),
+                    Component.translatable("hud.acoustic_architect.motion.mode." + mode.name().toLowerCase(Locale.ROOT))
+                            .getString()).getString();
+            if (doppler <= 0f) {
+                return Component.translatable("hud.acoustic_architect.motion", moving).getString();
+            }
+            return Component.translatable("hud.acoustic_architect.motion.doppler", moving,
+                    String.format(Locale.ROOT, "%.1f", doppler), pitchPercent).getString();
         }
 
         @Override

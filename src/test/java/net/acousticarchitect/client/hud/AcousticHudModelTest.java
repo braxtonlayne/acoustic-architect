@@ -9,6 +9,7 @@ import java.lang.management.ManagementFactory;
 import java.util.List;
 import java.util.UUID;
 import net.acousticarchitect.core.binding.Directivity;
+import net.acousticarchitect.core.spatial.MotionPath;
 import net.acousticarchitect.core.zone.Channel;
 import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.ShapeType;
@@ -240,5 +241,37 @@ class AcousticHudModelTest {
                 new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false)), TEXT),
                 AcousticHudModel.build(List.of(), List.of(
                         new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false, Falloff.LINEAR, Directivity.OFF, 5)), TEXT));
+    }
+
+    @Test
+    void motionLineShowsOnlyForMovingOrDopplerSounds() {
+        AcousticHudModel.Text text = new AcousticHudModel.Text() {
+            @Override public String title() { return "T"; }
+            @Override public String channelHeader(Channel c) { return "[" + c + "]"; }
+            @Override public String noZones() { return "nz"; }
+            @Override public String zoneLine(String l, int p, String sh, boolean w) { return "z " + l; }
+            @Override public String nothingPlaying() { return "idle"; }
+            @Override public String playingLine(String c, String clip, int v, boolean f) { return "play " + c; }
+            @Override public String shape(ShapeType t) { return "s"; }
+            @Override public String motionLine(float speed, MotionPath.Mode mode, float doppler, int pitch) {
+                return "  motion " + speed + " " + mode + " x" + doppler + " " + pitch + "%";
+            }
+        };
+        List<String> lines = AcousticHudModel.build(List.of(), List.of(
+                new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "train", "clip", 1f, false, Falloff.LINEAR,
+                        Directivity.OFF, -1, new AcousticHudModel.MotionInfo(4f, MotionPath.Mode.LOOP, 1f, 1.034f)),
+                new AcousticHudModel.PlayingEntry(ZONE_B, Channel.SFX, "mob", "clip", 1f, false, Falloff.LINEAR,
+                        Directivity.OFF, -1, new AcousticHudModel.MotionInfo(0f, null, 2f, 0.97f)),
+                new AcousticHudModel.PlayingEntry(ZONE_C, Channel.SFX, "still", "clip", 1f, false)),
+                text);
+        assertTrue(lines.contains("  motion 4.0 LOOP x1.0 103%"), lines.toString());
+        assertTrue(lines.contains("  motion 0.0 null x2.0 97%"), lines.toString());
+        assertEquals(2, lines.stream().filter(l -> l.startsWith("  motion")).count());
+        // the default Text adds no line
+        assertEquals(AcousticHudModel.build(List.of(), List.of(
+                new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k", 1f, false)), TEXT),
+                AcousticHudModel.build(List.of(), List.of(new AcousticHudModel.PlayingEntry(ZONE_A, Channel.SFX, "c", "k",
+                        1f, false, Falloff.LINEAR, Directivity.OFF, -1,
+                        new AcousticHudModel.MotionInfo(2f, MotionPath.Mode.ONCE, 1f, 1f))), TEXT));
     }
 }

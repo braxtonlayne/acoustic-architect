@@ -135,6 +135,8 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     private float entityYaw;
     private float entityPitch;
     private boolean entitySeen;
+    /** Wave J: moves the sound along its route and keeps its OpenAL velocity for the Doppler shift. */
+    private final MotionDriver motion;
     private volatile PcmAudioStream stream;
     /** Measures the heard position for tempo-quantized layer changes; made on first use (client thread). */
     @Nullable
@@ -240,6 +242,8 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         this.sound = streamSound;
         this.sourceGain = Math.min(1f, Math.max(0f, requestedVolume) / pcmGain);
         this.envelope.start(fadeInTicks);
+        this.motion = new MotionDriver(this, src, mono && !positional, x, y, z);
+        applyMotionPosition();
         updateSpatial();
         refreshVolume();
     }
@@ -316,7 +320,7 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
 
     @Override
     public float getPitch() {
-        return pitch;
+        return pitch * motion.fallbackPitch();
     }
 
     @Override
@@ -346,6 +350,7 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         if (followEntity >= 0 && !entityGone) {
             followEntity();
         }
+        updateMotion();
         if (occlusionEnabled) {
             updateOcclusion();
         }
@@ -363,6 +368,7 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
             // The mob is gone (a dying mob is removed about a second after its death cue starts): a one-shot keeps
             // playing where it was and ends by itself; only a loop, which would never end, fades out.
             entityGone = true;
+            motion.stopFollowing();
             if (loop) {
                 envelope.beginFadeOut(10);
             }
@@ -371,9 +377,32 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         this.x = e.getX();
         this.y = e.getY(0.5);
         this.z = e.getZ();
+        motion.follow(this.x, this.y, this.z);
         entityYaw = e.getYRot();
         entityPitch = e.getXRot();
         entitySeen = true;
+    }
+
+    /** Moves the sound one tick along its route and updates its Doppler velocity; allocation-free. */
+    private void updateMotion() {
+        if (!motion.enabled()) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gameRenderer == null) {
+            return;
+        }
+        Vec3 listener = mc.gameRenderer.getMainCamera().getPosition();
+        motion.tick(src, listener.x, listener.y, listener.z);
+        applyMotionPosition();
+    }
+
+    private void applyMotionPosition() {
+        if (motion.enabled()) {
+            this.x = motion.x();
+            this.y = motion.y();
+            this.z = motion.z();
+        }
     }
 
     /** Recomputes the falloff curve gain and the cone for the listener's position; allocation-free. */
@@ -451,7 +480,8 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
         return cone;
     }
 
-    private ChannelAccess.ChannelHandle channelHandle() {
+    /** The engine's handle of this sound's channel, or null before it started (client thread). */
+    ChannelAccess.ChannelHandle channelHandle() {
         SoundManager manager = Minecraft.getInstance().getSoundManager();
         return ((SoundEngineAccessor) ((SoundManagerAccessor) manager).acoustic_architect$getSoundEngine())
                 .acoustic_architect$getInstanceToChannel().get(this);
@@ -669,6 +699,11 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     /** Result text of the last OpenAL cone operation (dev diagnostics). */
     public static String coneStatus() {
         return ConeEffect.lastResult();
+    }
+
+    /** Wave J route and Doppler state of this sound (read-only use: debug HUD, dev checks). */
+    public MotionDriver motion() {
+        return motion;
     }
 
     public boolean isMono() {
