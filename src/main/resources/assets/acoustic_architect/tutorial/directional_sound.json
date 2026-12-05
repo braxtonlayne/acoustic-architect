@@ -1,0 +1,162 @@
+{
+  "id": "directional_sound",
+  "icon": "minecraft:note_block",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:grass_block",
+    "camera": { "yaw": 30, "pitch": 30, "zoom": 1.0 },
+    "blocks": [
+      { "pos": [4, 1, 4], "block": "acoustic_architect:speaker", "state": { "facing": "east" } }
+    ]
+  },
+  "steps": [
+    {
+      "text": "fall",
+      "duration": 120,
+      "actions": [
+        { "type": "highlight_sphere", "at": 5, "for": 105, "center": [4.5, 1.5, 4.5], "radius": 4, "color": "accent" },
+        { "type": "sound", "at": 10, "for": 90, "point": [4.5, 1.8, 4.5], "channel": "sfx" },
+        { "type": "callout", "at": 20, "point": [8.2, 1.3, 4.5], "text": "reach", "color": "accent" },
+        {
+          "type": "studio", "at": 25, "title": "screen.acoustic_architect.inspector.section.routing",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.space", "value": "screen.acoustic_architect.enum.spatial_mode.positional_3d" },
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.falloff", "value": "screen.acoustic_architect.enum.falloff.linear" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.rolloff" }
+          ],
+          "pointer": 2
+        }
+      ]
+    },
+    {
+      "text": "graph",
+      "duration": 130,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.falloff_graph",
+          "rows": [
+            { "kind": "list_row", "label": "graph_click" },
+            { "kind": "list_row", "label": "graph_drag" }
+          ],
+          "pointer": 1
+        },
+        { "type": "highlight_sphere", "at": 5, "for": 55, "center": [4.5, 1.5, 4.5], "radius": 5, "color": "accent" },
+        { "type": "callout", "at": 15, "for": 45, "point": [8.8, 1.3, 4.5], "text": "long_reach", "color": "accent" },
+        { "type": "highlight_sphere", "at": 65, "for": 55, "center": [4.5, 1.5, 4.5], "radius": 2.5, "color": "accent" },
+        { "type": "callout", "at": 70, "point": [6.8, 1.3, 4.5], "text": "short_reach", "color": "accent" }
+      ]
+    },
+    {
+      "text": "curves",
+      "duration": 140,
+      "actions": [
+        { "type": "entity", "at": 0, "walk": 70, "entity": "player", "point": [4.5, 1.0, 5.8], "to": [4.5, 1.0, 8.4] },
+        { "type": "sound", "at": 0, "for": 130, "point": [4.5, 1.8, 4.5], "channel": "sfx", "fade": "out" },
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.falloff",
+          "rows": [
+            { "kind": "list_row", "label": "screen.acoustic_architect.enum.falloff.linear" },
+            { "kind": "list_row", "label": "screen.acoustic_architect.enum.falloff.smooth" },
+            { "kind": "list_row", "label": "screen.acoustic_architect.enum.falloff.flat" }
+          ],
+          "pointer": 1
+        },
+        { "type": "callout", "at": 10, "for": 60, "point": [4.5, 2.4, 4.5], "text": "close_loud", "color": "music" },
+        { "type": "callout", "at": 85, "point": [4.5, 2.9, 8.4], "text": "far_faint", "color": "silence" }
+      ]
+    },
+    {
+      "text": "cone_on",
+      "duration": 130,
+      "actions": [
+        { "type": "highlight_box", "at": 0, "from": [4, 1, 4], "to": [4, 1, 4], "color": "event" },
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.directivity",
+          "rows": [
+            { "kind": "toggle", "label": "screen.acoustic_architect.inspector.directivity", "value": "screen.acoustic_architect.tutorial.toggle.on" }
+          ],
+          "pointer": 0
+        },
+        { "type": "sound", "at": 40, "for": 80, "point": [5.8, 1.6, 4.5], "channel": "sfx" },
+        { "type": "callout", "at": 50, "point": [7.4, 1.6, 4.5], "text": "loud_side", "color": "music" },
+        { "type": "callout", "at": 70, "point": [2.0, 1.6, 4.5], "text": "quiet_side", "color": "silence" }
+      ]
+    },
+    {
+      "text": "aim",
+      "duration": 150,
+      "actions": [
+        { "type": "camera", "at": 0, "for": 25, "yaw": 0, "pitch": 55 },
+        {
+          "type": "studio", "at": 10, "title": "screen.acoustic_architect.inspector.cone_diagram",
+          "rows": [
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.cone_yaw" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.cone_pitch" }
+          ],
+          "pointer": 0
+        },
+        { "type": "callout", "at": 25, "point": [4.5, 1.1, 0.8], "text": "north", "color": "accent" },
+        { "type": "callout", "at": 40, "point": [8.2, 1.1, 4.5], "text": "east", "color": "accent" },
+        { "type": "callout", "at": 55, "point": [4.5, 1.1, 8.2], "text": "south", "color": "accent" },
+        { "type": "callout", "at": 70, "point": [0.8, 1.1, 4.5], "text": "west", "color": "accent" }
+      ]
+    },
+    {
+      "text": "angles",
+      "duration": 150,
+      "actions": [
+        { "type": "camera", "at": 0, "for": 25, "yaw": 30, "pitch": 30 },
+        { "type": "entity", "at": 0, "entity": "player", "point": [7.4, 1.0, 4.5] },
+        { "type": "entity", "at": 0, "entity": "player", "point": [5.7, 1.0, 7.3] },
+        { "type": "entity", "at": 0, "entity": "player", "point": [1.5, 1.0, 4.5] },
+        {
+          "type": "studio", "at": 10, "title": "screen.acoustic_architect.inspector.section.directivity",
+          "rows": [
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.cone_inner" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.cone_outer" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.cone_outer_gain" }
+          ],
+          "pointer": 0
+        },
+        { "type": "sound", "at": 20, "for": 120, "point": [5.8, 1.6, 4.5], "channel": "sfx" },
+        { "type": "callout", "at": 30, "point": [7.4, 2.9, 4.5], "text": "in_beam", "color": "music" },
+        { "type": "callout", "at": 55, "point": [5.7, 2.9, 7.3], "text": "in_fade", "color": "event" },
+        { "type": "callout", "at": 80, "point": [1.5, 2.9, 4.5], "text": "outside", "color": "silence" }
+      ]
+    },
+    {
+      "text": "follow",
+      "duration": 150,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.directivity",
+          "rows": [
+            { "kind": "toggle", "label": "screen.acoustic_architect.inspector.follow_facing", "value": "screen.acoustic_architect.tutorial.toggle.on" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.cone_yaw" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.cone_pitch" }
+          ],
+          "pointer": 0
+        },
+        { "type": "sound", "at": 5, "for": 28, "point": [5.8, 1.6, 4.5], "channel": "sfx" },
+        { "type": "callout", "at": 15, "point": [4.5, 2.5, 4.5], "text": "follows", "color": "accent" },
+        { "type": "blockstate", "at": 40, "pos": [4, 1, 4], "state": { "facing": "south" } },
+        { "type": "sound", "at": 42, "for": 28, "point": [4.5, 1.6, 5.8], "channel": "sfx" },
+        { "type": "blockstate", "at": 80, "pos": [4, 1, 4], "state": { "facing": "west" } },
+        { "type": "sound", "at": 82, "for": 28, "point": [3.2, 1.6, 4.5], "channel": "sfx" },
+        { "type": "blockstate", "at": 120, "pos": [4, 1, 4], "state": { "facing": "north" } },
+        { "type": "sound", "at": 122, "for": 25, "point": [4.5, 1.6, 3.2], "channel": "sfx" }
+      ]
+    },
+    {
+      "text": "walk",
+      "duration": 150,
+      "actions": [
+        { "type": "blockstate", "at": 0, "pos": [4, 1, 4], "state": { "facing": "east" } },
+        { "type": "entity", "at": 5, "walk": 100, "entity": "player", "point": [6.5, 1.0, 5.8], "to": [1.5, 1.0, 0.3] },
+        { "type": "sound", "at": 0, "for": 140, "point": [5.8, 1.6, 4.5], "channel": "sfx", "fade": "out" },
+        { "type": "callout", "at": 10, "for": 50, "point": [6.5, 2.9, 5.8], "text": "in_front", "color": "music" },
+        { "type": "callout", "at": 100, "point": [1.5, 2.9, 0.3], "text": "behind", "color": "silence" }
+      ]
+    }
+  ]
+}

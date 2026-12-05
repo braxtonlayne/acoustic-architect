@@ -96,6 +96,30 @@
       ]
     },
     {
+      "text": "undo",
+      "duration": 120,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.studio",
+          "rows": [
+            { "kind": "button", "label": "screen.acoustic_architect.undo" },
+            { "kind": "button", "label": "screen.acoustic_architect.redo" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "undo_applied",
+      "duration": 150,
+      "actions": [
+        { "type": "highlight_box", "at": 10, "for": 60, "from": [1, 1, 1], "to": [5, 3, 5], "color": "music" },
+        { "type": "callout", "at": 20, "for": 50, "point": [3.5, 1.5, 3.5], "text": "zone_made", "color": "music" },
+        { "type": "callout", "at": 85, "point": [3.5, 1.5, 3.5], "text": "zone_undone", "color": "silence" },
+        { "type": "highlight_box", "at": 100, "for": 45, "from": [1, 1, 1], "to": [5, 3, 5], "color": "music" }
+      ]
+    },
+    {
       "text": "drawer",
       "duration": 120,
       "actions": [
@@ -118,6 +142,19 @@
           "type": "studio", "at": 5, "title": "screen.acoustic_architect.master_volume.option",
           "rows": [
             { "kind": "slider", "label": "screen.acoustic_architect.master_volume" }
+          ],
+          "pointer": 0
+        }
+      ]
+    },
+    {
+      "text": "tutorial_back",
+      "duration": 110,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.tutorial.title",
+          "rows": [
+            { "kind": "button", "label": "screen.acoustic_architect.tutorial.back_to_studio" }
           ],
           "pointer": 0
         }

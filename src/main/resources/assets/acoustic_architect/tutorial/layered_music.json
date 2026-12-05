@@ -113,6 +113,26 @@
       ]
     },
     {
+      "text": "tempo",
+      "duration": 150,
+      "actions": [
+        { "type": "entity", "at": 0, "entity": "player", "point": [5.5, 1.0, 5.6] },
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.tempo", "value": "bpm_value" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.beats_per_bar", "value": "n4" },
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.quantize", "value": "screen.acoustic_architect.enum.quantize.bar" }
+          ],
+          "pointer": 0
+        },
+        { "type": "entity", "at": 5, "walk": 40, "entity": "minecraft:zombie", "point": [0.5, 1.0, 1.5], "to": [3.0, 1.0, 3.4] },
+        { "type": "callout", "at": 50, "for": 40, "point": [4.5, 3.6, 4.5], "text": "waits_bar", "color": "accent" },
+        { "type": "sound", "at": 95, "for": 45, "point": [4.5, 2.0, 4.5], "channel": "music", "fade": "in", "play": "minecraft:block.note_block.bass" },
+        { "type": "callout", "at": 100, "point": [4.5, 2.0, 4.5], "text": "on_the_bar", "color": "event" }
+      ]
+    },
+    {
       "text": "tips",
       "duration": 110,
       "actions": [

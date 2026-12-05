@@ -94,6 +94,43 @@
       ]
     },
     {
+      "text": "score_zone",
+      "duration": 150,
+      "actions": [
+        {"type": "highlight_box", "at": 5, "from": [2, 1, 4], "to": [6, 3, 8], "color": "event"},
+        {"type": "callout", "at": 15, "point": [7.5, 1.5, 3.5], "text": "score_cmd"},
+        {
+          "type": "studio", "at": 20, "title": "screen.acoustic_architect.inspector.section.conditions",
+          "rows": [
+            {"kind": "toggle", "label": "screen.acoustic_architect.inspector.score", "value": "screen.acoustic_architect.tutorial.toggle.on"},
+            {"kind": "field", "label": "screen.acoustic_architect.inspector.score_objective", "value": "objective_value"},
+            {"kind": "field", "label": "screen.acoustic_architect.inspector.score_holder", "value": "holder_value"},
+            {"kind": "field", "label": "screen.acoustic_architect.inspector.score_min", "value": "n1"}
+          ],
+          "pointer": 1
+        },
+        {"type": "sound", "at": 85, "for": 60, "point": [4.5, 1.5, 6.0], "channel": "ambient", "fade": "in"}
+      ]
+    },
+    {
+      "text": "advancement_zone",
+      "duration": 140,
+      "actions": [
+        {"type": "highlight_box", "at": 5, "from": [2, 1, 4], "to": [6, 3, 8], "color": "event"},
+        {"type": "item", "at": 10, "point": [4.5, 3.4, 6.0], "item": "minecraft:knowledge_book"},
+        {"type": "callout", "at": 25, "point": [4.5, 4.1, 6.0], "text": "granted", "color": "accent"},
+        {
+          "type": "studio", "at": 20, "title": "screen.acoustic_architect.inspector.section.conditions",
+          "rows": [
+            {"kind": "field", "label": "screen.acoustic_architect.inspector.advancement", "value": "advancement_value"},
+            {"kind": "dropdown", "label": "screen.acoustic_architect.inspector.advancement_state", "value": "screen.acoustic_architect.inspector.advancement.done"}
+          ],
+          "pointer": 0
+        },
+        {"type": "sound", "at": 80, "for": 55, "point": [4.5, 1.5, 6.0], "channel": "ambient", "fade": "in"}
+      ]
+    },
+    {
       "text": "list_delete",
       "duration": 130,
       "actions": [
