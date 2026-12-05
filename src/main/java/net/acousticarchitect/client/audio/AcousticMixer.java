@@ -20,6 +20,7 @@ import net.acousticarchitect.core.cue.AnalogMapping;
 import net.acousticarchitect.core.cue.AudioSourceRef;
 import net.acousticarchitect.core.cue.CueClip;
 import net.acousticarchitect.core.cue.SoundCueProfile;
+import net.acousticarchitect.core.cue.Tempo;
 import net.acousticarchitect.core.spatial.BindingIndex;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.SpatialMode;
@@ -99,6 +100,8 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     @Nullable
     private ClientLevel lastLevel;
     private boolean forcePresence;
+    /** True while some LAYERED stem holds a fade for its beat or bar line (polled every tick). */
+    private boolean layersPending;
     /** Reverb of the highest-priority reverb zone around the camera ({@link ReverbRouting} key). */
     private int listenerReverb = ReverbRouting.DRY;
     private int nextPreviewId = -1;
@@ -158,6 +161,10 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         if (forcePresence || tick % PRESENCE_INTERVAL == 0) {
             forcePresence = false;
             presence(mc, level, player);
+        }
+        planner.tick(tick); // SEQUENCE clips and SCATTER voices that came due
+        if (layersPending) {
+            pollQuantizedLayers();
         }
         if (tick % OCCLUSION_INTERVAL == 0 && !live.isEmpty()) {
             occlusion(mc, level);
@@ -257,7 +264,8 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
             return startLayered(p);
         }
         AcousticSoundInstance inst = begin(p.src(), p.clipIndex(), p.soundId(), p.loop(), p.fadeInTicks(),
-                p.pitchOverride(), p.volumeOverride(), p.x(), p.y(), p.z(), p.entityId(), p.trigger(), true);
+                p.pitchOverride(), p.volumeOverride(), p.x(), p.y(), p.z(), p.entityId(), p.trigger(), true,
+                p.scatter());
         return inst == null ? lastFailure : MixerPlanner.StartResult.STARTED;
     }
 
@@ -294,7 +302,8 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     @Nullable
     private AcousticSoundInstance begin(CueSource src, int clipIndex, int soundId, boolean loop, int fadeInTicks,
                                         float pitchOverride, float volumeOverride, double bx, double by, double bz,
-                                        int entityId, @Nullable BindingTrigger trigger, boolean allowStatic) {
+                                        int entityId, @Nullable BindingTrigger trigger, boolean allowStatic,
+                                        boolean scatter) {
         Minecraft mc = Minecraft.getInstance();
         SoundCueProfile cue = src.cue();
         CueClip clip = cue.clips().get(Math.min(Math.max(clipIndex, 0), cue.clips().size() - 1));
@@ -311,14 +320,14 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         double x = 0;
         double y = 0;
         double z = 0;
-        if (src.spatialMode() == SpatialMode.POSITIONAL_3D) {
-            x = src.binding() ? bx : src.centerX();
-            y = src.binding() ? by : src.centerY();
-            z = src.binding() ? bz : src.centerZ();
+        if (scatter || src.spatialMode() == SpatialMode.POSITIONAL_3D) {
+            x = src.binding() || scatter ? bx : src.centerX();
+            y = src.binding() || scatter ? by : src.centerY();
+            z = src.binding() || scatter ? bz : src.centerZ();
         }
         SoundSource category = SoundCategories.forCue(src.channel(), trigger);
         AcousticSoundInstance inst = new AcousticSoundInstance(src, soundId, clip, located, category, x, y, z,
-                entityId, loop, requested, maxVolume, pitch, fadeInTicks, allowStatic);
+                entityId, loop, requested, maxVolume, pitch, fadeInTicks, allowStatic, scatter);
         if (!inst.isStatic() && !reserveStreams(src.priority(), 1)) {
             lastFailure = MixerPlanner.StartResult.PENDING; // every streaming slot is taken; ask again shortly
             return null;
@@ -550,12 +559,65 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
         }
         refreshLayerWorld(level, player);
         layers.setCombat(tick, combatRule && hostileAttacking(level, player));
+        long now = System.nanoTime();
         for (int i = 0; i < live.size(); i++) {
             AcousticSoundInstance inst = live.get(i);
-            if (isStem(inst)) {
-                inst.setLayerTarget(layers.isActive(inst.clip().layer()));
+            if (!isStem(inst)) {
+                continue;
+            }
+            boolean on = layers.isActive(inst.clip().layer());
+            Tempo tempo = inst.source().cue().tempo();
+            if (tempo.isOff()) {
+                inst.setLayerTarget(on);
+                continue;
+            }
+            // A tempo grid: the change waits for the next beat/bar of the playing stems (read from one reference stem
+            // so all stems of the playback pick the same line). Until the playhead is measured, ask again next time.
+            AcousticSoundInstance ref = referenceStem(inst.soundId());
+            long frame = ref == null ? -1L : ref.playheadFrames(now);
+            if (frame == 0L) {
+                continue;
+            }
+            if (frame < 0L) {
+                inst.setLayerTarget(on); // the playhead cannot be measured here: no grid, change at once
+                continue;
+            }
+            inst.requestLayer(on, tempo, frame, ref.playheadRate());
+            layersPending |= inst.hasPendingLayer();
+        }
+    }
+
+    /** The first live stem of a LAYERED playback: the shared playhead of all its stems. */
+    @Nullable
+    private AcousticSoundInstance referenceStem(int soundId) {
+        for (int i = 0; i < live.size(); i++) {
+            AcousticSoundInstance inst = live.get(i);
+            if (inst.soundId() == soundId && !inst.isStopped() && inst.pcmStream() != null) {
+                return inst;
             }
         }
+        return null;
+    }
+
+    /** Every tick while a stem holds a tempo-quantized fade: starts it when the playhead reaches its line. */
+    private void pollQuantizedLayers() {
+        long now = System.nanoTime();
+        boolean any = false;
+        for (int i = 0; i < live.size(); i++) {
+            AcousticSoundInstance inst = live.get(i);
+            if (!inst.hasPendingLayer()) {
+                continue;
+            }
+            AcousticSoundInstance ref = referenceStem(inst.soundId());
+            long frame = ref == null ? -1L : ref.playheadFrames(now);
+            if (frame < 0L) {
+                inst.pollLayer(Long.MAX_VALUE); // the playhead is gone (stream closed or unmeasurable): do not hold on
+            } else {
+                inst.pollLayer(frame);
+            }
+            any |= inst.hasPendingLayer();
+        }
+        layersPending = any;
     }
 
     /**
@@ -934,7 +996,7 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
             CueSource s = inst.source();
             double distance = inst.isRelative() ? 0.0 : Math.sqrt(cam.distanceToSqr(inst.getX(), inst.getY(), inst.getZ()));
             out.add(new NowPlaying(s.id(), s.label(), s.ownerName(), s.ownerUuid(), s.channel(), distance,
-                    s.cue().cueName(), s.binding(), inst.isFadingOut()));
+                    PlaybackLabel.describe(s.cue(), inst.clip()), s.binding(), inst.isFadingOut()));
         }
         return out;
     }
@@ -1009,12 +1071,12 @@ public final class AcousticMixer implements CueSink, MixerPlanner.Listener {
     @Nullable
     public AcousticSoundInstance playPreview(CueSource src, int clipIndex, boolean loop, double x, double y, double z) {
         return begin(src, clipIndex, nextPreviewId--, loop, FadeEnvelope.msToTicks(src.fadeInMs()), Float.NaN, Float.NaN,
-                x, y, z, -1, null, false);
+                x, y, z, -1, null, false, false);
     }
 
     /** Dev smoke test: plays one clip once, as a static sound when it is short enough. */
     @Nullable
     AcousticSoundInstance playOneShot(CueSource src, int clipIndex, double x, double y, double z) {
-        return begin(src, clipIndex, nextPreviewId--, false, 0, Float.NaN, Float.NaN, x, y, z, -1, null, true);
+        return begin(src, clipIndex, nextPreviewId--, false, 0, Float.NaN, Float.NaN, x, y, z, -1, null, true, false);
     }
 }

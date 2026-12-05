@@ -8,10 +8,13 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import java.util.Random;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 import javax.annotation.Nullable;
 import net.acousticarchitect.core.binding.BindingTrigger;
 import net.acousticarchitect.core.cue.ConditionContext;
 import net.acousticarchitect.core.cue.PlaybackMode;
+import net.acousticarchitect.core.spatial.ScatterPoint;
+import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
 
 /**
@@ -33,6 +36,17 @@ import net.acousticarchitect.core.zone.Channel;
  *       entry (a random clip, never the same twice in a row); ONCE_PER_PLAYER_SESSION is ONE_SHOT remembered until
  *       {@link #resetSession}; SHUFFLE_PLAYLIST plays every clip in a random order (no clip twice in a row, also across
  *       reshuffles) with a silent gap of {@code minGapTicks..maxGapTicks} between clips.</li>
+ *   <li>SCATTER: a zone makes a scheduler (it holds the channel, has no sound of its own) that, every random
+ *       {@code minGapTicks..maxGapTicks} (at least the cooldown) while inside, starts ONE random clip as a positional
+ *       one-shot <em>voice</em> at a fresh point inside the zone's shape; a binding fire (or a zone sting) starts one
+ *       voice, near the target within the cue's scatter radius. Voices are not arbitrated: at most
+ *       {@link #SCATTER_VOICE_CAP} per source and {@link #SCATTER_GLOBAL_CAP} overall; leaving the zone, being outbid
+ *       or {@link #stop} fades them out. Short voices play as static PCM (the executor decides), so they rarely take
+ *       one of the ~8 streaming channels.</li>
+ *   <li>SEQUENCE: a fire (binding, or a zone's enter/while-inside start) plays the clips in order, clip 0 after its
+ *       {@code delayTicks} and each next one {@code delayTicks} after the previous ENDS. The playback holds its channel
+ *       for the whole sequence, delays included; a new fire restarts it (unless the cooldown blocks), a stop or
+ *       leaving cuts it, pending clips included. Scheduling needs {@link #tick} once per client tick.</li>
  *   <li>LAYERED plans like LOOP (one playback, one sound id); the executor starts all of its stems under that id and
  *       reports the end once, when the last stem is gone.</li>
  *   <li>Muted creators/zones are treated as not there; {@code cooldownTicks} limits how often a source can start an
@@ -50,6 +64,10 @@ public final class MixerPlanner {
     public static final int EVENT_PENDING_TIMEOUT_TICKS = 400;
     /** Extra ticks a fading sound is counted as playing after its fade-out. */
     public static final int FADE_GRACE_TICKS = 2;
+    /** Most scatter voices one zone or binding keeps playing at once. */
+    public static final int SCATTER_VOICE_CAP = 2;
+    /** Most scatter voices playing at once over every source. */
+    public static final int SCATTER_GLOBAL_CAP = 8;
     private static final int LAST_FIRE_LIMIT = 4096;
 
     /** What the executor answers when asked to start a sound. */
@@ -104,6 +122,12 @@ public final class MixerPlanner {
         private int[] bag;
         private int bagPos;
         private int lastClip;
+        /** SCATTER voice: one positional one-shot at {@link #x()}, {@link #y()}, {@link #z()}. */
+        private boolean scatter;
+        /** SEQUENCE: index of the clip playing or next, whether the sequence started, and when its next clip is due. */
+        private int seqIndex;
+        private boolean seqBegun;
+        private long nextAt;
 
         public CueSource src() {
             return src;
@@ -116,6 +140,14 @@ public final class MixerPlanner {
 
         public int clipIndex() {
             return clipIndex;
+        }
+
+        /**
+         * True for a SCATTER voice: the sound plays POSITIONAL_3D at {@link #x()}, {@link #y()}, {@link #z()} whatever
+         * the source's spatial mode (for zones too), and is not tied to the entity.
+         */
+        public boolean scatter() {
+            return scatter;
         }
 
         /** The sound should loop its clip (gapless) until stopped. */
@@ -196,6 +228,9 @@ public final class MixerPlanner {
     private final ObjectOpenHashSet<UUID> sessionPlayed = new ObjectOpenHashSet<>();
     private final Object2LongOpenHashMap<UUID> lastFire = new Object2LongOpenHashMap<>();
     private final Object2IntOpenHashMap<UUID> lastClipOf = new Object2IntOpenHashMap<>();
+    private final ObjectArrayList<Playback> voices = new ObjectArrayList<>();
+    private final double[] scatterOut = new double[3];
+    private final LongSupplier rng;
 
     private long tick;
     private long epoch;
@@ -206,6 +241,7 @@ public final class MixerPlanner {
         this.listener = listener;
         this.mutes = mutes;
         this.random = new Random(seed);
+        this.rng = random::nextLong;
         lastFire.defaultReturnValue(Long.MIN_VALUE / 2);
         lastClipOf.defaultReturnValue(-1);
     }
@@ -253,9 +289,18 @@ public final class MixerPlanner {
         }
         dropMutedEvents();
         syncContinuous();
-        advanceGaps();
+        advanceSchedules();
         arbitrate();
         purgeFading();
+    }
+
+    /**
+     * Once per client tick (the presence {@link #update} runs only every 2): starts what is due, that is the next clip
+     * of a SEQUENCE and the next voice of a SCATTER zone. Costs one pass over the live playbacks.
+     */
+    public void tick(long tick) {
+        this.tick = tick;
+        advanceSchedules();
     }
 
     private void dropMutedEvents() {
@@ -348,7 +393,17 @@ public final class MixerPlanner {
         if (cooldown > 0 && tick - lastFire.getLong(id) < cooldown) {
             return;
         }
-        if (src.channel() != Channel.SFX) {
+        if (mode == PlaybackMode.SCATTER) {
+            if (voiceCount(id) >= SCATTER_VOICE_CAP || voices.size() >= SCATTER_GLOBAL_CAP) {
+                return;
+            }
+            stampFire(id);
+            spawnVoice(src, trigger, x, y, z, pitch, volume);
+            return;
+        }
+        if (mode == PlaybackMode.SEQUENCE) {
+            restartSequence(id);
+        } else if (src.channel() != Channel.SFX) {
             for (int i = 0; i < live.size(); i++) {
                 Playback q = live.get(i);
                 if (q.event && q.src.id().equals(id)) {
@@ -356,10 +411,7 @@ public final class MixerPlanner {
                 }
             }
         }
-        if (lastFire.size() >= LAST_FIRE_LIMIT) {
-            lastFire.clear();
-        }
-        lastFire.put(id, tick);
+        stampFire(id);
         Playback p = obtain();
         p.src = src;
         p.event = true;
@@ -378,8 +430,28 @@ public final class MixerPlanner {
         live.add(p);
     }
 
+    private void stampFire(UUID id) {
+        if (lastFire.size() >= LAST_FIRE_LIMIT) {
+            lastFire.clear();
+        }
+        lastFire.put(id, tick);
+    }
+
+    /** A new fire of a SEQUENCE source restarts it: the running one (playing or waiting) is cut off. */
+    private void restartSequence(UUID id) {
+        for (int i = live.size() - 1; i >= 0; i--) {
+            Playback q = live.get(i);
+            if (q.event && q.src.id().equals(id)) {
+                retire(q);
+                live.remove(i);
+                recycle(q);
+            }
+        }
+    }
+
     /** Fades out every event started by this source (a binding stopped, e.g. the boss died). */
     public void stop(UUID sourceId) {
+        stopVoices(sourceId);
         for (int i = live.size() - 1; i >= 0; i--) {
             Playback p = live.get(i);
             if (p.event && p.src.id().equals(sourceId)) {
@@ -439,7 +511,7 @@ public final class MixerPlanner {
         int active = 0;
         for (int i = 0; i < live.size(); i++) {
             Playback p = live.get(i);
-            if (p.src.channel() == Channel.SFX && p.active) {
+            if (p.src.channel() == Channel.SFX && p.active && !isScheduler(p)) {
                 active++;
             }
         }
@@ -448,7 +520,7 @@ public final class MixerPlanner {
             if (p.src.channel() != Channel.SFX || p.active) {
                 continue;
             }
-            if (active >= SFX_CAP) {
+            if (active >= SFX_CAP && !isScheduler(p)) {
                 if (p.event) {
                     live.remove(i);
                     recycle(p);
@@ -459,7 +531,7 @@ public final class MixerPlanner {
             boolean wasEvent = p.event;
             int sizeBefore = live.size();
             tryStart(p);
-            if (p.active) {
+            if (p.active && !isScheduler(p)) {
                 active++;
             }
             if (wasEvent && live.size() < sizeBefore) {
@@ -485,6 +557,16 @@ public final class MixerPlanner {
         return a.order < b.order;
     }
 
+    /** True for the playback of a SCATTER zone: it only schedules voices and never has a sound of its own. */
+    private static boolean isScheduler(Playback p) {
+        return !p.event && p.src.cue().mode() == PlaybackMode.SCATTER;
+    }
+
+    private static int delayOf(Playback p, int index) {
+        return p.src.cue().clips().get(index).delayTicks();
+    }
+
+    /** Gives {@code p} its channel or slot and, when it has something to start right now, starts it. */
     private void tryStart(Playback p) {
         if (tick < p.retryAt) {
             return;
@@ -494,11 +576,38 @@ public final class MixerPlanner {
             recycle(p);
             return;
         }
+        PlaybackMode mode = p.src.cue().mode();
+        if (mode == PlaybackMode.SCATTER && !p.event) {
+            p.active = true;
+            p.firstClip = false;
+            p.nextAt = tick; // the first voice sounds at once; the gaps start after it
+            return;
+        }
+        if (mode == PlaybackMode.SEQUENCE) {
+            if (!p.seqBegun) {
+                p.seqBegun = true;
+                p.seqIndex = 0;
+                p.nextAt = tick + delayOf(p, 0);
+            }
+            p.active = true;
+            if (tick < p.nextAt) {
+                return; // holds the channel through the delay
+            }
+        }
+        startSound(p);
+    }
+
+    /** Asks the executor for the sound of {@code p}'s current clip. */
+    private void startSound(Playback p) {
+        if (tick < p.retryAt) {
+            return;
+        }
         CueSource src = p.src;
+        PlaybackMode mode = src.cue().mode();
         p.clipIndex = pickClip(p);
         p.fadeInTicks = p.firstClip ? FadeEnvelope.msToTicks(src.fadeInMs()) : 0;
         if (!p.event) {
-            p.loop = src.cue().mode().loops();
+            p.loop = mode.loops();
         }
         p.soundId = nextSoundId++;
         StartResult result = listener.start(p);
@@ -507,13 +616,17 @@ public final class MixerPlanner {
                 p.active = true;
                 p.firstClip = false;
                 byId.put(p.soundId, p);
-                if (src.cue().mode() == PlaybackMode.ONCE_PER_PLAYER_SESSION) {
+                if (mode == PlaybackMode.ONCE_PER_PLAYER_SESSION) {
                     sessionPlayed.add(src.id());
                 }
             }
             case PENDING -> {
                 p.soundId = -1;
-                p.retryAt = tick + PENDING_RETRY_TICKS;
+                if (mode == PlaybackMode.SEQUENCE && tick - p.nextAt > EVENT_PENDING_TIMEOUT_TICKS) {
+                    ended(p, true); // this clip never became available: on to the next
+                } else {
+                    p.retryAt = tick + PENDING_RETRY_TICKS;
+                }
             }
             case FAILED -> {
                 p.soundId = -1;
@@ -528,6 +641,9 @@ public final class MixerPlanner {
             return 0;
         }
         PlaybackMode mode = p.src.cue().mode();
+        if (mode == PlaybackMode.SEQUENCE) {
+            return Math.min(p.seqIndex, n - 1);
+        }
         if (mode.loops()) {
             return 0;
         }
@@ -571,12 +687,108 @@ public final class MixerPlanner {
         return pick;
     }
 
-    private void advanceGaps() {
-        for (int i = 0; i < live.size(); i++) {
+    private void advanceSchedules() {
+        for (int i = live.size() - 1; i >= 0; i--) {
             Playback p = live.get(i);
-            if (p.active && p.soundId < 0 && !p.event && tick >= p.gapUntil) {
-                tryStart(p);
+            if (!p.active) {
+                continue;
             }
+            PlaybackMode mode = p.src.cue().mode();
+            if (mode == PlaybackMode.SEQUENCE) {
+                if (p.soundId < 0 && tick >= p.nextAt) {
+                    startSound(p); // may end the playback at once (every remaining clip failed)
+                }
+            } else if (mode == PlaybackMode.SCATTER) {
+                if (!p.event && tick >= p.nextAt) {
+                    scatterNext(p);
+                }
+            } else if (p.soundId < 0 && !p.event && tick >= p.gapUntil) {
+                startSound(p); // the next clip of a shuffle playlist after its gap
+            }
+        }
+    }
+
+    /** A SCATTER zone's turn: one voice somewhere inside the shape, then the next random gap. */
+    private void scatterNext(Playback p) {
+        CueSource src = p.src;
+        int min = src.cue().minGapTicks();
+        int max = Math.max(min, src.cue().maxGapTicks());
+        int gap = min + (max > min ? random.nextInt(max - min + 1) : 0);
+        p.nextAt = tick + Math.max(1, Math.max(gap, src.cue().cooldownTicks()));
+        if (voiceCount(src.id()) < SCATTER_VOICE_CAP && voices.size() < SCATTER_GLOBAL_CAP) {
+            spawnVoice(src, null, src.centerX(), src.centerY(), src.centerZ(), Float.NaN, Float.NaN);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ scatter voices
+
+    private int voiceCount(UUID sourceId) {
+        int n = 0;
+        for (int i = 0; i < voices.size(); i++) {
+            if (voices.get(i).src.id().equals(sourceId)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** Scatter voices playing now (all sources). */
+    public int voiceCount() {
+        return voices.size();
+    }
+
+    /**
+     * Starts one SCATTER voice: a random clip (never the same twice in a row) at a random point, inside the zone's
+     * shape for a zone, within the scatter radius of {@code (bx, by, bz)} for a binding. A voice the executor cannot
+     * start (audio missing, still downloading, no channel) is simply skipped.
+     */
+    private void spawnVoice(CueSource src, @Nullable BindingTrigger trigger, double bx, double by, double bz,
+                            float pitch, float volume) {
+        if (src.origin() instanceof AcousticZone zone) {
+            ScatterPoint.inShape(zone.shape(), rng, scatterOut);
+        } else {
+            ScatterPoint.aroundPoint(bx, by, bz, src.cue().scatterRadius(), rng, scatterOut);
+        }
+        Playback v = obtain();
+        v.src = src;
+        v.event = true;
+        v.scatter = true;
+        v.trigger = trigger;
+        v.x = scatterOut[0];
+        v.y = scatterOut[1];
+        v.z = scatterOut[2];
+        v.pitchOverride = pitch;
+        v.volumeOverride = volume;
+        v.firstClip = false;
+        v.born = tick;
+        v.clipIndex = pickClip(v);
+        v.soundId = nextSoundId++;
+        if (listener.start(v) == StartResult.STARTED) {
+            v.active = true;
+            byId.put(v.soundId, v);
+            voices.add(v);
+        } else {
+            recycle(v);
+        }
+    }
+
+    /** Fades out the voices of one source (it was stopped, or its zone left or lost the channel). */
+    private void stopVoices(UUID sourceId) {
+        for (int i = voices.size() - 1; i >= 0; i--) {
+            Playback v = voices.get(i);
+            if (!v.src.id().equals(sourceId)) {
+                continue;
+            }
+            int fadeOut = FadeEnvelope.msToTicks(v.src.fadeOutMs());
+            listener.stop(v.soundId, fadeOut);
+            byId.remove(v.soundId);
+            Fading f = fadingPool.isEmpty() ? new Fading() : fadingPool.remove(fadingPool.size() - 1);
+            f.soundId = v.soundId;
+            f.endTick = tick + fadeOut + FADE_GRACE_TICKS;
+            f.suppressMusic = false;
+            fading.add(f);
+            voices.remove(i);
+            recycle(v);
         }
     }
 
@@ -596,6 +808,11 @@ public final class MixerPlanner {
             return;
         }
         p.soundId = -1;
+        if (p.scatter) {
+            voices.remove(p);
+            recycle(p);
+            return;
+        }
         ended(p, false);
     }
 
@@ -604,6 +821,14 @@ public final class MixerPlanner {
      * start; the playback then backs off for {@link #FAILED_RETRY_TICKS} instead of retrying every update.
      */
     private void ended(Playback p, boolean failed) {
+        if (p.src.cue().mode() == PlaybackMode.SEQUENCE) {
+            int next = p.seqIndex + 1;
+            if (next < p.src.cue().clips().size()) {
+                p.seqIndex = next;
+                p.nextAt = tick + delayOf(p, next); // counted from the end of the clip that just finished
+                return;
+            }
+        }
         if (p.event) {
             live.remove(p);
             recycle(p);
@@ -619,7 +844,7 @@ public final class MixerPlanner {
                 p.active = false;
                 consumed.add(p.src.id());
             }
-            case SHUFFLE_PLAYLIST, SCATTER -> {
+            case SHUFFLE_PLAYLIST, SCATTER -> { // SCATTER plays no sound of its own; only a shuffle gets here
                 int min = p.src.cue().minGapTicks();
                 int max = Math.max(min, p.src.cue().maxGapTicks());
                 p.gapUntil = tick + min + (max > min ? random.nextInt(max - min + 1) : 0);
@@ -635,6 +860,10 @@ public final class MixerPlanner {
      * (its fade is tracked until it ends) and the playback is left inactive.
      */
     private void retire(Playback p) {
+        if (isScheduler(p)) {
+            stopVoices(p.src.id());
+        }
+        p.seqBegun = false; // a sequence that lost its channel starts over
         if (p.soundId >= 0) {
             int fadeOut = FadeEnvelope.msToTicks(p.src.fadeOutMs());
             listener.stop(p.soundId, fadeOut);
@@ -668,6 +897,10 @@ public final class MixerPlanner {
             }
             live.remove(i);
             recycle(p);
+        }
+        for (int i = voices.size() - 1; i >= 0; i--) {
+            listener.stop(voices.get(i).soundId, 0);
+            recycle(voices.remove(i));
         }
         for (int i = 0; i < fading.size(); i++) {
             listener.stop(fading.get(i).soundId, 0);
@@ -769,6 +1002,10 @@ public final class MixerPlanner {
         p.order = 0;
         p.bagPos = Integer.MAX_VALUE; // the (kept) shuffle bag is refilled on first use
         p.lastClip = -1;
+        p.scatter = false;
+        p.seqIndex = 0;
+        p.seqBegun = false;
+        p.nextAt = 0;
         return p;
     }
 
