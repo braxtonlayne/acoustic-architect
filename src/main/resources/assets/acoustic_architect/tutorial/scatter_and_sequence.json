@@ -1,0 +1,166 @@
+{
+  "id": "scatter_and_sequence",
+  "icon": "minecraft:dispenser",
+  "scene": {
+    "size": 9,
+    "floor": "minecraft:grass_block",
+    "camera": { "yaw": 32, "pitch": 30, "zoom": 1.0 },
+    "blocks": [
+      { "pos": [0, 1, 0], "block": "minecraft:fern" },
+      { "pos": [8, 1, 1], "block": "minecraft:poppy" },
+      { "pos": [8, 1, 8], "block": "minecraft:dandelion" }
+    ]
+  },
+  "steps": [
+    {
+      "text": "scatter",
+      "duration": 120,
+      "actions": [
+        { "type": "highlight_box", "at": 5, "from": [1, 1, 1], "to": [7, 3, 7], "color": "ambient", "id": "zone", "keep": true },
+        { "type": "callout", "at": 20, "point": [4.5, 1.5, 4.5], "text": "zone_label", "color": "ambient" },
+        {
+          "type": "studio", "at": 25, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.scatter" }
+          ],
+          "pointer": 0
+        },
+        { "type": "sound", "at": 60, "for": 25, "point": [2.4, 1.8, 2.6], "channel": "ambient", "play": "minecraft:block.note_block.bell" },
+        { "type": "sound", "at": 85, "for": 25, "point": [6.3, 2.0, 6.0], "channel": "ambient", "play": "minecraft:block.note_block.chime" }
+      ]
+    },
+    {
+      "text": "pops",
+      "duration": 170,
+      "actions": [
+        { "type": "entity", "at": 5, "walk": 70, "entity": "player", "point": [0.6, 1.0, 8.0], "to": [3.5, 1.0, 5.5] },
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.scatter" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.min_gap", "value": "gap_min_value" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.max_gap", "value": "gap_max_value" }
+          ],
+          "pointer": 1
+        },
+        { "type": "sound", "at": 45, "for": 28, "point": [2.5, 1.8, 2.5], "channel": "ambient", "play": "minecraft:block.note_block.bell" },
+        { "type": "callout", "at": 55, "point": [2.5, 2.8, 2.5], "text": "random_spot", "color": "ambient" },
+        { "type": "sound", "at": 75, "for": 28, "point": [6.2, 2.2, 3.0], "channel": "ambient", "play": "minecraft:block.note_block.chime" },
+        { "type": "sound", "at": 105, "for": 28, "point": [6.4, 1.6, 6.2], "channel": "ambient", "play": "minecraft:block.note_block.harp" },
+        { "type": "callout", "at": 115, "point": [6.4, 2.6, 6.2], "text": "other_spot", "color": "ambient" },
+        { "type": "sound", "at": 135, "for": 28, "point": [1.8, 2.0, 6.6], "channel": "ambient", "play": "minecraft:block.note_block.bell" }
+      ]
+    },
+    {
+      "text": "clips",
+      "duration": 130,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.playlist.clip",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.scatter" },
+            { "kind": "list_row", "label": "clip_1" },
+            { "kind": "list_row", "label": "clip_2" },
+            { "kind": "list_row", "label": "clip_3" }
+          ],
+          "pointer": 2
+        },
+        { "type": "sound", "at": 25, "for": 28, "point": [2.8, 1.8, 3.0], "channel": "ambient", "play": "minecraft:block.note_block.harp" },
+        { "type": "sound", "at": 60, "for": 28, "point": [6.0, 2.0, 2.8], "channel": "ambient", "play": "minecraft:block.note_block.bell" },
+        { "type": "sound", "at": 95, "for": 28, "point": [5.0, 1.6, 6.4], "channel": "ambient", "play": "minecraft:block.note_block.chime" },
+        { "type": "callout", "at": 45, "point": [4.5, 3.4, 4.5], "text": "other_clip", "color": "ambient" }
+      ]
+    },
+    {
+      "text": "binding",
+      "duration": 150,
+      "actions": [
+        { "type": "clear", "at": 0, "target": "zone" },
+        { "type": "place", "at": 0, "pos": [4, 1, 4], "block": "minecraft:stone_pressure_plate" },
+        { "type": "entity", "at": 5, "walk": 70, "entity": "player", "point": [0.6, 1.0, 7.6], "to": [4.5, 1.0, 4.5] },
+        { "type": "highlight_sphere", "at": 10, "center": [4.5, 1.0, 4.5], "radius": 3, "color": "event" },
+        {
+          "type": "studio", "at": 10, "title": "screen.acoustic_architect.inspector.section.cue",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.scatter" },
+            { "kind": "slider", "label": "screen.acoustic_architect.inspector.scatter_radius" }
+          ],
+          "pointer": 1
+        },
+        { "type": "callout", "at": 25, "point": [4.5, 1.0, 1.6], "text": "radius", "color": "event" },
+        { "type": "blockstate", "at": 75, "pos": [4, 1, 4], "state": { "powered": "true" } },
+        { "type": "sound", "at": 80, "for": 45, "point": [6.4, 1.9, 3.0], "channel": "ambient", "play": "minecraft:block.note_block.bell" },
+        { "type": "callout", "at": 90, "point": [6.4, 2.9, 3.0], "text": "one_trigger", "color": "ambient" },
+        { "type": "blockstate", "at": 140, "pos": [4, 1, 4], "state": { "powered": "false" } }
+      ]
+    },
+    {
+      "text": "limits",
+      "duration": 130,
+      "actions": [
+        { "type": "sound", "at": 10, "for": 60, "point": [3.0, 1.8, 3.0], "channel": "ambient", "play": "minecraft:block.note_block.bell" },
+        { "type": "sound", "at": 25, "for": 60, "point": [6.0, 1.8, 6.0], "channel": "ambient", "play": "minecraft:block.note_block.chime" },
+        { "type": "callout", "at": 30, "point": [4.5, 3.5, 4.5], "text": "two_at_once", "color": "accent" }
+      ]
+    },
+    {
+      "text": "sequence",
+      "duration": 140,
+      "actions": [
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.playlist.clip",
+          "rows": [
+            { "kind": "dropdown", "label": "screen.acoustic_architect.inspector.mode", "value": "screen.acoustic_architect.enum.playback_mode.sequence" },
+            { "kind": "list_row", "label": "seq_1" },
+            { "kind": "list_row", "label": "seq_2" },
+            { "kind": "list_row", "label": "seq_3" }
+          ],
+          "pointer": 1
+        },
+        { "type": "highlight_box", "at": 10, "from": [4, 1, 4], "to": [4, 1, 4], "color": "event" },
+        { "type": "sound", "at": 25, "for": 20, "point": [4.5, 1.4, 4.5], "channel": "sfx", "play": "minecraft:block.lever.click" },
+        { "type": "callout", "at": 28, "point": [2.8, 1.4, 4.5], "text": "step_1", "color": "event" },
+        { "type": "sound", "at": 65, "for": 25, "point": [4.5, 1.4, 4.5], "channel": "sfx", "play": "minecraft:block.wooden_door.open" },
+        { "type": "callout", "at": 68, "point": [4.5, 2.6, 4.5], "text": "step_2", "color": "event" },
+        { "type": "sound", "at": 110, "for": 20, "point": [4.5, 1.4, 4.5], "channel": "sfx", "play": "minecraft:block.wooden_door.close" },
+        { "type": "callout", "at": 113, "point": [6.2, 1.4, 4.5], "text": "step_3", "color": "event" }
+      ]
+    },
+    {
+      "text": "wait",
+      "duration": 180,
+      "actions": [
+        { "type": "entity", "at": 0, "walk": 40, "entity": "player", "point": [4.5, 1.0, 6.6], "to": [4.5, 1.0, 4.5] },
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.playlist.clip",
+          "rows": [
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.clip_delay", "value": "wait_value" }
+          ],
+          "pointer": 0
+        },
+        { "type": "blockstate", "at": 40, "pos": [4, 1, 4], "state": { "powered": "true" } },
+        { "type": "callout", "at": 42, "for": 18, "point": [3.0, 1.6, 4.5], "text": "waits", "color": "silence" },
+        { "type": "sound", "at": 60, "for": 20, "point": [4.5, 1.4, 4.5], "channel": "sfx", "play": "minecraft:block.lever.click" },
+        { "type": "callout", "at": 82, "for": 18, "point": [4.5, 2.8, 4.5], "text": "waits", "color": "silence" },
+        { "type": "sound", "at": 100, "for": 25, "point": [4.5, 1.4, 4.5], "channel": "sfx", "play": "minecraft:block.wooden_door.open" },
+        { "type": "callout", "at": 127, "for": 18, "point": [6.0, 1.6, 4.5], "text": "waits", "color": "silence" },
+        { "type": "sound", "at": 145, "for": 20, "point": [4.5, 1.4, 4.5], "channel": "sfx", "play": "minecraft:block.wooden_door.close" },
+        { "type": "blockstate", "at": 170, "pos": [4, 1, 4], "state": { "powered": "false" } }
+      ]
+    },
+    {
+      "text": "restart",
+      "duration": 140,
+      "actions": [
+        { "type": "entity", "at": 0, "entity": "player", "point": [4.5, 1.0, 4.5] },
+        { "type": "blockstate", "at": 10, "pos": [4, 1, 4], "state": { "powered": "true" } },
+        { "type": "sound", "at": 15, "for": 20, "point": [4.5, 1.4, 4.5], "channel": "sfx", "play": "minecraft:block.lever.click" },
+        { "type": "blockstate", "at": 40, "pos": [4, 1, 4], "state": { "powered": "false" } },
+        { "type": "blockstate", "at": 60, "pos": [4, 1, 4], "state": { "powered": "true" } },
+        { "type": "callout", "at": 62, "point": [4.5, 2.6, 4.5], "text": "starts_over", "color": "event" },
+        { "type": "sound", "at": 75, "for": 20, "point": [4.5, 1.4, 4.5], "channel": "sfx", "play": "minecraft:block.lever.click" },
+        { "type": "blockstate", "at": 100, "pos": [4, 1, 4], "state": { "powered": "false" } }
+      ]
+    }
+  ]
+}

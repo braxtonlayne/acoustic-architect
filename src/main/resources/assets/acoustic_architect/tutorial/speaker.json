@@ -1,0 +1,121 @@
+{
+  "id": "speaker",
+  "icon": "acoustic_architect:speaker",
+  "scene": {
+    "size": 7,
+    "floor": "minecraft:smooth_stone",
+    "camera": { "yaw": 28, "pitch": 26, "zoom": 1.1 }
+  },
+  "steps": [
+    {
+      "text": "recipe",
+      "duration": 130,
+      "actions": [
+        { "type": "item", "at": 5, "point": [2.5, 4.1, 3.5], "item": "minecraft:iron_ingot" },
+        { "type": "item", "at": 11, "point": [3.5, 4.1, 3.5], "item": "minecraft:redstone" },
+        { "type": "item", "at": 17, "point": [4.5, 4.1, 3.5], "item": "minecraft:iron_ingot" },
+        { "type": "item", "at": 23, "point": [2.5, 3.0, 3.5], "item": "minecraft:iron_ingot" },
+        { "type": "item", "at": 29, "point": [3.5, 3.0, 3.5], "item": "minecraft:note_block" },
+        { "type": "item", "at": 35, "point": [4.5, 3.0, 3.5], "item": "minecraft:iron_ingot" },
+        { "type": "item", "at": 70, "point": [5.9, 3.55, 3.5], "item": "acoustic_architect:speaker" },
+        { "type": "callout", "at": 80, "point": [5.9, 3.55, 3.5], "text": "result", "color": "event" }
+      ]
+    },
+    {
+      "text": "place",
+      "duration": 130,
+      "actions": [
+        { "type": "entity", "at": 0, "entity": "player", "point": [3.5, 1.0, 5.6], "yaw": 180 },
+        { "type": "item", "at": 5, "point": [3.5, 3.2, 4.4], "item": "acoustic_architect:speaker", "click": "right" },
+        { "type": "place", "at": 40, "pos": [3, 1, 3], "block": "acoustic_architect:speaker", "state": { "facing": "south" } },
+        { "type": "highlight_box", "at": 55, "for": 70, "from": [3, 1, 3], "to": [3, 1, 3], "color": "event" },
+        { "type": "callout", "at": 65, "point": [3.5, 1.5, 3.5], "text": "faces_you", "color": "event" }
+      ]
+    },
+    {
+      "text": "redstone",
+      "duration": 150,
+      "actions": [
+        { "type": "place", "at": 0, "pos": [4, 1, 3], "block": "minecraft:lever", "state": { "face": "wall", "facing": "east" } },
+        { "type": "callout", "at": 20, "point": [4.5, 1.5, 3.5], "text": "lever", "color": "accent" },
+        { "type": "blockstate", "at": 55, "pos": [4, 1, 3], "state": { "powered": "true" } },
+        { "type": "blockstate", "at": 55, "pos": [3, 1, 3], "state": { "powered": "true" } },
+        { "type": "sound", "at": 55, "for": 70, "point": [3.5, 1.8, 3.5], "channel": "sfx", "play": "minecraft:block.note_block.chime" },
+        { "type": "callout", "at": 70, "point": [3.5, 3.3, 3.5], "text": "plays", "color": "event" }
+      ]
+    },
+    {
+      "text": "studio",
+      "duration": 120,
+      "actions": [
+        { "type": "blockstate", "at": 0, "pos": [4, 1, 3], "state": { "powered": "false" } },
+        { "type": "blockstate", "at": 0, "pos": [3, 1, 3], "state": { "powered": "false" } },
+        { "type": "highlight_box", "at": 0, "from": [3, 1, 3], "to": [3, 1, 3], "color": "event" },
+        {
+          "type": "studio", "at": 10, "title": "screen.acoustic_architect.inspector.section.block",
+          "rows": [
+            { "kind": "tab", "label": "screen.acoustic_architect.inspector.tab.block" },
+            { "kind": "field", "label": "screen.acoustic_architect.inspector.label", "value": "speaker_label" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.enum.binding_trigger.redstone_rising", "value": "screen.acoustic_architect.tutorial.toggle.on" }
+          ],
+          "pointer": 1
+        },
+        { "type": "callout", "at": 25, "point": [3.5, 1.5, 3.5], "text": "empty_hand", "color": "accent" }
+      ]
+    },
+    {
+      "text": "reel",
+      "duration": 130,
+      "actions": [
+        { "type": "item", "at": 5, "point": [4.0, 3.4, 5.5], "item": "acoustic_architect:acoustic_reel" },
+        { "type": "item", "at": 12, "point": [5.5, 3.2, 5.5], "item": "acoustic_architect:speaker", "click": "right" },
+        { "type": "callout", "at": 25, "point": [4.0, 3.4, 5.5], "text": "reel_hand", "color": "accent" },
+        { "type": "place", "at": 45, "pos": [5, 1, 5], "block": "acoustic_architect:speaker", "state": { "facing": "south" } },
+        { "type": "highlight_box", "at": 60, "for": 65, "from": [5, 1, 5], "to": [5, 1, 5], "color": "event" },
+        { "type": "callout", "at": 70, "point": [5.5, 1.5, 5.5], "text": "reel_cue", "color": "event" }
+      ]
+    },
+    {
+      "text": "cone",
+      "duration": 150,
+      "actions": [
+        { "type": "entity", "at": 0, "entity": "player", "point": [3.5, 1.0, 5.6], "yaw": 180 },
+        { "type": "entity", "at": 0, "entity": "player", "point": [3.5, 1.0, 1.4], "yaw": 0 },
+        {
+          "type": "studio", "at": 5, "title": "screen.acoustic_architect.inspector.section.directivity",
+          "rows": [
+            { "kind": "toggle", "label": "screen.acoustic_architect.inspector.directivity", "value": "screen.acoustic_architect.tutorial.toggle.on" },
+            { "kind": "toggle", "label": "screen.acoustic_architect.inspector.follow_facing", "value": "screen.acoustic_architect.tutorial.toggle.on" }
+          ],
+          "pointer": 1
+        },
+        { "type": "sound", "at": 20, "for": 100, "point": [3.5, 1.6, 4.0], "channel": "sfx", "play": "minecraft:block.note_block.chime" },
+        { "type": "callout", "at": 30, "point": [3.5, 2.9, 5.6], "text": "front", "color": "music" },
+        { "type": "callout", "at": 55, "point": [3.5, 2.9, 1.4], "text": "behind", "color": "silence" }
+      ]
+    },
+    {
+      "text": "rebuild",
+      "duration": 150,
+      "actions": [
+        { "type": "remove", "at": 5, "pos": [4, 1, 3] },
+        { "type": "remove", "at": 5, "pos": [3, 1, 3] },
+        { "type": "callout", "at": 20, "point": [3.5, 1.5, 3.5], "text": "binding_gone", "color": "silence" },
+        { "type": "item", "at": 50, "point": [2.0, 3.3, 3.5], "item": "acoustic_architect:acoustic_reel" },
+        { "type": "item", "at": 55, "point": [3.6, 3.2, 3.5], "item": "acoustic_architect:speaker", "click": "right" },
+        { "type": "place", "at": 85, "pos": [3, 1, 3], "block": "acoustic_architect:speaker", "state": { "facing": "west" } },
+        { "type": "highlight_box", "at": 95, "for": 50, "from": [3, 1, 3], "to": [3, 1, 3], "color": "event" },
+        { "type": "callout", "at": 105, "point": [3.5, 1.5, 3.5], "text": "new_facing", "color": "event" }
+      ]
+    },
+    {
+      "text": "silent",
+      "duration": 130,
+      "actions": [
+        { "type": "highlight_box", "at": 15, "from": [3, 1, 3], "to": [3, 1, 3], "color": "silence" },
+        { "type": "item", "at": 5, "point": [3.5, 3.2, 3.5], "item": "acoustic_architect:tuning_baton", "click": "sneak_right" },
+        { "type": "callout", "at": 35, "point": [3.5, 1.5, 3.5], "text": "baton_binds", "color": "event" }
+      ]
+    }
+  ]
+}
