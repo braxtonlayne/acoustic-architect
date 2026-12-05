@@ -10,6 +10,7 @@ import net.acousticarchitect.client.ClientZoneCache;
 import net.acousticarchitect.client.audio.AcousticMixer;
 import net.acousticarchitect.client.audio.AcousticSoundInstance;
 import net.acousticarchitect.client.audio.CueSource;
+import net.acousticarchitect.client.audio.PlaybackLabel;
 import net.acousticarchitect.client.screen.StudioKeys;
 import net.acousticarchitect.core.binding.Directivity;
 import net.acousticarchitect.core.cue.AudioSourceRef;
@@ -148,8 +149,8 @@ public final class AcousticDebugHud {
         for (int i = 0; i < mixer.playingCount(); i++) {
             AcousticSoundInstance inst = mixer.playingAt(i);
             CueSource s = inst.source();
-            playing.add(new AcousticHudModel.PlayingEntry(s.id(), s.channel(), s.cue().cueName(), clipName(inst.clip()),
-                    inst.getVolume(), inst.isFadingOut(), s.falloff(), s.directivity()));
+            playing.add(new AcousticHudModel.PlayingEntry(s.id(), s.channel(), PlaybackLabel.describe(s.cue(), inst.clip()),
+                    clipName(inst.clip()), inst.getVolume(), inst.isFadingOut(), s.falloff(), s.directivity()));
         }
         List<String> built = AcousticHudModel.build(zones, playing, text);
         return built.toArray(new String[0]);

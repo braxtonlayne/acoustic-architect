@@ -23,7 +23,7 @@ import org.lwjgl.openal.SOFTSourceLatency;
  * <p>The client thread asks for a measurement at most every {@link #INTERVAL_NANOS} and carries the last one forward
  * in between, so a frame costs one lock and a few multiplications. One probe serves one sound instance.
  */
-final class PlayheadProbe implements Consumer<Channel> {
+public final class PlayheadProbe implements Consumer<Channel> {
     /** Time between measurements; the clock carries the playhead between them. */
     static final long INTERVAL_NANOS = 50_000_000L;
     /** This many measurements in a row that do not add up, and the probe gives up. */
@@ -48,8 +48,13 @@ final class PlayheadProbe implements Consumer<Channel> {
     private long lastRequestNanos;
     private boolean requested;
 
-    PlayheadProbe(AcousticSoundInstance inst) {
+    public PlayheadProbe(AcousticSoundInstance inst) {
         this.inst = inst;
+    }
+
+    /** True once OpenAL has refused to be measured: {@link #heardFrames} then returns -1. */
+    public boolean isBroken() {
+        return broken;
     }
 
     /**
@@ -57,7 +62,7 @@ final class PlayheadProbe implements Consumer<Channel> {
      * {@link HeardClock#UNKNOWN} once OpenAL has refused to be measured (the caller then uses its estimate).
      * Client thread; schedules the next measurement when one is due.
      */
-    long heardFrames(long nowNanos, PcmAudioStream stream, int frameBytes) {
+    public long heardFrames(long nowNanos, PcmAudioStream stream, int frameBytes) {
         if (broken) {
             return HeardClock.UNKNOWN;
         }

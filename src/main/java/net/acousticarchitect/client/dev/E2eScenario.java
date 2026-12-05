@@ -438,6 +438,9 @@ public final class E2eScenario {
                 step("25 vanilla preload: a nearby zone's static clip is decoded before entering", this::stepPreload);
                 step("26 Studio Muted list: mute a zone, unmute from its row", this::stepUnmute);
                 step("27 Studio playhead follows what is heard (2 s, 150 ms)", this::stepPlayhead);
+                step("28 sequence binding by redstone: clip order and delays", this::stepSequenceBinding);
+                step("29 scatter zone: one-shots at different points inside the box", this::stepScatterZone);
+                step("30 tempo layers: stem fade starts on a bar line", this::stepTempoLayers);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
                 if (res.failed() == 0) {
                     progress.finished(); // everything passed: the next run is a full one
@@ -4047,6 +4050,201 @@ public final class E2eScenario {
                     sv.overworld().setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
                     return null;
                 }));
+            }
+        }
+
+        // ---- steps 28-30: SEQUENCE, SCATTER and tempo-quantized layers (wave I mixer) ---------------------------------
+
+        private static final long SEQ_A_END = 44_100L;
+        private static final long SEQ_B_END = 66_150L;
+
+        /** 28: a SEQUENCE binding fired by redstone plays clip 0 then clip 1, each 1 s (20 ticks) after the last ended. */
+        private void stepSequenceBinding() throws Exception {
+            BlockPos stone = home.offset(-4, 0, 9);
+            BlockPos lever = stone.east();
+            onServer(sv -> {
+                ServerLevel level = sv.overworld();
+                level.setBlock(stone, Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(lever, Blocks.LEVER.defaultBlockState().setValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL)
+                        .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST), 3);
+                return null;
+            });
+            UUID owner = onClient(() -> mc.player.getUUID());
+            String name = onClient(() -> mc.player.getGameProfile().getName());
+            AudioSourceRef music = new AudioSourceRef.Vanilla(CoreCodec.parseId(MUSIC));
+            SoundCueProfile cue = new SoundCueProfile("E2E sequence", List.of(
+                    new CueClip(music, new ClipRange(0L, SEQ_A_END, 0L, 0f, 0), net.acousticarchitect.core.cue.LayerRule.ALWAYS, 20),
+                    new CueClip(music, new ClipRange(0L, SEQ_B_END, 0L, 0f, 0), net.acousticarchitect.core.cue.LayerRule.ALWAYS, 20)),
+                    PlaybackMode.SEQUENCE, 1f, 1f, 0f, 0f, 0, 0, 0, AnalogMapping.NONE);
+            AcousticBinding binding = AcousticBinding.create(owner, name, new BindingTarget.Block(stone.asLong()),
+                    BindingTrigger.REDSTONE_RISING.bit()).withLabel("E2E Sequence").withCue(cue);
+            UUID id = binding.id();
+            try {
+                upsert(binding);
+                waitClient("the sequence binding in the client cache", 5_000, () -> ClientZoneCache.get().bindings().at(stone.asLong()) != null);
+                long[] firstSeen = {0L, 0L};
+                long fired = System.nanoTime();
+                pullAt(lever);
+                long deadline = fired + 9_000_000_000L;
+                while (System.nanoTime() < deadline && (firstSeen[0] == 0L || firstSeen[1] == 0L)) {
+                    int mask = onClient(() -> {
+                        int m = 0;
+                        for (AcousticSoundInstance inst : instancesFor(id)) {
+                            long end = inst.clip().range().endSample();
+                            m |= end == SEQ_A_END ? 1 : end == SEQ_B_END ? 2 : 0;
+                        }
+                        return m;
+                    });
+                    long now = System.nanoTime();
+                    if ((mask & 1) != 0 && firstSeen[0] == 0L) {
+                        firstSeen[0] = now;
+                    }
+                    if ((mask & 2) != 0 && firstSeen[1] == 0L) {
+                        firstSeen[1] = now;
+                    }
+                    Thread.sleep(5);
+                }
+                check(firstSeen[0] != 0L, "clip 0 of the sequence never played");
+                check(firstSeen[1] != 0L, "clip 1 of the sequence never played");
+                check(firstSeen[0] < firstSeen[1], "the clips played out of order");
+                long startMs = (firstSeen[0] - fired) / 1_000_000L;
+                long gapMs = (firstSeen[1] - firstSeen[0]) / 1_000_000L;
+                info("clip 0 started " + startMs + " ms after the lever (delay 1000 ms); clip 1 started " + gapMs
+                        + " ms after clip 0 (clip 0 lasts 1000 ms, delay 1000 ms)");
+                check(startMs >= 800L && startMs <= 3_000L, "clip 0 should follow the fire by about its 1 s delay: " + startMs + " ms");
+                check(gapMs >= 1_800L && gapMs <= 3_500L, "clip 1 should start 1 s after clip 0 ended: " + gapMs + " ms after it started");
+                checkLogClean("the sequence binding");
+            } finally {
+                quietly("delete sequence binding", () -> deleteBinding(id));
+                quietly("remove sequence blocks", () -> onServer(sv -> {
+                    sv.overworld().setBlock(lever, Blocks.AIR.defaultBlockState(), 3);
+                    sv.overworld().setBlock(stone, Blocks.AIR.defaultBlockState(), 3);
+                    return null;
+                }));
+            }
+        }
+
+        /** 29: a SCATTER zone fires one-shots at fresh points inside its box every minGap..maxGap ticks. */
+        private void stepScatterZone() throws Exception {
+            BlockPos center = home.offset(-40, 0, 40);
+            UUID owner = onClient(() -> mc.player.getUUID());
+            String name = onClient(() -> mc.player.getGameProfile().getName());
+            AudioSourceRef music = new AudioSourceRef.Vanilla(CoreCodec.parseId(MUSIC));
+            SoundCueProfile cue = new SoundCueProfile("E2E scatter", List.of(
+                    new CueClip(music, new ClipRange(0L, 22_050L, 0L, 0f, 0)),
+                    new CueClip(music, new ClipRange(0L, 30_000L, 0L, 0f, 0))),
+                    PlaybackMode.SCATTER, 1f, 1f, 0f, 0f, 0, 20, 30, AnalogMapping.NONE);
+            AcousticZone zone = AcousticZone.create(owner, name, new ZoneShape.Box(center.offset(-3, -1, -3), center.offset(3, 4, 3)))
+                    .withLabel("E2E Scatter").withChannel(Channel.SFX).withFades(0, 500).withCue(cue);
+            UUID id = zone.id();
+            try {
+                putZone(zone);
+                java.util.Set<AcousticSoundInstance> known = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+                List<double[]> voices = new ArrayList<>(); // {x, y, z, seenNanos, positional(1)/not(0)}
+                int[] maxLive = {0};
+                enter(center);
+                long deadline = System.nanoTime() + 12_000_000_000L;
+                while (System.nanoTime() < deadline && voices.size() < 4) {
+                    onClientRun(() -> {
+                        int live = 0;
+                        for (AcousticSoundInstance inst : instancesFor(id)) {
+                            if (!inst.isFadingOut()) {
+                                live++;
+                            }
+                            if (known.add(inst)) {
+                                voices.add(new double[] {inst.getX(), inst.getY(), inst.getZ(), System.nanoTime(),
+                                        inst.isMono() && !inst.isRelative() ? 1 : 0});
+                            }
+                        }
+                        maxLive[0] = Math.max(maxLive[0], live);
+                    });
+                    Thread.sleep(5);
+                }
+                check(voices.size() >= 2, "the scatter zone made " + voices.size() + " voices, expected at least two");
+                for (double[] v : voices) {
+                    check(zone.shape().contains(v[0], v[1], v[2]), "voice at " + v[0] + "," + v[1] + "," + v[2] + " is outside the zone");
+                    check(v[4] == 1.0, "a scatter voice was not positional");
+                }
+                java.util.Set<String> spots = new java.util.HashSet<>();
+                for (double[] v : voices) {
+                    spots.add(v[0] + "/" + v[1] + "/" + v[2]);
+                }
+                check(spots.size() >= 2, "every voice came from the same point");
+                for (int i = 1; i < voices.size(); i++) {
+                    long gapMs = (long) ((voices.get(i)[3] - voices.get(i - 1)[3]) / 1_000_000.0);
+                    info("voice " + i + " " + gapMs + " ms after the previous (window 1000-1500 ms)");
+                    check(gapMs >= 900L && gapMs <= 2_200L, "scatter gap " + gapMs + " ms is outside the 20-30 tick window");
+                }
+                check(maxLive[0] <= 2, "more than two scatter voices at once: " + maxLive[0]);
+                leaveToHome();
+                waitClient("the scatter voices to stop", 8_000, () -> instancesFor(id).isEmpty());
+                info(voices.size() + " voices at " + spots.size() + " different points; none after leaving");
+                checkLogClean("the scatter zone");
+            } finally {
+                quietly("leave scatter zone", this::leaveToHome);
+                quietly("delete scatter zone", () -> removeZone(id));
+            }
+        }
+
+        /**
+         * 30: a LAYERED cue with a 60 bpm, 2-beat BAR tempo (a 2 s bar): the NIGHT stem's fade starts on a bar line of
+         * the playhead, not when the rule flips, both fading in and fading out.
+         */
+        private void stepTempoLayers() throws Exception {
+            BlockPos center = home.offset(-40, 0, 60);
+            net.acousticarchitect.core.cue.LayerRule always = net.acousticarchitect.core.cue.LayerRule.ALWAYS;
+            net.acousticarchitect.core.cue.LayerRule night = net.acousticarchitect.core.cue.LayerRule.NIGHT;
+            SoundCueProfile cue = new SoundCueProfile("E2E tempo layers", List.of(musicClip(always), musicClip(night)),
+                    PlaybackMode.LAYERED, 1f, 1f, 0f, 0f, 0, 0, 0, AnalogMapping.NONE, 8f,
+                    new net.acousticarchitect.core.cue.Tempo(60f, 2, net.acousticarchitect.core.cue.Tempo.Quantize.BAR));
+            AcousticZone z = makeZone("E2E Tempo Layers", center, cue, net.acousticarchitect.core.zone.ZoneAcoustics.NONE);
+            UUID id = z.id();
+            try {
+                setDayTime(6000L);
+                waitClient("the client to see day", 5_000, () -> !(Math.floorMod(mc.level.getDayTime(), 24000L) >= 13000L
+                        && Math.floorMod(mc.level.getDayTime(), 24000L) < 22000L));
+                enter(center);
+                waitClient("both stems", 10_000, () -> stem(id, always) != null && stem(id, night) != null);
+                waitClient("the playhead of the stems to be measured", 8_000, () -> stem(id, always).playheadFrames(System.nanoTime()) > 0L);
+                waitTicks(25);
+                check(!onClient(() -> stem(id, night).layerTargetOn()), "the NIGHT stem is on by day");
+                boolean sawHeld = false;
+                for (boolean toNight : new boolean[] {true, false}) {
+                    setDayTime(toNight ? 18000L : 6000L);
+                    long deadline = System.nanoTime() + 16_000_000_000L;
+                    double[] flip = null;
+                    boolean held = false;
+                    while (System.nanoTime() < deadline && flip == null) {
+                        double[] s = onClient(() -> {
+                            AcousticSoundInstance n = stem(id, night);
+                            AcousticSoundInstance a = stem(id, always);
+                            return new double[] {n.layerTargetOn() ? 1 : 0, n.hasPendingLayer() ? 1 : 0,
+                                    a.playheadFrames(System.nanoTime()), a.playheadRate()};
+                        });
+                        held |= s[1] == 1.0 && (s[0] == 1.0) != toNight;
+                        if ((s[0] == 1.0) == toNight) {
+                            flip = s;
+                        } else {
+                            Thread.sleep(5);
+                        }
+                    }
+                    check(flip != null, "the NIGHT stem never turned " + (toNight ? "on" : "off"));
+                    double bar = 2.0 * flip[3];
+                    double off = flip[2] % bar;
+                    double signed = off <= bar / 2.0 ? off : off - bar;
+                    double signedMs = signed / flip[3] * 1000.0;
+                    info((toNight ? "night" : "day") + ": the stem's fade started " + Math.round(signedMs)
+                            + " ms after a bar line of the playhead" + (held ? " (the change was held until then)" : ""));
+                    check(signedMs >= -120.0 && signedMs <= 250.0, "the fade did not start on a bar line: " + Math.round(signedMs) + " ms off");
+                    sawHeld |= held;
+                    waitTicks(40);
+                }
+                check(sawHeld, "never saw a change waiting for its bar line");
+                checkLogClean("tempo-quantized layers");
+            } finally {
+                quietly("time of day", () -> setDayTime(6000L));
+                quietly("leave tempo zone", this::leaveToHome);
+                quietly("delete tempo zone", () -> removeZone(id));
             }
         }
     }

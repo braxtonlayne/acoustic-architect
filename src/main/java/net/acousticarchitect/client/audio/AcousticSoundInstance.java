@@ -16,8 +16,11 @@ import net.acousticarchitect.core.binding.AcousticBinding;
 import net.acousticarchitect.core.binding.BindingTarget;
 import net.acousticarchitect.core.binding.Directivity;
 import net.acousticarchitect.core.cue.CueClip;
+import net.acousticarchitect.core.cue.Tempo;
+import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.SpatialMode;
+import net.acousticarchitect.client.studio.impl.PlayheadProbe;
 import net.acousticarchitect.mixin.client.SoundEngineAccessor;
 import net.acousticarchitect.mixin.client.SoundManagerAccessor;
 import net.minecraft.Util;
@@ -131,6 +134,9 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     private float entityPitch;
     private boolean entitySeen;
     private volatile PcmAudioStream stream;
+    /** Measures the heard position for tempo-quantized layer changes; made on first use (client thread). */
+    @Nullable
+    private PlayheadProbe probe;
     private volatile boolean failed;
     /** EFX filter object of this instance; touched on the sound thread only. */
     int alFilter;
@@ -154,20 +160,33 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
                                  SoundSource category, double x, double y, double z, int entityId, boolean loop,
                                  float requestedVolume, float maxVolume, float pitch, int fadeInTicks,
                                  boolean allowStatic) {
+        this(src, soundId, clip, located, category, x, y, z, entityId, loop, requestedVolume, maxVolume, pitch,
+                fadeInTicks, allowStatic, false);
+    }
+
+    /**
+     * As above; {@code positional} makes the sound POSITIONAL_3D at {@code (x, y, z)} even when its source is a UI_2D
+     * zone (SCATTER voices), with the zone's own occlusion setting.
+     */
+    public AcousticSoundInstance(CueSource src, int soundId, CueClip clip, AudioResolver.Located located,
+                                 SoundSource category, double x, double y, double z, int entityId, boolean loop,
+                                 float requestedVolume, float maxVolume, float pitch, int fadeInTicks,
+                                 boolean allowStatic, boolean positional) {
         super(EVENT, category, RandomSource.create());
         this.src = src;
         this.soundId = soundId;
         this.clip = clip;
         this.located = located;
         this.loop = loop;
-        this.mono = src.spatialMode() == SpatialMode.POSITIONAL_3D;
+        this.mono = positional || src.spatialMode() == SpatialMode.POSITIONAL_3D;
         AudioHeader header = allowStatic && !loop ? StaticPcmCache.get().header(located) : null;
         boolean asStatic = allowStatic
                 && StaticPcmPolicy.isStatic(loop, clip.range().startSample(), clip.range().endSample(), header);
         float rawGain = VolumeSplit.pcmGain(maxVolume);
         this.pcmGain = asStatic ? StaticPcmPolicy.quantizeGain(rawGain) : rawGain;
         this.followEntity = entityId;
-        this.occlusionEnabled = src.occlusion() && mono;
+        this.occlusionEnabled = (src.occlusion() || (positional && src.origin() instanceof AcousticZone zone
+                && zone.occlusion())) && mono;
         this.pitch = pitch;
         this.looping = false;
         String subtitle = clip.source() instanceof AudioSourceRef.Custom custom
@@ -493,6 +512,45 @@ public final class AcousticSoundInstance extends AbstractTickableSoundInstance {
     /** LAYERED stem: fades in or out over {@link LayerState#FADE_TICKS} (the stem keeps playing either way). */
     public void setLayerTarget(boolean on) {
         layerFader.setTarget(on);
+    }
+
+    /**
+     * LAYERED stem: the rule wants it {@code on} or off. Without a tempo this fades at once; with one the fade waits for
+     * the next beat or bar line after playhead {@code frame} ({@link LayerFader#request}).
+     */
+    public void requestLayer(boolean on, Tempo tempo, long frame, int sampleRate) {
+        layerFader.request(on, tempo, frame, sampleRate);
+    }
+
+    /** LAYERED stem: starts a held fade once the playhead {@code frame} reaches its line; true when it started. */
+    public boolean pollLayer(long frame) {
+        return layerFader.poll(frame);
+    }
+
+    /** LAYERED stem: true while a fade waits for its beat or bar line. */
+    public boolean hasPendingLayer() {
+        return layerFader.hasPending();
+    }
+
+    /**
+     * Frames of this stem the listener has heard so far (from its OpenAL source, see {@link PlayheadProbe}), 0 until
+     * the first measurement, or -1 when the stream is not open yet or cannot be measured. Client thread.
+     */
+    public long playheadFrames(long nowNanos) {
+        PcmAudioStream s = stream;
+        if (s == null) {
+            return -1L;
+        }
+        if (probe == null) {
+            probe = new PlayheadProbe(this);
+        }
+        return probe.heardFrames(nowNanos, s, s.getFormat().getFrameSize());
+    }
+
+    /** Sample rate of the open stream (frames per second of {@link #playheadFrames}), or 0 before it opens. */
+    public int playheadRate() {
+        PcmAudioStream s = stream;
+        return s == null ? 0 : Math.round(s.getFormat().getSampleRate());
     }
 
     /** LAYERED stem: its current layer gain, 0 to 1 (read-only, for dev diagnostics and tests). */
