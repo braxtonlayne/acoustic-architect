@@ -2,10 +2,12 @@ package net.acousticarchitect.client.audio;
 
 import java.util.UUID;
 import net.acousticarchitect.core.binding.AcousticBinding;
+import net.acousticarchitect.core.binding.Directivity;
 import net.acousticarchitect.core.cue.Conditions;
 import net.acousticarchitect.core.cue.SoundCueProfile;
 import net.acousticarchitect.core.zone.AcousticZone;
 import net.acousticarchitect.core.zone.Channel;
+import net.acousticarchitect.core.zone.Falloff;
 import net.acousticarchitect.core.zone.SpatialMode;
 import net.acousticarchitect.core.zone.ZoneShape;
 import net.acousticarchitect.core.zone.ZoneTrigger;
@@ -21,12 +23,25 @@ import net.acousticarchitect.core.zone.ZoneTrigger;
  * @param exit            zone has the ON_EXIT trigger
  * @param whileInside     zone has the WHILE_INSIDE trigger
  * @param centerX         sound position for POSITIONAL_3D zones (centre of the zone's bounds)
+ * @param falloff         how the heard gain falls with distance (POSITIONAL_3D only; LINEAR is the engine's own ramp)
+ * @param directivity     the sound cone of a binding ({@link Directivity#OFF} for zones and omnidirectional bindings)
  */
 public record CueSource(Object origin, UUID id, UUID ownerUuid, String ownerName, String label, boolean binding,
                         Channel channel, int priority, int fadeInMs, int fadeOutMs, boolean suppressVanillaMusic,
                         SpatialMode spatialMode, float attenuationDistance, boolean occlusion, SoundCueProfile cue,
                         Conditions conditions, boolean enter, boolean exit, boolean whileInside, double centerX,
-                        double centerY, double centerZ) {
+                        double centerY, double centerZ, Falloff falloff, Directivity directivity) {
+
+    /** A source with {@link Falloff#LINEAR} and no cone (the constructor every pre-wave-I caller uses). */
+    public CueSource(Object origin, UUID id, UUID ownerUuid, String ownerName, String label, boolean binding,
+                     Channel channel, int priority, int fadeInMs, int fadeOutMs, boolean suppressVanillaMusic,
+                     SpatialMode spatialMode, float attenuationDistance, boolean occlusion, SoundCueProfile cue,
+                     Conditions conditions, boolean enter, boolean exit, boolean whileInside, double centerX,
+                     double centerY, double centerZ) {
+        this(origin, id, ownerUuid, ownerName, label, binding, channel, priority, fadeInMs, fadeOutMs,
+                suppressVanillaMusic, spatialMode, attenuationDistance, occlusion, cue, conditions, enter, exit,
+                whileInside, centerX, centerY, centerZ, Falloff.LINEAR, Directivity.OFF);
+    }
 
     public static CueSource of(AcousticZone zone) {
         ZoneShape s = zone.shape();
@@ -36,7 +51,7 @@ public record CueSource(Object origin, UUID id, UUID ownerUuid, String ownerName
                 zone.attenuationDistance(), zone.occlusion() && zone.spatialMode() == SpatialMode.POSITIONAL_3D,
                 zone.cue(), zone.conditions(), zone.hasTrigger(ZoneTrigger.ON_ENTER),
                 zone.hasTrigger(ZoneTrigger.ON_EXIT), zone.hasTrigger(ZoneTrigger.WHILE_INSIDE),
-                (s.minX() + s.maxX() + 1) * 0.5, (s.minY() + s.maxY() + 1) * 0.5, (s.minZ() + s.maxZ() + 1) * 0.5);
+                (s.minX() + s.maxX() + 1) * 0.5, (s.minY() + s.maxY() + 1) * 0.5, (s.minZ() + s.maxZ() + 1) * 0.5, zone.falloff(), Directivity.OFF);
     }
 
     /**
@@ -53,13 +68,14 @@ public record CueSource(Object origin, UUID id, UUID ownerUuid, String ownerName
                 && occlusion == other.occlusion && cue.equals(other.cue) && conditions.equals(other.conditions)
                 && enter == other.enter && exit == other.exit && whileInside == other.whileInside
                 && Double.compare(centerX, other.centerX) == 0 && Double.compare(centerY, other.centerY) == 0
-                && Double.compare(centerZ, other.centerZ) == 0;
+                && Double.compare(centerZ, other.centerZ) == 0 && falloff == other.falloff
+                && directivity.equals(other.directivity);
     }
 
     /** Bindings never suppress vanilla music and have no occlusion; they play where the trigger fired. */
     public static CueSource of(AcousticBinding b) {
         return new CueSource(b, b.id(), b.ownerUuid(), b.ownerName(), b.label(), true, b.channel(), b.priority(),
                 b.fadeInMs(), b.fadeOutMs(), false, b.spatialMode(), b.attenuationDistance(), false, b.cue(),
-                b.conditions(), false, false, false, 0.0, 0.0, 0.0);
+                b.conditions(), false, false, false, 0.0, 0.0, 0.0, b.falloff(), b.directivity());
     }
 }
