@@ -430,6 +430,10 @@ public final class E2eScenario {
                 step("17 debug HUD lines list the zone", this::stepHud);
                 step("18 custom-audio subtitle text and options", this::stepSubtitles);
                 step("19 tutorial: command, every chapter and step, screenshots", this::stepTutorial);
+                step("20 datapack zones: file in datapacks/, /reload, update in place, remove", this::stepDatapackZones);
+                step("21 vanilla preload: a nearby zone's static clip is decoded before entering", this::stepPreload);
+                step("22 Studio Muted list: mute a zone, unmute from its row", this::stepUnmute);
+                step("23 Studio playhead follows what is heard (2 s, 150 ms)", this::stepPlayhead);
                 step("11 mandate verify: 200 zones + 200 bindings", this::stepPerf);
                 if (res.failed() == 0) {
                     progress.finished(); // everything passed: the next run is a full one
@@ -2166,12 +2170,17 @@ public final class E2eScenario {
                 info("GUI scale " + scale + ": " + onClient(() -> mc.getWindow().getGuiScaledWidth() + "x"
                         + mc.getWindow().getGuiScaledHeight()));
                 shot("tutorial_scale" + scale);
+                if (onClient(() -> tutorialScreen().layout().compact)) {
+                    tutorialCompactChecks(scale);
+                }
             }
             onClientRun(() -> {
                 mc.options.guiScale().set(oldScale);
                 mc.resizeDisplay();
             });
             waitTicks(5);
+
+            tutorialAnimationChecks();
 
             // Keyboard: Right goes on, Left goes back, Esc closes.
 
@@ -2185,7 +2194,573 @@ public final class E2eScenario {
             onClientRun(() -> tutorialScreen().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
             waitTicks(3);
             check(onClient(() -> mc.screen == null), "Esc did not close the tutorial");
+
+            tutorialFromStudioChecks();
             checkLogClean("the tutorial");
+        }
+
+        /** Shows the chapter with this id in the open tutorial; fails when the tutorial has no such chapter. */
+        private void showTutorialChapter(String id) throws Exception {
+            int chapters = onClient(() -> tutorialScreen().chapterCount());
+            for (int c = 0; c < chapters; c++) {
+                int index = c;
+                onClientRun(() -> tutorialScreen().showChapter(index));
+                if (id.equals(onClient(() -> tutorialScreen().chapterId()))) {
+                    return;
+                }
+            }
+            throw new AssertionError("the tutorial has no chapter '" + id + "'");
+        }
+
+        /**
+         * The compact layout (small GUI-scaled sizes): everything is where {@code TutorialLayout} says without
+         * overlapping, and the chapter list is a drawer that the Chapters button opens and Esc or a pick closes.
+         */
+        private void tutorialCompactChecks(int scale) throws Exception {
+            String at = " at GUI scale " + scale;
+            check(onClient(() -> {
+                var l = tutorialScreen().layout();
+                return l.mainX == 4 && l.mainW == tutorialScreen().width - 8 && l.sceneH >= 96
+                        && l.barY + l.barH <= tutorialScreen().height && l.chaptersW > 0;
+            }), "compact layout is off" + at);
+            check(onClient(() -> find(mc.screen.children(), AAScrollList.class, list -> true) == null),
+                    "the chapter list is showing with the drawer closed" + at);
+            onClientRun(() -> {
+                var l = tutorialScreen().layout();
+                click(l.chaptersX + 3.0, l.controlY + 3.0);
+            });
+            waitTicks(3);
+            check(onClient(() -> tutorialScreen().drawerOpen()), "the Chapters button did not open the drawer" + at);
+            check(onClient(() -> {
+                var list = find(mc.screen.children(), AAScrollList.class, any -> true);
+                var l = tutorialScreen().layout();
+                return list != null && list.getX() >= l.listX && list.getY() + list.getHeight() <= l.barY
+                        && list.getX() + list.getWidth() <= l.listX + l.listW;
+            }), "the drawer's list is not inside the drawer" + at);
+            shot("tutorial_scale" + scale + "_drawer");
+            onClientRun(() -> tutorialScreen().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
+            waitTicks(3);
+            check(onClient(() -> tutorialScreen() != null && !tutorialScreen().drawerOpen()),
+                    "Esc with the drawer open should close the drawer and keep the tutorial" + at);
+            // A click on the scene with the drawer open only closes the drawer.
+            onClientRun(() -> {
+                var l = tutorialScreen().layout();
+                click(l.chaptersX + 3.0, l.controlY + 3.0);
+            });
+            waitTicks(3);
+            onClientRun(() -> {
+                var l = tutorialScreen().layout();
+                click(l.sceneX + l.sceneW - 10.0, l.sceneY + l.sceneH / 2.0);
+            });
+            waitTicks(3);
+            check(onClient(() -> tutorialScreen() != null && !tutorialScreen().drawerOpen()),
+                    "a click beside the open drawer should close it" + at);
+        }
+
+        /**
+         * What the scene draws, read back from the renderer: a scripted walker's limbs swing while it moves and rest
+         * when it stops, a standing mob never swings, and redstone dust is drawn with the power the step scripts,
+         * including a change in the middle of a step.
+         */
+        private void tutorialAnimationChecks() throws Exception {
+            // entity_binding step 3: a zombie walks for 75 ticks from tick 0 while the player stands.
+            showTutorialChapter("entity_binding");
+            onClientRun(() -> tutorialScreen().showStep(0));
+            waitTicks(12);
+            check(onClient(() -> tutorialScreen().limbSpeedNow() == 0f && tutorialScreen().limbPositionNow() == 0f),
+                    "a mob that stands still is animating: swing " + onClient(() -> tutorialScreen().limbSpeedNow()));
+            onClientRun(() -> tutorialScreen().showStep(2));
+            waitTicks(20);
+            float swing = onClient(() -> tutorialScreen().limbSpeedNow());
+            float phase1 = onClient(() -> tutorialScreen().limbPositionNow());
+            waitTicks(20);
+            float phase2 = onClient(() -> tutorialScreen().limbPositionNow());
+            info("walking zombie: limb swing " + swing + ", phase " + phase1 + " -> " + phase2 + " over 20 ticks");
+            check(swing > 0.05f, "the walking zombie glides: limb swing " + swing);
+            check(phase2 > phase1 + 0.5f, "the walk cycle is not advancing: phase " + phase1 + " -> " + phase2);
+            shot("tutorial_walk_cycle");
+            waitTicks(60);
+            check(onClient(() -> tutorialScreen().limbSpeedNow() == 0f),
+                    "the zombie has arrived but still swings: " + onClient(() -> tutorialScreen().limbSpeedNow()));
+
+            // redstone_binding: unpowered in step 2; step 3 flips the lever at tick 20 and the dust follows.
+            showTutorialChapter("redstone_binding");
+            onClientRun(() -> tutorialScreen().showStep(1));
+            waitTicks(8);
+            int resting = onClient(() -> tutorialScreen().drawnDustPower(2, 1, 4));
+            check(resting == 0, "the dust at [2,1,4] should be drawn unpowered in step 2, got power " + resting);
+            onClientRun(() -> tutorialScreen().showStep(2));
+            waitTicks(6);
+            int before = onClient(() -> tutorialScreen().drawnDustPower(2, 1, 4));
+            waitTicks(60);
+            int near = onClient(() -> tutorialScreen().drawnDustPower(2, 1, 4));
+            int far = onClient(() -> tutorialScreen().drawnDustPower(6, 1, 4));
+            info("redstone dust drawn with power " + before + " before the lever, then " + near + " (near) and " + far
+                    + " (far)");
+            check(before == 0, "the dust is powered before the lever flips: " + before);
+            check(near == 15 && far == 11, "the dust is not drawn with its scripted power: near " + near + " (want 15), "
+                    + "far " + far + " (want 11)");
+            check(onClient(() -> tutorialScreen().drawnDustPower(7, 1, 4)) == -1, "the lamp is not dust");
+            shot("tutorial_dust_powered");
+        }
+
+        /**
+         * Opened from the Studio's Tutorial button, the tutorial shows the way back and closing it (Esc, then the
+         * button) returns to the very same Studio screen. Opened by command it closes to the game (checked above).
+         */
+        private void tutorialFromStudioChecks() throws Exception {
+            onClientRun(() -> {
+                ClientSelection.clearAll();
+                StudioOpener.openFromAir();
+            });
+            waitTicks(5);
+            check(onClient(() -> mc.screen instanceof AcousticStudioScreen), "the Studio did not open");
+            Screen studio = onClient(() -> mc.screen);
+            for (int round = 0; round < 2; round++) {
+                boolean byEscape = round == 0;
+                onClientRun(() -> {
+                    var button = find(mc.screen.children(), AAButton.class, btn -> btn.getMessage().getContents()
+                            instanceof TranslatableContents c
+                            && c.getKey().equals("tooltip.acoustic_architect.tutorial.open"));
+                    check(button != null, "the Studio has no Tutorial button");
+                    click(button.getX() + button.getWidth() / 2.0, button.getY() + button.getHeight() / 2.0);
+                });
+                waitClient("the tutorial opened from the Studio", 5_000, () -> tutorialScreen() != null);
+                check(onClient(() -> tutorialScreen().parentScreen()) == studio,
+                        "the tutorial does not remember the Studio it was opened from");
+                AAButton way = onClient(() -> find(mc.screen.children(), AAButton.class, btn -> btn.getMessage()
+                        .getContents() instanceof TranslatableContents c
+                        && c.getKey().equals("screen.acoustic_architect.tutorial.back_to_studio") && btn.getWidth() > 16));
+                check(way != null, "no Back to Studio button in a tutorial opened from the Studio");
+                if (byEscape) {
+                    waitTicks(10);
+                    shot("tutorial_from_studio");
+                    onClientRun(() -> tutorialScreen().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
+                } else {
+                    onClientRun(() -> click(way.getX() + way.getWidth() / 2.0, way.getY() + way.getHeight() / 2.0));
+                }
+                waitTicks(5);
+                check(onClient(() -> mc.screen) == studio, (byEscape ? "Esc" : "Back to Studio")
+                        + " did not return to the same Studio screen, got " + onClient(() -> mc.screen));
+            }
+            onClientRun(() -> mc.setScreen(null));
+            waitTicks(3);
+        }
+
+        // ---- steps 20-23: datapack zones, vanilla preload, the Studio's Muted list, the Studio playhead -------------------
+
+        private static void deleteTree(Path root) throws IOException {
+            if (!Files.exists(root)) {
+                return;
+            }
+            List<Path> all;
+            try (java.util.stream.Stream<Path> walk = Files.walk(root)) {
+                all = new ArrayList<>(walk.toList());
+            }
+            for (int i = all.size() - 1; i >= 0; i--) {
+                Files.deleteIfExists(all.get(i));
+            }
+        }
+
+        /** Writes the e2e datapack: one {@code acoustic_zones} file holding {@code relative} placed at {@code origin}. */
+        private static void writeZoneDatapack(Path packDir, BlockPos origin, AcousticZone relative) throws IOException {
+            Path zones = packDir.resolve("data").resolve("e2e_acoustic").resolve(
+                    net.acousticarchitect.server.pack.DatapackZones.DIRECTORY);
+            Files.createDirectories(zones);
+            Files.writeString(packDir.resolve("pack.mcmeta"),
+                    "{\"pack\":{\"pack_format\":15,\"description\":\"Acoustic Architect e2e zones\"}}");
+            net.acousticarchitect.pack.ZonePack pack = new net.acousticarchitect.pack.ZonePack(
+                    net.acousticarchitect.pack.ZonePack.VERSION, origin, null, List.of(relative), List.of(), List.of());
+            Files.writeString(zones.resolve("hall.json"), pack.toJson().toString());
+        }
+
+        // ---- step 20: datapack zones ----------------------------------------------------------------------------------
+
+        private void stepDatapackZones() throws Exception {
+            BlockPos origin = home.offset(0, 0, -40);
+            // DatapackPlan: ids are nameUUIDFromBytes("<namespace>:<file path>#<index>").
+            UUID id = UUID.nameUUIDFromBytes("e2e_acoustic:hall#0".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            ZoneShape expected = new ZoneShape.Box(origin.offset(-3, -1, -3), origin.offset(3, 4, 3));
+            AcousticZone relative = AcousticZone.create(new UUID(7L, 7L), "e2e",
+                            new ZoneShape.Box(new BlockPos(-3, -1, -3), new BlockPos(3, 4, 3)))
+                    .withLabel("E2E Datapack").withChannel(Channel.AMBIENT).withFades(500, 500)
+                    .withCue(loopCue("E2E datapack loop", List.of(musicClip(
+                            net.acousticarchitect.core.cue.LayerRule.ALWAYS)), PlaybackMode.LOOP));
+            Path packDir = onServer(sv -> sv.getWorldPath(LevelResource.DATAPACK_DIR)).resolve("e2e_acoustic_zones");
+            try {
+                deleteTree(packDir);
+                check(onServer(sv -> AcousticSavedData.get(sv.overworld()).getZone(id)) == null,
+                        "the datapack zone exists before its datapack does");
+                int zonesBefore = onServer(sv -> AcousticSavedData.get(sv.overworld()).zones().size());
+                writeZoneDatapack(packDir, origin, relative);
+                info("reload> " + runCommand("reload")); // /reload finds and enables new folders in datapacks/
+                long serverMs = waitServer("the datapack zone on the server", 30_000,
+                        sv -> AcousticSavedData.get(sv.overworld()).getZone(id) != null);
+                AcousticZone saved = onServer(sv -> AcousticSavedData.get(sv.overworld()).getZone(id));
+                check(net.acousticarchitect.server.ZoneRules.DATAPACK_OWNER.equals(saved.ownerUuid()),
+                        "datapack zone owner is " + saved.ownerUuid() + ", not the datapack owner");
+                check(saved.shape().equals(expected), "datapack zone is at " + saved.shape() + ", wanted " + expected);
+                long clientMs = waitClient("the datapack zone in ClientZoneCache", 10_000,
+                        () -> ClientZoneCache.get().zone(id) != null);
+                AcousticZone cached = onClient(() -> ClientZoneCache.get().zone(id));
+                check(cached.shape().equals(expected), "client has the zone at " + cached.shape() + ", wanted " + expected);
+                check(cached.label().equals("E2E Datapack") && cached.channel() == Channel.AMBIENT
+                        && cached.cue().mode() == PlaybackMode.LOOP, "client copy differs: " + cached);
+                check(onServer(sv -> AcousticSavedData.get(sv.overworld()).zones().size()) == zonesBefore + 1,
+                        "the datapack added more than one zone");
+                info("datapack zone " + id + " on the server " + serverMs + " ms after /reload, on the client " + clientMs
+                        + " ms later, at " + cached.shape());
+                // It is a real zone at that place: standing in it plays it.
+                enter(origin);
+                long playMs = waitClient("the datapack zone to play", 8_000,
+                        () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Datapack"));
+                info("standing at the datapack origin: zone audible after " + playMs + " ms");
+                leaveToHome();
+                waitClient("the datapack zone to stop", 8_000, () -> !playing(AcousticMixer.get().nowPlaying(), "E2E Datapack"));
+
+                // A changed file updates the same zone in place on the next reload.
+                writeZoneDatapack(packDir, origin, relative.withLabel("E2E Datapack 2"));
+                runCommand("reload");
+                waitClient("the relabelled datapack zone on the client", 30_000, () -> {
+                    AcousticZone z = ClientZoneCache.get().zone(id);
+                    return z != null && z.label().equals("E2E Datapack 2");
+                });
+                check(onServer(sv -> AcousticSavedData.get(sv.overworld()).zones().size()) == zonesBefore + 1,
+                        "editing the datapack file added a second zone instead of updating the first");
+                check(onClient(() -> ClientZoneCache.get().zone(id)).shape().equals(expected),
+                        "the zone moved when only its label changed");
+
+                // Removing the datapack removes the zone.
+                waitTicks(20); // let the reload above finish swapping its resources in
+                deleteTree(packDir);
+                runCommand("reload");
+                long goneServer = waitServer("the datapack zone to leave the server", 30_000,
+                        sv -> AcousticSavedData.get(sv.overworld()).getZone(id) == null);
+                long goneClient = waitClient("the datapack zone to leave ClientZoneCache", 10_000,
+                        () -> ClientZoneCache.get().zone(id) == null);
+                check(onServer(sv -> AcousticSavedData.get(sv.overworld()).zones().size()) == zonesBefore,
+                        "zone count did not return to " + zonesBefore + " after the datapack was removed");
+                info("datapack removed: zone gone from the server after " + goneServer + " ms, from the client " + goneClient
+                        + " ms later");
+                checkLogClean("datapack zones");
+            } finally {
+                quietly("leave the datapack zone", this::leaveToHome);
+                quietly("delete the e2e datapack", () -> deleteTree(packDir));
+                quietly("drop a left-over datapack zone", () -> {
+                    if (onServer(sv -> AcousticSavedData.get(sv.overworld()).getZone(id)) != null) {
+                        runCommand("reload");
+                        waitServer("the left-over datapack zone to go", 30_000,
+                                sv -> AcousticSavedData.get(sv.overworld()).getZone(id) == null);
+                    }
+                });
+            }
+        }
+
+        // ---- step 21: vanilla static-clip preload -------------------------------------------------------------------
+
+        private void stepPreload() throws Exception {
+            BlockPos center = home.offset(40, 0, -40);
+            // One file behind the event (no random variant) and a range no other step uses, so the decoded buffer for
+            // this clip cannot be in the static cache yet: a new decode can only be this zone's preload.
+            ClipRange range = new ClipRange(0L, 9_999L, 0L, 0f, 0);
+            SoundCueProfile cue = new SoundCueProfile("E2E preload sting", List.of(new CueClip(
+                    new AudioSourceRef.Vanilla(CoreCodec.parseId("minecraft:block.note_block.pling")), range)),
+                    PlaybackMode.ONE_SHOT, 1f, 1f, 0f, 0f, 0, 0, 0, AnalogMapping.NONE);
+            UUID owner = onClient(() -> mc.player.getUUID());
+            String name = onClient(() -> mc.player.getGameProfile().getName());
+            AcousticZone z = AcousticZone.create(owner, name,
+                            new ZoneShape.Box(center.offset(-3, -1, -3), center.offset(3, 4, 3)))
+                    .withLabel("E2E Preload").withChannel(Channel.SFX).withFades(0, 0).withCue(cue);
+            UUID id = z.id();
+            try {
+                leaveToHome(); // about 50 blocks from the zone: outside it, inside syncPreloadRadius (default 96)
+                net.acousticarchitect.client.audio.StaticPcmCache cache = net.acousticarchitect.client.audio.StaticPcmCache.get();
+                long prepared0 = onClient(cache::preparedCount);
+                int clips0 = onClient(cache::cachedClips);
+                putZone(z);
+                // The preload pass runs every 40 ticks; the first one only probes the file's header, the next decodes.
+                long ms = waitClient("the preload to decode the zone's vanilla clip", 30_000,
+                        () -> cache.preparedCount() > prepared0);
+                long prepared1 = onClient(cache::preparedCount);
+                int clips1 = onClient(cache::cachedClips);
+                check(clips1 > 0, "a clip was decoded but the static cache holds none");
+                check(onClient(() -> instancesFor(id).isEmpty())
+                        && !playing(nowPlaying(), "E2E Preload"), "the zone played although the player never entered it");
+                info("preloaded " + (prepared1 - prepared0) + " static clip(s) " + ms + " ms after the zone synced, without "
+                        + "entering it (cache: " + clips0 + " -> " + clips1 + " clips, " + onClient(cache::cachedBytes)
+                        + " bytes)");
+                // Entering plays the sting from the preloaded buffer: the engine is served from the cache and nothing
+                // is decoded again.
+                long served0 = onClient(cache::servedCount);
+                enter(center);
+                long playMs = waitClient("the sting to be served from the static cache", 8_000,
+                        () -> cache.servedCount() > served0);
+                waitTicks(10);
+                long prepared2 = onClient(cache::preparedCount);
+                info("entered the zone: sting served from the static cache after " + playMs + " ms; decodes since the "
+                        + "preload: " + (prepared2 - prepared1));
+                check(prepared2 == prepared1, "entering the zone decoded the clip again (" + (prepared2 - prepared1)
+                        + " new decode(s)): the preloaded buffer was not the one played");
+                checkLogClean("vanilla preload");
+            } finally {
+                quietly("leave the preload zone", this::leaveToHome);
+                quietly("delete the preload zone", () -> removeZone(id));
+            }
+        }
+
+        // ---- step 22: the Studio's Muted list ---------------------------------------------------------------------------
+
+        private static boolean messageIs(net.minecraft.client.gui.components.AbstractWidget widget, String key) {
+            return widget.getMessage().getContents() instanceof TranslatableContents c && c.getKey().equals(key);
+        }
+
+        /** The Studio drawer's Muted list, or null while the drawer is collapsed. Client thread. */
+        @Nullable
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        private AAScrollList mutedList() {
+            if (!(mc.screen instanceof AcousticStudioScreen)) {
+                return null;
+            }
+            return find(mc.screen.children(), AAScrollList.class,
+                    l -> messageIs(l, "screen.acoustic_architect.drawer.muted.list"));
+        }
+
+        private static boolean listed(List<? extends String> strings, UUID id) {
+            for (String s : strings) {
+                if (id.equals(net.acousticarchitect.client.audio.Mutes.parse(s))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void stepUnmute() throws Exception {
+            BlockPos center = home.offset(40, 0, 40);
+            List<String> creatorsWas = onClient(() -> new ArrayList<String>(AAConfig.CLIENT.mutedCreators.get()));
+            List<String> zonesWas = onClient(() -> new ArrayList<String>(AAConfig.CLIENT.mutedZones.get()));
+            UUID[] made = new UUID[1];
+            try {
+                // An empty blocklist, so the zone muted here is the list's only row.
+                onClientRun(() -> {
+                    AAConfig.CLIENT.mutedCreators.set(List.<String>of());
+                    AAConfig.CLIENT.mutedZones.set(List.<String>of());
+                });
+                waitTicks(25); // the mixer re-reads the config lists every 20 ticks
+                AcousticZone z = makeZone("E2E Mute", center, loopCue("E2E mute loop", List.of(musicClip(
+                        net.acousticarchitect.core.cue.LayerRule.ALWAYS)), PlaybackMode.LOOP),
+                        net.acousticarchitect.core.zone.ZoneAcoustics.NONE);
+                UUID id = z.id();
+                made[0] = id;
+                enter(center);
+                waitClient("the zone to play", 8_000, () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Mute"));
+                // Mute it the way the drawer's Now Playing row does.
+                onClientRun(() -> AcousticMixer.get().muteZone(id));
+                long mutedMs = waitClient("the muted zone to stop", 8_000,
+                        () -> !playing(AcousticMixer.get().nowPlaying(), "E2E Mute"));
+                check(onClient(() -> listed(AAConfig.CLIENT.mutedZones.get(), id)), "the mute was not saved to the config list");
+                waitTicks(30);
+                check(!playing(nowPlaying(), "E2E Mute"), "the muted zone started again while the player stood inside it");
+                info("zone muted: silent after " + mutedMs + " ms and still silent 30 ticks later");
+
+                onClientRun(() -> {
+                    ClientSelection.clearAll();
+                    StudioOpener.openFromAir();
+                });
+                check(onClient(() -> mc.screen instanceof AcousticStudioScreen), "the Studio did not open");
+                waitTicks(5);
+                if (onClient(() -> mutedList() == null)) {
+                    // Narrow window: the drawer starts as a rail. Open it with its own button.
+                    onClientRun(() -> {
+                        AAButton show = find(mc.screen.children(), AAButton.class,
+                                b -> messageIs(b, "screen.acoustic_architect.drawer.show"));
+                        check(show != null, "no Muted list and no button to open the drawer");
+                        click(show.getX() + show.getWidth() / 2.0, show.getY() + show.getHeight() / 2.0);
+                    });
+                }
+                waitClient("the Muted list with the zone's row", 5_000, () -> {
+                    var list = mutedList();
+                    return list != null && list.rowCount() == 1;
+                });
+                waitTicks(5);
+                shot("studio_muted");
+                // Click the speaker at the right end of the row (the 14 px unmute area).
+                onClientRun(() -> {
+                    var list = mutedList();
+                    check(list != null && list.rowCount() == 1, "the Muted list changed before the click");
+                    click(list.getX() + list.getWidth() - 1 - 7.0, list.getY() + 1 + 8.0);
+                });
+                check(onClient(() -> !listed(AAConfig.CLIENT.mutedZones.get(), id)),
+                        "clicking the row's speaker left the zone in the config list");
+                waitClient("the Muted list to be empty", 5_000, () -> {
+                    var list = mutedList();
+                    return list != null && list.rowCount() == 0;
+                });
+                long backMs = waitClient("the unmuted zone to play again", 8_000,
+                        () -> playingAndAudible(AcousticMixer.get().nowPlaying(), "E2E Mute"));
+                info("unmuted from the Studio's Muted list: row gone, zone audible again after " + backMs + " ms");
+                onClientRun(() -> mc.setScreen(null));
+                checkLogClean("the Studio's Muted list");
+            } finally {
+                quietly("close the Studio", () -> onClientRun(() -> {
+                    if (mc.screen instanceof AcousticStudioScreen) {
+                        mc.setScreen(null);
+                    }
+                }));
+                quietly("restore the mute lists", () -> onClientRun(() -> {
+                    AAConfig.CLIENT.mutedCreators.set(creatorsWas);
+                    AAConfig.CLIENT.mutedZones.set(zonesWas);
+                    AAConfig.CLIENT.mutedZones.save();
+                }));
+                quietly("leave the mute zone", this::leaveToHome);
+                if (made[0] != null) {
+                    quietly("delete the mute zone", () -> removeZone(made[0]));
+                }
+            }
+        }
+
+        // ---- step 23: Studio playhead ------------------------------------------------------------------------------------
+
+        /** {@code [System.nanoTime(), playhead frame, playing ? 1 : 0]} from one moment on the client thread. */
+        private long[] playheadSample(ClipEditor editor) throws Exception {
+            return onClient(() -> {
+                long frame = editor.playheadFrame(); // also keeps the probe measuring, as a rendered frame would
+                return new long[] {System.nanoTime(), frame, editor.isPlaying() ? 1L : 0L};
+            });
+        }
+
+        /** Uploads a fixture clip through the Studio's importer and returns its source. Uploads must be allowed. */
+        private AudioSourceRef.Custom importFixture(String fileName) throws Exception {
+            Path fixture = Path.of(FIXTURES).resolve(fileName);
+            check(Files.isRegularFile(fixture), "missing fixture " + fixture);
+            List<AudioImporter.Progress> progress = java.util.Collections.synchronizedList(new ArrayList<>());
+            onClientRun(() -> ClipEditors.importer().importFiles(List.of(fixture), progress::add));
+            long deadline = System.nanoTime() + 30_000_000_000L;
+            AudioImporter.Progress last = null;
+            while (System.nanoTime() < deadline) {
+                last = progress.isEmpty() ? null : progress.get(progress.size() - 1);
+                if (last != null && (last.stage() == AudioImporter.Stage.DONE || last.stage() == AudioImporter.Stage.FAILED)) {
+                    break;
+                }
+                Thread.sleep(20);
+            }
+            check(last != null && last.stage() == AudioImporter.Stage.DONE, "import did not finish: " + last);
+            return last.result();
+        }
+
+        private void stepPlayhead() throws Exception {
+            // The playhead must follow what is heard. The preview stream is decoded up to four seconds ahead of the
+            // speakers, so a playhead that counted decoded audio would sit seconds ahead of real time; the probe reads
+            // the OpenAL source instead. Tolerance: 150 ms. A reading is at most one 50 ms measurement interval old and
+            // is carried forward by the clock, the sample is taken a client frame after it was asked for, and OpenAL
+            // reports its position in mixer blocks of about 20 ms; 150 ms covers those with room to spare and is far
+            // below the error this guards against.
+            final long toleranceMs = 150L;
+            boolean uploadsWas = AAConfig.SERVER.allowCustomUploads.get();
+            int logBefore = readLog().size();
+            AAConfig.SERVER.allowCustomUploads.set(true);
+            onServer(sv -> {
+                ServerPlayer p = player(sv);
+                AANetwork.sendTo(p, AudioService.settingsFor(p));
+                return null;
+            });
+            ClipEditor[] opened = new ClipEditor[1];
+            try {
+                waitClient("uploads to be allowed", 5_000, () -> ClipEditors.importer().uploadsAllowed());
+                // The 8 s fixture: the copy step 7 uploaded when it ran in this session, otherwise uploaded here.
+                AudioSourceRef.Custom custom = uploadedCustom != null ? uploadedCustom : importFixture("long_mono_8s.ogg");
+                ClipEditor editor = onClient(() -> ClipEditors.open(custom, ClipRange.FULL));
+                opened[0] = editor;
+                waitClient("the editor to be READY", 15_000, () -> editor.state() == ClipEditor.LoadState.READY);
+                long rate = editor.sampleRate();
+                long total = editor.totalFrames();
+                check(rate > 0 && total >= 6 * rate, "the fixture should be about 8 s long, got " + total + " frames @" + rate);
+                onClientRun(() -> {
+                    editor.setStartFrame(0L);
+                    editor.setEndFrame(editor.totalFrames());
+                    editor.seek(0L);
+                });
+                long[] idle = playheadSample(editor);
+                check(idle[1] == 0L && idle[2] == 0L, "the playhead is not parked at 0 before playing: frame " + idle[1]);
+                long asked = onClient(() -> {
+                    long t = System.nanoTime();
+                    editor.playSelection();
+                    return t;
+                });
+                check(onClient(editor::isPlaying), "playSelection() did not start the preview");
+
+                // Wait until something is heard, then let 0.4 s pass so the first measurements have settled.
+                long[] first = null;
+                long startDeadline = System.nanoTime() + 5_000_000_000L;
+                while (System.nanoTime() < startDeadline) {
+                    long[] s = playheadSample(editor);
+                    if (s[1] >= 2 * rate / 5) {
+                        first = s;
+                        break;
+                    }
+                    Thread.sleep(15);
+                }
+                check(first != null, "the playhead did not reach 0.4 s within 5 s of playSelection()");
+                double startLagMs = (first[0] - asked) / 1.0e6 - first[1] * 1000.0 / rate;
+                // From here, about 2 s of samples: the playhead never runs backwards, is never ahead of the time since
+                // play was asked for (a decoded-bytes playhead would be), and advances as fast as the clock.
+                long prev = first[1];
+                double worstMs = 0.0;
+                int samples = 0;
+                long[] s = first;
+                while ((s[0] - first[0]) < 2_000_000_000L) {
+                    Thread.sleep(25);
+                    s = playheadSample(editor);
+                    check(s[2] == 1L, "the preview stopped after " + (s[0] - first[0]) / 1_000_000L + " ms");
+                    check(s[1] >= prev, "the playhead ran backwards: " + prev + " -> " + s[1]);
+                    prev = s[1];
+                    double playheadMs = s[1] * 1000.0 / rate;
+                    double sinceAskedMs = (s[0] - asked) / 1.0e6;
+                    check(playheadMs <= sinceAskedMs + toleranceMs, "the playhead is at " + Math.round(playheadMs)
+                            + " ms only " + Math.round(sinceAskedMs) + " ms after play was asked for: it is ahead of what "
+                            + "can have been heard");
+                    double driftMs = (s[1] - first[1]) * 1000.0 / rate - (s[0] - first[0]) / 1.0e6;
+                    worstMs = Math.max(worstMs, Math.abs(driftMs));
+                    samples++;
+                }
+                double elapsedMs = (s[0] - first[0]) / 1.0e6;
+                double advancedMs = (s[1] - first[1]) * 1000.0 / rate;
+                info("playhead: start lag " + Math.round(startLagMs) + " ms; over " + Math.round(elapsedMs) + " ms of real time it "
+                        + "advanced " + Math.round(advancedMs) + " ms (" + samples + " samples, worst drift "
+                        + Math.round(worstMs) + " ms, tolerance " + toleranceMs + " ms)");
+                check(Math.abs(advancedMs - elapsedMs) <= toleranceMs, "after " + Math.round(elapsedMs) + " ms the playhead "
+                        + "had advanced " + Math.round(advancedMs) + " ms (tolerance " + toleranceMs + " ms)");
+                check(worstMs <= toleranceMs, "the playhead drifted " + Math.round(worstMs) + " ms from real time on the way "
+                        + "(tolerance " + toleranceMs + " ms)");
+                check(startLagMs >= -toleranceMs && startLagMs < 1_500.0, "the playhead started " + Math.round(startLagMs)
+                        + " ms behind the play request (expected 0 to 1500 ms of start-up)");
+                // Stop parks it where it was heard.
+                onClientRun(editor::stop);
+                long[] parked = playheadSample(editor);
+                check(parked[2] == 0L, "still playing after stop()");
+                check(parked[1] >= s[1] && parked[1] <= s[1] + rate / 2, "stop() parked the playhead at frame " + parked[1]
+                        + ", it was last heard at " + s[1]);
+                waitTicks(5);
+                check(playheadSample(editor)[1] == parked[1], "the parked playhead moved");
+                // The probe must have measured the source itself, not fallen back to the decoded-bytes estimate.
+                List<String> log = readLog();
+                for (int i = Math.min(logBefore, log.size()); i < log.size(); i++) {
+                    check(!log.get(i).contains("Studio playhead falls back"), "the playhead probe gave up: " + log.get(i));
+                }
+                checkLogClean("the Studio playhead");
+            } finally {
+                ClipEditor editor = opened[0];
+                if (editor != null) {
+                    quietly("close the editor", () -> onClientRun(editor::close));
+                }
+                quietly("restore allowCustomUploads", () -> {
+                    AAConfig.SERVER.allowCustomUploads.set(uploadsWas);
+                    onServer(sv -> {
+                        ServerPlayer p = player(sv);
+                        AANetwork.sendTo(p, AudioService.settingsFor(p));
+                        return null;
+                    });
+                });
+            }
         }
 
         // ---- step 9: commands ---------------------------------------------------------------------------------------------

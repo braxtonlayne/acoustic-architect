@@ -6,6 +6,7 @@ import net.acousticarchitect.AcousticArchitect;
 import net.acousticarchitect.tutorial.TutorialProgress;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
@@ -14,7 +15,8 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.loading.FMLPaths;
 
 /**
- * The ways into the tutorial on the client: the {@code /acousticarchitect tutorial} packet, the Studio's button and
+ * The ways into the tutorial on the client: the {@code /acousticarchitect tutorial} packet, the Studio's button (which
+ * passes itself as the screen to come back to) and
  * a key (unbound by default). Also owns the progress file. Nothing here runs per tick: the key is checked only when
  * a key event arrives.
  */
@@ -37,8 +39,16 @@ public final class TutorialOpener {
 
     /** Opens the tutorial at {@code chapterId}, or where the player should start when it is null or empty. */
     public static void open(@Nullable String chapterId) {
+        open(chapterId, null);
+    }
+
+    /**
+     * Opens the tutorial from another screen: closing it (Esc, the close button, the last step's button) shows
+     * {@code parent} again, the same instance with whatever state it had. With a null parent it closes to the game.
+     */
+    public static void open(@Nullable String chapterId, @Nullable Screen parent) {
         Minecraft.getInstance().setScreen(new TutorialScreen(chapterId == null || chapterId.isEmpty() ? null
-                : chapterId));
+                : chapterId, parent));
     }
 
     /** Which chapters were watched and whether tutorial sounds are on; read from the config folder on first use. */
