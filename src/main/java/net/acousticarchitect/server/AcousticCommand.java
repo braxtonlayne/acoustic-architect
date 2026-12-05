@@ -25,6 +25,7 @@ import net.acousticarchitect.network.AANetwork;
 import net.acousticarchitect.network.s2c.PlayBindingCue;
 import net.acousticarchitect.network.s2c.StopBindingCue;
 import net.acousticarchitect.server.audio.AudioGc;
+import net.acousticarchitect.server.disc.DiscHashes;
 import net.acousticarchitect.server.disc.DiscLookup;
 import net.acousticarchitect.server.disc.DiscService;
 import net.acousticarchitect.server.audio.LibraryIndex;
@@ -167,6 +168,17 @@ public final class AcousticCommand {
         return builder.buildFuture();
     };
 
+    /** Suggests the hashes protected by discs (prefix-matched). */
+    private static final SuggestionProvider<CommandSourceStack> DISC_HASHES = (ctx, builder) -> {
+        String typed = builder.getRemaining();
+        for (String sha : DiscHashes.get(ctx.getSource().getServer()).snapshot()) {
+            if (CommandArgs.matchesPrefix(sha, typed)) {
+                builder.suggest(sha);
+            }
+        }
+        return builder.buildFuture();
+    };
+
     /** {@code disc burn <track>} for any player holding a blank disc; {@code disc give <player> <track>} for ops. */
     private static LiteralArgumentBuilder<CommandSourceStack> discNode() {
         return Commands.literal("disc")
@@ -174,6 +186,11 @@ public final class AcousticCommand {
                         .then(Commands.argument("track", StringArgumentType.greedyString())
                                 .suggests(DISC_TRACKS)
                                 .executes(ctx -> discBurn(ctx.getSource(), StringArgumentType.getString(ctx, "track")))))
+                .then(Commands.literal("forget")
+                        .requires(source -> source.hasPermission(Perms.OP_LEVEL))
+                        .then(Commands.argument("hash", StringArgumentType.word())
+                                .suggests(DISC_HASHES)
+                                .executes(ctx -> discForget(ctx.getSource(), StringArgumentType.getString(ctx, "hash")))))
                 .then(Commands.literal("give")
                         .requires(source -> source.hasPermission(Perms.OP_LEVEL))
                         .then(Commands.argument("player", EntityArgument.player())
@@ -206,6 +223,21 @@ public final class AcousticCommand {
             return 0;
         }
         source.sendSuccess(() -> Component.translatable(result.key(), result.args().toArray()), false);
+        return 1;
+    }
+
+    private static int discForget(CommandSourceStack source, String prefix) {
+        DiscHashes store = DiscHashes.get(source.getServer());
+        List<String> found = store.matching(prefix);
+        if (found.size() != 1) {
+            source.sendFailure(Component.translatable(found.isEmpty() ? "commands.acoustic_architect.disc.forget.unknown"
+                    : "commands.acoustic_architect.disc.forget.ambiguous", prefix));
+            return 0;
+        }
+        String sha = found.get(0);
+        store.forget(sha);
+        source.sendSuccess(() -> Component.translatable("commands.acoustic_architect.disc.forget.done",
+                CommandArgs.shortHash(sha)), true);
         return 1;
     }
 
@@ -385,6 +417,7 @@ public final class AcousticCommand {
             return 0;
         }
         Map<String, Integer> refs = AudioGc.referenceCounts(allCues(source.getServer()));
+        Set<String> onDiscs = DiscHashes.get(source.getServer()).snapshot();
         Set<String> mine = only == null ? null : audio.claimedBy(only.getId());
         List<LibraryIndex.Entry> entries = new ArrayList<>();
         for (LibraryIndex.Entry e : audio.libraryEntries()) {
@@ -406,6 +439,9 @@ public final class AcousticCommand {
                     CommandArgs.shortHash(e.sha256()), e.displayName(), e.ownerName(), megabytes(e.sizeBytes()), used);
             line.withStyle(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
                     Component.literal(e.sha256()))));
+            if (onDiscs.contains(e.sha256())) {
+                line.append(Component.translatable("commands.acoustic_architect.audio.list.on_discs"));
+            }
             source.sendSuccess(() -> line, false);
         }
         return entries.size();
@@ -419,7 +455,8 @@ public final class AcousticCommand {
         }
         // Recomputed on every run, including confirm, so anything referenced since the preview is kept.
         List<String> doomed = AudioGc.unreferenced(audio.storedHashes(),
-                AudioGc.referencedHashes(allCues(source.getServer())), audio.activeUploadHashes());
+                AudioGc.withDiscs(AudioGc.referencedHashes(allCues(source.getServer())),
+                        DiscHashes.get(source.getServer()).snapshot()), audio.activeUploadHashes());
         if (doomed.isEmpty()) {
             source.sendSuccess(() -> Component.translatable("commands.acoustic_architect.audio.gc.none"), false);
             return 0;

@@ -58,4 +58,19 @@ class AudioGcTest {
         assertTrue(AudioGc.unreferenced(Set.of(), Set.of(A), Set.of()).isEmpty());
         assertTrue(AudioGc.unreferenced(Set.of(A), Set.of(A), Set.of()).isEmpty());
     }
+
+    @Test
+    void discHashesCountAsReferencedSoGcKeepsThem() {
+        Set<String> refs = AudioGc.withDiscs(AudioGc.referencedHashes(List.of(cue(custom(A)))), Set.of(B));
+        assertEquals(Set.of(A, B), refs);
+        assertEquals(List.of(C), AudioGc.unreferenced(Set.of(A, B, C), refs, Set.of()));
+        assertTrue(AudioGc.unreferenced(Set.of(B), AudioGc.withDiscs(Set.of(), Set.of(B)), Set.of()).isEmpty());
+    }
+
+    @Test
+    void withDiscsDoesNotChangeItsInputs() {
+        Set<String> refs = new java.util.HashSet<>(Set.of(A));
+        AudioGc.withDiscs(refs, Set.of(B));
+        assertEquals(Set.of(A), refs);
+    }
 }

@@ -49,6 +49,7 @@ public final class JukeboxDiscs {
         if (disc == null) {
             return; // a disc without a readable track is silent, like an unburned one
         }
+        DiscHashes.get(level).add(disc.source().sha256());
         JukeboxTable.Playing playing = table(level).put(pos.asLong(), level.getGameTime(), disc);
         broadcast(level, pos, playing, 0);
     }
@@ -86,6 +87,7 @@ public final class JukeboxDiscs {
         if (disc == null) {
             return;
         }
+        DiscHashes.get(level).add(disc.source().sha256());
         JukeboxTable.Playing playing = table(level).put(pos.asLong(), level.getGameTime() - Math.max(0L, elapsedTicks), disc);
         int offset = playing.elapsed(level.getGameTime());
         if (offset < disc.lengthTicks()) {

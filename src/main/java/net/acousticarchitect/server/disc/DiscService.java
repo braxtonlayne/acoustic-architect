@@ -58,6 +58,7 @@ public final class DiscService {
             return ZoneService.Result.fail(denial.key());
         }
         ItemStack disc = makeDisc(entry, player.getGameProfile().getName());
+        DiscHashes.get(player.serverLevel()).add(entry.sha256());
         ItemStack blanks = player.getItemInHand(hand);
         if (blanks.getCount() <= 1) {
             player.setItemInHand(hand, disc);
@@ -76,6 +77,7 @@ public final class DiscService {
         if (denial != null) {
             return ZoneService.Result.fail(denial.key());
         }
+        DiscHashes.get(target.serverLevel()).add(entry.sha256());
         hand(target, makeDisc(entry, burnerName));
         return ZoneService.Result.ok("commands.acoustic_architect.disc.give.done", entry.displayName(),
                 target.getGameProfile().getName());
